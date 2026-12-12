@@ -107,6 +107,53 @@ impl StringPool {
     }
 }
 
+/// Locate the C runtime sources needed to link a generated program.
+///
+/// Resolution order:
+/// 1. `SWPL_RUNTIME_DIR` environment override (development/custom builds).
+/// 2. Installed layout relative to this executable
+///    (`../share/swpl/runtime`, `runtime/`, `../lib/swpl/runtime`).
+/// 3. Fallback: the runtime sources embedded in this binary via
+///    `include_str!`, written to a per-process temp directory.
+///
+/// The embedded fallback is what makes shipped binaries standalone:
+/// `swpl build` / `swpl run` work from a bare release tarball or
+/// installer on any machine (including Termux) with no source checkout
+/// present. (Previously the path was baked from `CARGO_MANIFEST_DIR` of
+/// the machine that built the binary, which does not exist on user
+/// machines.)
+fn resolve_runtime_dir() -> Result<PathBuf, String> {
+    if let Ok(dir) = std::env::var("SWPL_RUNTIME_DIR") {
+        let candidate = PathBuf::from(dir);
+        if candidate.join("swpl_runtime.c").is_file() {
+            return Ok(candidate);
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(bin_dir) = exe.parent() {
+            for relative in ["../share/swpl/runtime", "runtime", "../lib/swpl/runtime"] {
+                let candidate = bin_dir.join(relative);
+                if candidate.join("swpl_runtime.c").is_file() {
+                    return Ok(candidate);
+                }
+            }
+        }
+    }
+    let dir = std::env::temp_dir().join(format!("swpl-runtime-{}", std::process::id()));
+    fs::create_dir_all(&dir).map_err(|e| format!("create runtime cache directory: {e}"))?;
+    fs::write(
+        dir.join("swpl_runtime.c"),
+        include_str!("../runtime/swpl_runtime.c"),
+    )
+    .map_err(|e| format!("write embedded runtime source: {e}"))?;
+    fs::write(
+        dir.join("swpl_runtime.h"),
+        include_str!("../runtime/swpl_runtime.h"),
+    )
+    .map_err(|e| format!("write embedded runtime header: {e}"))?;
+    Ok(dir)
+}
+
 /// Typed-HIR native entry point. The current backend still has an AST-shaped
 /// instruction selector, so the compatibility conversion is isolated here
 /// rather than leaking into the CLI or the semantic pipeline.
@@ -2303,14 +2350,15 @@ fn build_native_with_hir(
     c.push_str("}\n");
     c.push_str(&format!("int main(int argc,char **argv) {{ swpl_sys_init(argc,argv); swpl_sys_set_version(\"SWPL {}\"); swpl_init_literals(); if(!swpl_global_init({})) return 1; swpl_register_classes(); if(swpl_exception_report()) return 1; {} int result=(int)swpl_user_main(); if(swpl_exception_report()) return 1; return result; }}\n",c_escape(env!("CARGO_PKG_VERSION")),globals.len(),if globals.is_empty(){String::new()}else{format!("(void)swpl_fn_{}(); if(swpl_exception_report()) return 1;",mangle("__swpl_init_globals"))}));
     fs::write(&generated_c, c).map_err(|e| format!("write generated entry: {e}"))?;
-    let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join("runtime/swpl_runtime.c");
+    let runtime_dir = resolve_runtime_dir()?;
+    let runtime = runtime_dir.join("swpl_runtime.c");
     let compiler = std::env::var("CC").unwrap_or_else(|_| "cc".into());
     let mut cmd = Command::new(&compiler);
     cmd.arg(&obj_path)
         .arg(&generated_c)
         .arg(&runtime)
         .arg("-I")
-        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("runtime"))
+        .arg(&runtime_dir)
         .arg("-std=c11");
     let openssl_flags = if let (Some(cflags), Some(libs)) = (
         std::env::var_os("SWPL_OPENSSL_CFLAGS"),

@@ -84,6 +84,11 @@ verified target triple, object format, ABI, linker/SDK/sysroot, runtime build, a
 Current CI exercises generated native binaries and the strict C runtime ABI on Linux and macOS;
 Windows currently has Rust-only checks, and Android/Termux is not part of the hosted native matrix.
 
+- [ ] Publish a signed APT repository (e.g. via GitHub Pages) so Debian/Ubuntu users can
+  `apt install swpl` and receive updates through `apt upgrade`. Until then, the `.deb`
+  release asset installs directly with
+  `sudo apt install ./swpl-<version>-linux-x86_64.deb`.
+
 ## v0.6.0 implementation work started
 - [x] Implement an initial Cranelift CFG lowering path for `break` and `continue` in `while` loops.
 - [x] Implement ascending integer-range `for` lowering (`..` and `..=`) with `break`/`continue` targets.

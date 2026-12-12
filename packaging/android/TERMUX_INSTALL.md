@@ -18,8 +18,10 @@ export PATH="$HOME/.local/bin:$PATH"
 swpl version
 ```
 
-`swpl check` and `swpl ast` work with just the tarball. `swpl build` /
-`swpl run` additionally need a C compiler in Termux:
+The binary is standalone: the C runtime is embedded in it, so no source
+checkout is needed at build time. `swpl check` and `swpl ast` work with
+just the tarball. `swpl build` / `swpl run` additionally need a C
+compiler in Termux:
 
 ```sh
 pkg install -y clang

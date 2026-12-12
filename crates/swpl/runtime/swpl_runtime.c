@@ -41,14 +41,15 @@ typedef SOCKET SwplSocket;
 #else
 #include <unistd.h>
 #include <sys/types.h>
-/* Coroutines use ucontext on POSIX, except on Apple platforms where
+/* Coroutines use ucontext on POSIX, except on Apple platforms (where
  * getcontext/makecontext/swapcontext are deprecated since macOS 10.6 and
- * unavailable on arm64. There a dedicated pthread per coroutine (with a
- * mutex/cond handshake) provides the same stackful switching; only one
- * side runs at a time, so the cooperative semantics are unchanged. The
+ * unavailable on arm64) and on Android (where bionic does not provide
+ * them). There a dedicated pthread per coroutine (with a mutex/cond
+ * handshake) provides the same stackful switching; only one side runs at
+ * a time, so the cooperative semantics are unchanged. The
  * SWPL_CORO_PTHREAD macro selects that backend and can be forced with
  * -DSWPL_CORO_PTHREAD for testing on other POSIX hosts. */
-#if defined(__APPLE__)
+#if defined(__APPLE__) || defined(__ANDROID__)
 #define SWPL_CORO_PTHREAD 1
 #endif
 #if defined(SWPL_CORO_PTHREAD)

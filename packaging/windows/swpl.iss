@@ -47,7 +47,9 @@ Source: "{#StageDir}\share\swpl\stdlib\*"; DestDir: "{app}\share\swpl\stdlib"; F
 Name: "{autoprograms}\SWPL"; Filename: "{app}\bin\swpl.exe"
 
 [Code]
-{ Add {app}\bin to the system PATH (HKLM) if not already present. }
+// Add the install bin directory to the system PATH (HKLM) if not already present.
+// (A Pascal brace comment must not contain braces: the "{app}" constant
+// in a comment would terminate the comment early and break compilation.)
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Paths: string;

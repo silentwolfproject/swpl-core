@@ -120,7 +120,15 @@ jobs:
           }
           if (-not $iscc) { throw "ISCC.exe not found after installing Inno Setup" }
           Write-Host "Using ISCC: $iscc"
-          & $iscc "/DAppVersion=$version" "/DStageDir=$stage" "/DOutputDir=dist" "packaging\windows\swpl.iss"
+          # Inno Setup resolves relative /D paths against the .iss file's
+          # directory (packaging\windows\), not the working directory, so
+          # pass absolute paths for the staged tree and the output dir.
+          $stageAbs = (Resolve-Path $stage).Path
+          $distAbs = (Resolve-Path "dist").Path
+          if (-not (Test-Path "$stageAbs\bin\swpl.exe")) { throw "Staged executable missing: $stageAbs\bin\swpl.exe" }
+          Write-Host "Staged tree:"
+          Get-ChildItem -Recurse $stageAbs | Select-Object -ExpandProperty FullName
+          & $iscc "/DAppVersion=$version" "/DStageDir=$stageAbs" "/DOutputDir=$distAbs" "packaging\windows\swpl.iss"
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
           $lines = @()
           foreach ($f in @("dist\$stage.zip", "dist\$stage-setup.exe")) {

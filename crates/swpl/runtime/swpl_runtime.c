@@ -41,7 +41,19 @@ typedef SOCKET SwplSocket;
 #else
 #include <unistd.h>
 #include <sys/types.h>
-#if !defined(_WIN32)
+/* Coroutines use ucontext on POSIX, except on Apple platforms where
+ * getcontext/makecontext/swapcontext are deprecated since macOS 10.6 and
+ * unavailable on arm64. There a dedicated pthread per coroutine (with a
+ * mutex/cond handshake) provides the same stackful switching; only one
+ * side runs at a time, so the cooperative semantics are unchanged. The
+ * SWPL_CORO_PTHREAD macro selects that backend and can be forced with
+ * -DSWPL_CORO_PTHREAD for testing on other POSIX hosts. */
+#if defined(__APPLE__)
+#define SWPL_CORO_PTHREAD 1
+#endif
+#if defined(SWPL_CORO_PTHREAD)
+#include <pthread.h>
+#else
 #include <ucontext.h>
 #endif
 #include <sys/socket.h>
@@ -1416,8 +1428,10 @@ int64_t swpl_time_monotonic_ns(void){
 #endif
 }
 /* ---- Stackful cooperative coroutines (async fn / await) ----
- * Single-threaded. Each coroutine runs on its own malloc'd stack
- * (ucontext on POSIX, fibers on Windows). `swpl_coro_await` drives the
+ * Single-threaded (cooperative). Each coroutine runs on its own stack
+ * (ucontext on POSIX, fibers on Windows, a parked pthread on Apple
+ * platforms where ucontext is deprecated/unavailable).
+ * `swpl_coro_await` drives the
  * target to completion; nested awaits compose because every drive saves
  * the resumer's context inside the callee before swapping. `sleep`
  * inside a coroutine suspends it until its wake deadline; the driving
@@ -1444,6 +1458,15 @@ typedef struct SwplCoro {
 #if defined(_WIN32)
   void *fiber;
   void *caller_fiber;
+#elif defined(SWPL_CORO_PTHREAD)
+  pthread_t thread;
+  pthread_mutex_t mutex;
+  pthread_cond_t cond;
+  int thread_created;
+  int thread_joined;
+  int sync_ready;
+  int resume_flag; /* driver -> coroutine: you may run */
+  int yield_flag;  /* coroutine -> driver: I yielded/finished */
 #else
   ucontext_t ctx;
   ucontext_t caller_ctx;
@@ -1453,7 +1476,9 @@ static SwplCoro **swpl_coros;
 static size_t swpl_coro_count;
 static size_t swpl_coro_cap;
 static SWPL_THREAD_LOCAL SwplCoro *swpl_current_coro;
+#if !defined(SWPL_CORO_PTHREAD)
 static SWPL_THREAD_LOCAL SwplCoro *swpl_starting_coro;
+#endif
 static SwplCoro *swpl_coro_lookup(int64_t id){
   if(id<=0||(uint64_t)id>swpl_coro_count)return NULL;
   return swpl_coros[id-1];
@@ -1474,6 +1499,30 @@ static void swpl_coro_release_stack(SwplCoro *c){
   if(!c)return;
 #if defined(_WIN32)
   if(c->fiber){DeleteFiber(c->fiber);c->fiber=NULL;}
+#elif defined(SWPL_CORO_PTHREAD)
+  if(c->thread_created&&!c->thread_joined){
+    c->thread_joined=1;
+    if(c->state==2){
+      /* Finished: the thread signalled the driver and exited (see
+       * swpl_coro_switch_to_caller), so joining cannot deadlock and
+       * releases its stack. */
+      pthread_join(c->thread,NULL);
+      if(c->sync_ready){
+        pthread_mutex_destroy(&c->mutex);
+        pthread_cond_destroy(&c->cond);
+        c->sync_ready=0;
+      }
+    }else{
+      /* Suspended at shutdown: detach and deliberately leak the sync
+       * objects the parked thread still waits on; the process is exiting. */
+      pthread_detach(c->thread);
+    }
+  }else if(c->sync_ready&&!c->thread_created){
+    pthread_mutex_destroy(&c->mutex);
+    pthread_cond_destroy(&c->cond);
+    c->sync_ready=0;
+  }
+  c->stack=NULL;c->stack_usable=0;
 #else
   if(c->stack_map){munmap(c->stack_map,c->stack_map_len);c->stack_map=NULL;c->stack_map_len=0;}
   else if(c->stack){free(c->stack);}
@@ -1504,6 +1553,22 @@ static int swpl_trace_coroutine_roots(SwplObject **work,size_t capacity,size_t *
 static void swpl_coro_switch_to_caller(SwplCoro *c){
 #if defined(_WIN32)
   SwitchToFiber(c->caller_fiber);
+#elif defined(SWPL_CORO_PTHREAD)
+  /* Runs on the coroutine thread. Hand control back to the driver and
+   * park until it resumes us. A finished coroutine (state==2, set by
+   * swpl_coro_finish before switching) exits its thread instead of
+   * parking: it is never resumed, and exiting lets the driver join it
+   * and release the thread stack. */
+  pthread_mutex_lock(&c->mutex);
+  c->yield_flag=1;
+  pthread_cond_broadcast(&c->cond);
+  if(c->state==2){
+    pthread_mutex_unlock(&c->mutex);
+    pthread_exit(NULL);
+  }
+  while(!c->resume_flag)pthread_cond_wait(&c->cond,&c->mutex);
+  c->resume_flag=0;
+  pthread_mutex_unlock(&c->mutex);
 #else
   swapcontext(&c->ctx,&c->caller_ctx);
 #endif
@@ -1539,7 +1604,21 @@ int64_t swpl_coro_create(int64_t entry_bits,int64_t nargs){
   c->args=(int64_t*)calloc((size_t)(nargs>0?nargs:1),sizeof(int64_t));
   c->err_type=-1;c->err_msg=-1;
   if(!c->args){free(c);swpl_exception_raise_named("MemoryError","unable to allocate coroutine arguments");return -1;}
-#if !defined(_WIN32)
+#if defined(SWPL_CORO_PTHREAD)
+  if(pthread_mutex_init(&c->mutex,NULL)!=0){
+    free(c->args);free(c);
+    swpl_exception_raise_named("MemoryError","unable to initialize coroutine synchronization");
+    return -1;
+  }
+  if(pthread_cond_init(&c->cond,NULL)!=0){
+    pthread_mutex_destroy(&c->mutex);
+    free(c->args);free(c);
+    swpl_exception_raise_named("MemoryError","unable to initialize coroutine synchronization");
+    return -1;
+  }
+  c->sync_ready=1;
+#endif
+#if !defined(_WIN32) && !defined(SWPL_CORO_PTHREAD)
   {
     /* 8 MiB usable stack behind a PROT_NONE guard page (stacks grow down).
      * mmap keeps a spawn-many-coroutines loop from costing 8 MiB of RSS each
@@ -1595,16 +1674,36 @@ void swpl_coro_finish(int64_t coro_id,int64_t result_bits){
   swpl_coro_switch_to_caller(c);
   abort(); /* a finished coroutine is never resumed */
 }
+#if !defined(_WIN32) && !defined(SWPL_CORO_PTHREAD)
 static void swpl_coro_entry_trampoline(void){
   SwplCoro *c=swpl_starting_coro;
   swpl_current_coro=c;
   if(c&&c->entry)c->entry(c->id);
   abort();
 }
+#endif
 #if defined(_WIN32)
 static void CALLBACK swpl_coro_fiber_entry(void *param){
   SwplCoro *c=(SwplCoro*)param;
   swpl_current_coro=c;
+  if(c&&c->entry)c->entry(c->id);
+  abort();
+}
+#endif
+#if defined(SWPL_CORO_PTHREAD)
+static void *swpl_coro_thread_entry(void *param){
+  SwplCoro *c=(SwplCoro*)param;
+  swpl_current_coro=c;
+  /* Park until the driver first resumes us, mirroring the ucontext
+   * trampoline which only starts running after the first swapcontext.
+   * The exception handler top and pending-exception flags are
+   * thread-local and start clear on this thread, which is exactly the
+   * isolation the ucontext backend achieves by clearing the resumer's
+   * handler around the swap. */
+  pthread_mutex_lock(&c->mutex);
+  while(!c->resume_flag)pthread_cond_wait(&c->cond,&c->mutex);
+  c->resume_flag=0;
+  pthread_mutex_unlock(&c->mutex);
   if(c&&c->entry)c->entry(c->id);
   abort();
 }
@@ -1637,6 +1736,36 @@ static int64_t swpl_coro_drive(SwplCoro *c){
     SwitchToFiber(c->fiber);
     swpl_exception_handler_top=saved_handler;
     swpl_current_coro=prev;
+#elif defined(SWPL_CORO_PTHREAD)
+    (void)prev; /* driver TLS current-coroutine stays as-is (see below) */
+    if(!c->thread_created){
+      if(!c->sync_ready){swpl_exception_raise_named("RuntimeError","unable to initialize coroutine");c->state=2;c->err_type=0;swpl_coro_release_stack(c);return 0;}
+      pthread_attr_t attr;
+      if(pthread_attr_init(&attr)!=0){swpl_exception_raise_named("MemoryError","unable to allocate coroutine stack");c->state=2;c->err_type=0;swpl_coro_release_stack(c);return 0;}
+      /* Match the 8 MiB stacks of the other backends; secondary-thread
+       * defaults (e.g. 512 KiB on macOS) are far too small. */
+      if(pthread_attr_setstacksize(&attr,(size_t)8*1024*1024)!=0){
+        pthread_attr_destroy(&attr);
+        swpl_exception_raise_named("MemoryError","unable to allocate coroutine stack");
+        c->state=2;c->err_type=0;swpl_coro_release_stack(c);return 0;
+      }
+      int create_rc=pthread_create(&c->thread,&attr,swpl_coro_thread_entry,c);
+      pthread_attr_destroy(&attr);
+      if(create_rc!=0){swpl_exception_raise_named("MemoryError","unable to allocate coroutine stack");c->state=2;c->err_type=0;swpl_coro_release_stack(c);return 0;}
+      c->thread_created=1;
+    }
+    /* Resume the coroutine thread and park the driver until it yields or
+     * finishes. The driver thread's own current-coroutine pointer (its
+     * TLS) intentionally stays untouched: when a coroutine awaits another
+     * coroutine, the awaited one's yields return to *this* thread, whose
+     * swpl_current_coro already names the awaiting coroutine. */
+    pthread_mutex_lock(&c->mutex);
+    c->yield_flag=0;
+    c->resume_flag=1;
+    pthread_cond_broadcast(&c->cond);
+    while(!c->yield_flag)pthread_cond_wait(&c->cond,&c->mutex);
+    c->yield_flag=0;
+    pthread_mutex_unlock(&c->mutex);
 #else
     if(!c->started){
       if(getcontext(&c->ctx)!=0){swpl_exception_raise_named("RuntimeError","unable to initialize coroutine");c->state=2;swpl_coro_release_stack(c);return 0;}
@@ -1694,8 +1823,7 @@ int64_t swpl_time_sleep_ms(int64_t ms){
 }
 
 
-/* Process metadata is captured once by the generated executable entry point. */
-void swpl_sys_init(int argc,char **argv){swpl_process_argc=argc<0?0:argc;swpl_process_argv=argv;}
+/* Process metadata is captured once by the generated executable entry point. */void swpl_sys_init(int argc,char **argv){swpl_process_argc=argc<0?0:argc;swpl_process_argv=argv;}
 void swpl_sys_set_version(const char *version){if(!version){swpl_exception_raise_named("ValueError","runtime version cannot be null");return;}swpl_runtime_version=version;}
 int64_t swpl_sys_argc(void){return (int64_t)swpl_process_argc;}
 int64_t swpl_sys_argv_id(int64_t index){

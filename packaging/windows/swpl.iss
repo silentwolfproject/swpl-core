@@ -4,6 +4,9 @@
 ;   ISCC.exe /DAppVersion=<version> /DStageDir=<stage-dir> /DOutputDir=<out-dir> \
 ;            packaging\windows\swpl.iss
 ; The stage dir must contain bin\swpl.exe and share\swpl\stdlib\.
+; NOTE: pass ABSOLUTE paths for StageDir/OutputDir. Inno Setup resolves
+; relative paths against this script's directory (packaging\windows\),
+; not the caller's working directory.
 ; Defaults below allow compiling from the repo root after
 ; `cargo build --release` with a manually staged tree in `stage\`.
 

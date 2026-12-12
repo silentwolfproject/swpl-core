@@ -1,0 +1,42 @@
+# Base64 encoding modeled on Python's `base64` module, over the native
+# `base64_encode`/`base64_decode` builtins (standard alphabet, with padding).
+fn encode_bytes(data: List<int>) -> str {
+    return base64_encode(data);
+}
+
+fn decode_bytes(text: str) -> List<int> {
+    return base64_decode(text);
+}
+
+fn encode_text(text: str) -> str {
+    return base64_encode(str_to_bytes(text));
+}
+
+fn decode_text(text: str) -> str {
+    return bytes_to_str(base64_decode(text));
+}
+
+fn b64encode(data: List<int>) -> str {
+    return base64_encode(data);
+}
+
+fn b64decode(text: str) -> List<int> {
+    return base64_decode(text);
+}
+
+fn urlsafe_encode_text(text: str) -> str {
+    var encoded: str = base64_encode(str_to_bytes(text));
+    encoded = str_replace(encoded, "+", "-");
+    encoded = str_replace(encoded, "/", "_");
+    encoded = str_replace(encoded, "=", "");
+    return encoded;
+}
+
+fn urlsafe_decode_text(text: str) -> str {
+    var cleaned: str = str_replace(text, "-", "+");
+    cleaned = str_replace(cleaned, "_", "/");
+    while len(cleaned) % 4 != 0 {
+        cleaned += "=";
+    }
+    return bytes_to_str(base64_decode(cleaned));
+}

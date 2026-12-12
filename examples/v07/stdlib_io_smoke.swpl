@@ -1,0 +1,26 @@
+from io import write_file, read_file, open
+from fs import exists, remove
+
+fn main() -> int {
+    let path: str = "swpl_io_smoke.tmp";
+    assert(!exists(path));
+    assert(write_file(path, "native io"));
+    assert(exists(path));
+    assert(read_file(path) == "native io");
+    let file = open(path, "r+");
+    assert(!file.closed());
+    assert(file.readline() == "native io");
+    assert(file.tell() == 9);
+    assert(file.seek(0, 0) == 0);
+    assert(file.read(6) == "native");
+    assert(file.seek(0, 2) == 9);
+    assert(file.write(" stream") == 7);
+    assert(file.flush());
+    assert(file.close());
+    assert(file.closed());
+    assert(file.close());
+    assert(read_file(path) == "native io stream");
+    assert(remove(path));
+    assert(!exists(path));
+    return 0;
+}

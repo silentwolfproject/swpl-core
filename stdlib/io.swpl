@@ -1,0 +1,156 @@
+# Text I/O facade. A failed read returns an invalid negative string id;
+# callers should check application-level file existence before consuming it.
+fn read_file(path: str) -> str {
+    return read_text(path);
+}
+
+fn write_file(path: str, contents: str) -> bool {
+    return write_text(path, contents);
+}
+
+fn append_file(path: str, contents: str) -> bool {
+    return append_text(path, contents);
+}
+
+fn open_file(path: str, mode: str) -> int {
+    return file_open(path, mode);
+}
+
+fn read_handle(handle: int, count: int) -> str {
+    return file_read(handle, count);
+}
+
+fn readline_handle(handle: int) -> str {
+    return file_readline(handle);
+}
+
+fn write_handle(handle: int, contents: str) -> int {
+    return file_write(handle, contents);
+}
+
+fn seek_handle(handle: int, offset: int, whence: int) -> int {
+    return file_seek(handle, offset, whence);
+}
+
+fn tell_handle(handle: int) -> int {
+    return file_tell(handle);
+}
+
+fn flush_handle(handle: int) -> bool {
+    return file_flush(handle);
+}
+
+fn close_handle(handle: int) -> bool {
+    return file_close(handle);
+}
+
+class TextFile {
+    var handle: int;
+
+    fn __init__(self, path: str, mode: str) {
+        self.handle = file_open(path, mode);
+    }
+
+    fn read(self, count: int) -> str {
+        return file_read(self.handle, count);
+    }
+
+    fn read_all(self) -> str {
+        return file_read(self.handle, -1);
+    }
+
+    fn readline(self) -> str {
+        return file_readline(self.handle);
+    }
+
+    fn write(self, contents: str) -> int {
+        return file_write(self.handle, contents);
+    }
+
+    fn seek(self, offset: int, whence: int) -> int {
+        return file_seek(self.handle, offset, whence);
+    }
+
+    fn tell(self) -> int {
+        return file_tell(self.handle);
+    }
+
+    fn flush(self) -> bool {
+        return file_flush(self.handle);
+    }
+
+    fn close(self) -> bool {
+        if self.handle >= 0 {
+            let result: bool = file_close(self.handle);
+            self.handle = -1;
+            return result;
+        }
+        return true;
+    }
+
+    fn closed(self) -> bool {
+        return self.handle < 0;
+    }
+
+    # Python context-manager protocol: `with io.open(p, "r") as f {}`.
+    fn __enter__(self) -> TextFile {
+        return self;
+    }
+
+    fn __exit__(self, exc: any) -> bool {
+        self.close();
+        return false;
+    }
+}
+
+fn open(path: str, mode: str) -> TextFile {
+    return TextFile(path, mode);
+}
+
+fn _io_drop_cr(line: str) -> str {
+    if len(line) > 0 && line[len(line) - 1] == "\r" {
+        var result: str = "";
+        var i: int = 0;
+        while i < len(line) - 1 {
+            result += line[i];
+            i += 1;
+        }
+        return result;
+    }
+    return line;
+}
+
+fn split_lines(text: str) -> List<str> {
+    var result: List<str> = [];
+    if len(text) == 0 {
+        return result;
+    }
+    var parts: List<str> = str_split(text, "\n");
+    var i: int = 0;
+    while i < len(parts) {
+        var line: str = _io_drop_cr(parts[i]);
+        var is_last: bool = i == len(parts) - 1;
+        if is_last && line == "" {
+            i += 1;
+        } else {
+            list_append(result, line);
+            i += 1;
+        }
+    }
+    return result;
+}
+
+fn read_lines(path: str) -> List<str> {
+    return split_lines(read_text(path));
+}
+
+fn write_lines(path: str, lines: List<str>) -> bool {
+    var text: str = "";
+    var i: int = 0;
+    while i < len(lines) {
+        text += lines[i];
+        text += "\n";
+        i += 1;
+    }
+    return write_text(path, text);
+}

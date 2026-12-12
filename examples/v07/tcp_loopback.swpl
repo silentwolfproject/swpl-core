@@ -1,0 +1,15 @@
+from net import listen, connect
+
+fn main() -> int {
+    let server = listen("127.0.0.1", 0);
+    let port: int = server.local_port();
+    assert(port > 0);
+    let client = connect("127.0.0.1", port);
+    assert(client.send("loopback tcp") == 12);
+    let accepted = server.accept();
+    assert(accepted.recv(64) == "loopback tcp");
+    assert(accepted.close());
+    assert(client.close());
+    assert(server.close());
+    return 0;
+}

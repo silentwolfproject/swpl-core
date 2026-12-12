@@ -1,0 +1,13 @@
+fn initial_value() -> int {
+    return 42;
+}
+
+class Config {
+    var cached = initial_value();
+}
+
+fn main() -> int {
+    let config: Config = Config();
+    assert(config.cached == 42);
+    return 0;
+}

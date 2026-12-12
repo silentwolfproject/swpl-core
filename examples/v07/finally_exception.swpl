@@ -1,0 +1,16 @@
+fn fail() {
+    try {
+        raise ValueError("failure");
+    } finally {
+        print("cleanup");
+    }
+}
+
+fn main() -> int {
+    try {
+        fail();
+    } except ValueError {
+        print("caught");
+    }
+    return 0;
+}

@@ -1,0 +1,793 @@
+# Itertools, modeled on Python's `itertools` module.
+#
+# SWPL adaptations (documented, following the statistics/math
+# convention): Python iterators are lazy and infinite (`count`,
+# `cycle`, `repeat` without a count); SWPL has no iterator protocol,
+# so every function here is EAGER and returns a concrete List. The
+# infinite forms take an explicit element count:
+#
+#     count(0, 2, 4)        -> [0, 2, 4, 6]     (like islice(count(0, 2), 4))
+#     cycle([1, 2], 3)      -> [1, 2, 1, 2, 1, 2]
+#     repeat(7, 3)          -> [7, 7, 7]
+#
+# Predicates and binary functions are objects (SWPL has no
+# first-class functions): subclass IntPredicate / StrPredicate /
+# IterIntOp and override test() / apply(), the same pattern as
+# tkinter.Command and selenium.Condition. The primary (int) domain
+# carries the exact Python names; the str domain uses `_str`
+# suffixed variants because SWPL has no generic comparison operator.
+#
+# `count`/`repeat` overload the strings-module helpers of the same
+# name by argument types (str vs int), exactly like Python overloads
+# by value type at runtime.
+
+class IntPredicate {
+    fn test(self, value: int) -> bool {
+        return true;
+    }
+}
+
+class StrPredicate {
+    fn test(self, value: str) -> bool {
+        return true;
+    }
+}
+
+class IterIntOp {
+    fn apply(self, a: int, b: int) -> int {
+        return a;
+    }
+}
+
+class IterStrOp {
+    fn apply(self, a: str, b: str) -> str {
+        return a;
+    }
+}
+
+# --- count / cycle / repeat (eager forms of the infinite iterators) ---
+
+fn count(start: int = 0, step: int = 1, n: int = 10) -> List<int> {
+    var result: List<int> = [];
+    var i: int = 0;
+    var value: int = start;
+    while i < n {
+        list_append(result, value);
+        value += step;
+        i += 1;
+    }
+    return result;
+}
+
+fn cycle(values: List<int>, times: int) -> List<int> {
+    var result: List<int> = [];
+    if len(values) == 0 {
+        return result;
+    }
+    var i: int = 0;
+    while i < times {
+        var j: int = 0;
+        while j < len(values) {
+            list_append(result, values[j]);
+            j += 1;
+        }
+        i += 1;
+    }
+    return result;
+}
+
+fn cycle_str(values: List<str>, times: int) -> List<str> {
+    var result: List<str> = [];
+    if len(values) == 0 {
+        return result;
+    }
+    var i: int = 0;
+    while i < times {
+        var j: int = 0;
+        while j < len(values) {
+            list_append(result, values[j]);
+            j += 1;
+        }
+        i += 1;
+    }
+    return result;
+}
+
+fn repeat(value: int, times: int = 1) -> List<int> {
+    var result: List<int> = [];
+    var i: int = 0;
+    while i < times {
+        list_append(result, value);
+        i += 1;
+    }
+    return result;
+}
+
+fn repeat_str(value: str, times: int = 1) -> List<str> {
+    var result: List<str> = [];
+    var i: int = 0;
+    while i < times {
+        list_append(result, value);
+        i += 1;
+    }
+    return result;
+}
+
+# --- accumulate ---
+
+fn accumulate(values: List<int>) -> List<int> {
+    var result: List<int> = [];
+    var total: int = 0;
+    var i: int = 0;
+    while i < len(values) {
+        total += values[i];
+        list_append(result, total);
+        i += 1;
+    }
+    return result;
+}
+
+fn accumulate_with_initial(values: List<int>, initial: int) -> List<int> {
+    var result: List<int> = [];
+    list_append(result, initial);
+    var total: int = initial;
+    var i: int = 0;
+    while i < len(values) {
+        total += values[i];
+        list_append(result, total);
+        i += 1;
+    }
+    return result;
+}
+
+fn accumulate_op(op: IterIntOp, values: List<int>) -> List<int> {
+    var result: List<int> = [];
+    if len(values) == 0 {
+        return result;
+    }
+    var total: int = values[0];
+    list_append(result, total);
+    var i: int = 1;
+    while i < len(values) {
+        total = op.apply(total, values[i]);
+        list_append(result, total);
+        i += 1;
+    }
+    return result;
+}
+
+fn accumulate_str(values: List<str>) -> List<str> {
+    var result: List<str> = [];
+    var total: str = "";
+    var i: int = 0;
+    while i < len(values) {
+        total += values[i];
+        list_append(result, total);
+        i += 1;
+    }
+    return result;
+}
+
+# --- chain / compress ---
+
+fn chain(groups: List<List<int> >) -> List<int> {
+    var result: List<int> = [];
+    var i: int = 0;
+    while i < len(groups) {
+        var j: int = 0;
+        while j < len(groups[i]) {
+            list_append(result, groups[i][j]);
+            j += 1;
+        }
+        i += 1;
+    }
+    return result;
+}
+
+fn chain_str(groups: List<List<str> >) -> List<str> {
+    var result: List<str> = [];
+    var i: int = 0;
+    while i < len(groups) {
+        var j: int = 0;
+        while j < len(groups[i]) {
+            list_append(result, groups[i][j]);
+            j += 1;
+        }
+        i += 1;
+    }
+    return result;
+}
+
+fn compress(values: List<int>, selectors: List<bool>) -> List<int> {
+    var result: List<int> = [];
+    var i: int = 0;
+    while i < len(values) && i < len(selectors) {
+        if selectors[i] {
+            list_append(result, values[i]);
+        }
+        i += 1;
+    }
+    return result;
+}
+
+fn compress_str(values: List<str>, selectors: List<bool>) -> List<str> {
+    var result: List<str> = [];
+    var i: int = 0;
+    while i < len(values) && i < len(selectors) {
+        if selectors[i] {
+            list_append(result, values[i]);
+        }
+        i += 1;
+    }
+    return result;
+}
+
+# --- dropwhile / takewhile ---
+
+fn dropwhile(pred: IntPredicate, values: List<int>) -> List<int> {
+    var result: List<int> = [];
+    var dropping: bool = true;
+    var i: int = 0;
+    while i < len(values) {
+        if dropping && pred.test(values[i]) {
+            dropping = dropping;
+        } else {
+            dropping = false;
+            list_append(result, values[i]);
+        }
+        i += 1;
+    }
+    return result;
+}
+
+fn takewhile(pred: IntPredicate, values: List<int>) -> List<int> {
+    var result: List<int> = [];
+    var taking: bool = true;
+    var i: int = 0;
+    while i < len(values) {
+        if taking && pred.test(values[i]) {
+            list_append(result, values[i]);
+        } else {
+            taking = false;
+        }
+        i += 1;
+    }
+    return result;
+}
+
+fn dropwhile_str(pred: StrPredicate, values: List<str>) -> List<str> {
+    var result: List<str> = [];
+    var dropping: bool = true;
+    var i: int = 0;
+    while i < len(values) {
+        if dropping && pred.test(values[i]) {
+            dropping = dropping;
+        } else {
+            dropping = false;
+            list_append(result, values[i]);
+        }
+        i += 1;
+    }
+    return result;
+}
+
+fn takewhile_str(pred: StrPredicate, values: List<str>) -> List<str> {
+    var result: List<str> = [];
+    var taking: bool = true;
+    var i: int = 0;
+    while i < len(values) {
+        if taking && pred.test(values[i]) {
+            list_append(result, values[i]);
+        } else {
+            taking = false;
+        }
+        i += 1;
+    }
+    return result;
+}
+
+# --- islice: islice(values, stop) and islice(values, start, stop, step) ---
+
+fn islice(values: List<int>, stop: int) -> List<int> {
+    var result: List<int> = [];
+    var end: int = stop;
+    if end > len(values) {
+        end = len(values);
+    }
+    if end < 0 {
+        end = 0;
+    }
+    var i: int = 0;
+    while i < end {
+        list_append(result, values[i]);
+        i += 1;
+    }
+    return result;
+}
+
+fn _itertools_islice_range(values: List<int>, start: int, stop: int, step: int) -> List<int> {
+    var result: List<int> = [];
+    var s: int = start;
+    if s < 0 {
+        s = 0;
+    }
+    var e: int = stop;
+    if e > len(values) {
+        e = len(values);
+    }
+    var st: int = step;
+    if st <= 0 {
+        st = 1;
+    }
+    var i: int = s;
+    while i < e {
+        list_append(result, values[i]);
+        i += st;
+    }
+    return result;
+}
+
+fn islice_range(values: List<int>, start: int, stop: int, step: int) -> List<int> {
+    return _itertools_islice_range(values, start, stop, step);
+}
+
+fn islice_str(values: List<str>, stop: int) -> List<str> {
+    var result: List<str> = [];
+    var end: int = stop;
+    if end > len(values) {
+        end = len(values);
+    }
+    if end < 0 {
+        end = 0;
+    }
+    var i: int = 0;
+    while i < end {
+        list_append(result, values[i]);
+        i += 1;
+    }
+    return result;
+}
+
+fn islice_range_str(values: List<str>, start: int, stop: int, step: int) -> List<str> {
+    var result: List<str> = [];
+    var s: int = start;
+    if s < 0 {
+        s = 0;
+    }
+    var e: int = stop;
+    if e > len(values) {
+        e = len(values);
+    }
+    var st: int = step;
+    if st <= 0 {
+        st = 1;
+    }
+    var i: int = s;
+    while i < e {
+        list_append(result, values[i]);
+        i += st;
+    }
+    return result;
+}
+
+# --- permutations ---
+
+fn _itertools_perm_rec(values: List<int>, r: int, current: List<int>, used: List<bool>, out: List<List<int> >) {
+    if len(current) == r {
+        var snapshot: List<int> = [];
+        var k: int = 0;
+        while k < len(current) {
+            list_append(snapshot, current[k]);
+            k += 1;
+        }
+        list_append(out, snapshot);
+        return;
+    }
+    var i: int = 0;
+    while i < len(values) {
+        if !used[i] {
+            used[i] = true;
+            list_append(current, values[i]);
+            _itertools_perm_rec(values, r, current, used, out);
+            list_pop(current);
+            used[i] = false;
+        }
+        i += 1;
+    }
+}
+
+fn permutations(values: List<int>, r: int) -> List<List<int> > {
+    var out: List<List<int> > = [];
+    if r < 0 || r > len(values) {
+        return out;
+    }
+    if r == 0 {
+        var empty_row: List<int> = [];
+        list_append(out, empty_row);
+        return out;
+    }
+    var current: List<int> = [];
+    var used: List<bool> = [];
+    var i: int = 0;
+    while i < len(values) {
+        list_append(used, false);
+        i += 1;
+    }
+    _itertools_perm_rec(values, r, current, used, out);
+    return out;
+}
+
+fn _itertools_perm_rec_str(values: List<str>, r: int, current: List<str>, used: List<bool>, out: List<List<str> >) {
+    if len(current) == r {
+        var snapshot: List<str> = [];
+        var k: int = 0;
+        while k < len(current) {
+            list_append(snapshot, current[k]);
+            k += 1;
+        }
+        list_append(out, snapshot);
+        return;
+    }
+    var i: int = 0;
+    while i < len(values) {
+        if !used[i] {
+            used[i] = true;
+            list_append(current, values[i]);
+            _itertools_perm_rec_str(values, r, current, used, out);
+            list_pop(current);
+            used[i] = false;
+        }
+        i += 1;
+    }
+}
+
+fn permutations_str(values: List<str>, r: int) -> List<List<str> > {
+    var out: List<List<str> > = [];
+    if r < 0 || r > len(values) {
+        return out;
+    }
+    if r == 0 {
+        var empty_row: List<str> = [];
+        list_append(out, empty_row);
+        return out;
+    }
+    var current: List<str> = [];
+    var used: List<bool> = [];
+    var i: int = 0;
+    while i < len(values) {
+        list_append(used, false);
+        i += 1;
+    }
+    _itertools_perm_rec_str(values, r, current, used, out);
+    return out;
+}
+
+# --- combinations / combinations_with_replacement ---
+
+fn combinations(values: List<int>, r: int) -> List<List<int> > {
+    var out: List<List<int> > = [];
+    if r < 0 || r > len(values) {
+        return out;
+    }
+    if r == 0 {
+        var empty_row: List<int> = [];
+        list_append(out, empty_row);
+        return out;
+    }
+    var idx: List<int> = [];
+    var i: int = 0;
+    while i < r {
+        list_append(idx, i);
+        i += 1;
+    }
+    var more: bool = true;
+    while more {
+        var row: List<int> = [];
+        var k: int = 0;
+        while k < r {
+            list_append(row, values[idx[k]]);
+            k += 1;
+        }
+        list_append(out, row);
+        var pos: int = r - 1;
+        var advanced: bool = false;
+        while pos >= 0 && !advanced {
+            if idx[pos] < len(values) - r + pos {
+                idx[pos] += 1;
+                var j: int = pos + 1;
+                while j < r {
+                    idx[j] = idx[j - 1] + 1;
+                    j += 1;
+                }
+                advanced = true;
+            }
+            pos -= 1;
+        }
+        more = advanced;
+    }
+    return out;
+}
+
+fn combinations_str(values: List<str>, r: int) -> List<List<str> > {
+    var out: List<List<str> > = [];
+    if r < 0 || r > len(values) {
+        return out;
+    }
+    if r == 0 {
+        var empty_row: List<str> = [];
+        list_append(out, empty_row);
+        return out;
+    }
+    var idx: List<int> = [];
+    var i: int = 0;
+    while i < r {
+        list_append(idx, i);
+        i += 1;
+    }
+    var more: bool = true;
+    while more {
+        var row: List<str> = [];
+        var k: int = 0;
+        while k < r {
+            list_append(row, values[idx[k]]);
+            k += 1;
+        }
+        list_append(out, row);
+        var pos: int = r - 1;
+        var advanced: bool = false;
+        while pos >= 0 && !advanced {
+            if idx[pos] < len(values) - r + pos {
+                idx[pos] += 1;
+                var j: int = pos + 1;
+                while j < r {
+                    idx[j] = idx[j - 1] + 1;
+                    j += 1;
+                }
+                advanced = true;
+            }
+            pos -= 1;
+        }
+        more = advanced;
+    }
+    return out;
+}
+
+fn combinations_with_replacement(values: List<int>, r: int) -> List<List<int> > {
+    var out: List<List<int> > = [];
+    if r < 0 {
+        return out;
+    }
+    if r == 0 {
+        var empty_row: List<int> = [];
+        list_append(out, empty_row);
+        return out;
+    }
+    if len(values) == 0 {
+        return out;
+    }
+    var idx: List<int> = [];
+    var i: int = 0;
+    while i < r {
+        list_append(idx, 0);
+        i += 1;
+    }
+    var more: bool = true;
+    while more {
+        var row: List<int> = [];
+        var k: int = 0;
+        while k < r {
+            list_append(row, values[idx[k]]);
+            k += 1;
+        }
+        list_append(out, row);
+        var pos: int = r - 1;
+        var advanced: bool = false;
+        while pos >= 0 && !advanced {
+            if idx[pos] < len(values) - 1 {
+                idx[pos] += 1;
+                var j: int = pos + 1;
+                while j < r {
+                    idx[j] = idx[pos];
+                    j += 1;
+                }
+                advanced = true;
+            }
+            pos -= 1;
+        }
+        more = advanced;
+    }
+    return out;
+}
+
+fn combinations_with_replacement_str(values: List<str>, r: int) -> List<List<str> > {
+    var out: List<List<str> > = [];
+    if r < 0 {
+        return out;
+    }
+    if r == 0 {
+        var empty_row: List<str> = [];
+        list_append(out, empty_row);
+        return out;
+    }
+    if len(values) == 0 {
+        return out;
+    }
+    var idx: List<int> = [];
+    var i: int = 0;
+    while i < r {
+        list_append(idx, 0);
+        i += 1;
+    }
+    var more: bool = true;
+    while more {
+        var row: List<str> = [];
+        var k: int = 0;
+        while k < r {
+            list_append(row, values[idx[k]]);
+            k += 1;
+        }
+        list_append(out, row);
+        var pos: int = r - 1;
+        var advanced: bool = false;
+        while pos >= 0 && !advanced {
+            if idx[pos] < len(values) - 1 {
+                idx[pos] += 1;
+                var j: int = pos + 1;
+                while j < r {
+                    idx[j] = idx[pos];
+                    j += 1;
+                }
+                advanced = true;
+            }
+            pos -= 1;
+        }
+        more = advanced;
+    }
+    return out;
+}
+
+# --- product (cartesian product over groups) ---
+
+fn product(groups: List<List<int> >) -> List<List<int> > {
+    var out: List<List<int> > = [];
+    if len(groups) == 0 {
+        var empty_row: List<int> = [];
+        list_append(out, empty_row);
+        return out;
+    }
+    var g: int = 0;
+    var has_empty: bool = false;
+    while g < len(groups) {
+        if len(groups[g]) == 0 {
+            has_empty = true;
+        }
+        g += 1;
+    }
+    if has_empty {
+        return out;
+    }
+    var idx: List<int> = [];
+    var i: int = 0;
+    while i < len(groups) {
+        list_append(idx, 0);
+        i += 1;
+    }
+    var more: bool = true;
+    while more {
+        var row: List<int> = [];
+        var k: int = 0;
+        while k < len(groups) {
+            list_append(row, groups[k][idx[k]]);
+            k += 1;
+        }
+        list_append(out, row);
+        var pos: int = len(groups) - 1;
+        var advanced: bool = false;
+        while pos >= 0 && !advanced {
+            if idx[pos] < len(groups[pos]) - 1 {
+                idx[pos] += 1;
+                var j: int = pos + 1;
+                while j < len(groups) {
+                    idx[j] = 0;
+                    j += 1;
+                }
+                advanced = true;
+            }
+            pos -= 1;
+        }
+        more = advanced;
+    }
+    return out;
+}
+
+fn product_str(groups: List<List<str> >) -> List<List<str> > {
+    var out: List<List<str> > = [];
+    if len(groups) == 0 {
+        var empty_row: List<str> = [];
+        list_append(out, empty_row);
+        return out;
+    }
+    var g: int = 0;
+    var has_empty: bool = false;
+    while g < len(groups) {
+        if len(groups[g]) == 0 {
+            has_empty = true;
+        }
+        g += 1;
+    }
+    if has_empty {
+        return out;
+    }
+    var idx: List<int> = [];
+    var i: int = 0;
+    while i < len(groups) {
+        list_append(idx, 0);
+        i += 1;
+    }
+    var more: bool = true;
+    while more {
+        var row: List<str> = [];
+        var k: int = 0;
+        while k < len(groups) {
+            list_append(row, groups[k][idx[k]]);
+            k += 1;
+        }
+        list_append(out, row);
+        var pos: int = len(groups) - 1;
+        var advanced: bool = false;
+        while pos >= 0 && !advanced {
+            if idx[pos] < len(groups[pos]) - 1 {
+                idx[pos] += 1;
+                var j: int = pos + 1;
+                while j < len(groups) {
+                    idx[j] = 0;
+                    j += 1;
+                }
+                advanced = true;
+            }
+            pos -= 1;
+        }
+        more = advanced;
+    }
+    return out;
+}
+
+# --- batched (Python 3.12+) ---
+
+fn batched(values: List<int>, n: int) -> List<List<int> > {
+    var out: List<List<int> > = [];
+    if n <= 0 {
+        raise ValueError("batched(): n must be at least one");
+    }
+    var i: int = 0;
+    while i < len(values) {
+        var row: List<int> = [];
+        var j: int = 0;
+        while j < n && i + j < len(values) {
+            list_append(row, values[i + j]);
+            j += 1;
+        }
+        list_append(out, row);
+        i += n;
+    }
+    return out;
+}
+
+fn batched_str(values: List<str>, n: int) -> List<List<str> > {
+    var out: List<List<str> > = [];
+    if n <= 0 {
+        raise ValueError("batched(): n must be at least one");
+    }
+    var i: int = 0;
+    while i < len(values) {
+        var row: List<str> = [];
+        var j: int = 0;
+        while j < n && i + j < len(values) {
+            list_append(row, values[i + j]);
+            j += 1;
+        }
+        list_append(out, row);
+        i += n;
+    }
+    return out;
+}

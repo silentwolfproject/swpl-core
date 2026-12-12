@@ -1,0 +1,83 @@
+# Cooperative asyncio smoke: SleepTask, a custom counting task, error
+# capture, and Future values.
+import asyncio
+
+class CountTask(Task) {
+    var remaining: int;
+
+    fn __init__(self, n: int) {
+        self.remaining = n;
+    }
+
+    fn step(self) -> bool {
+        if self.remaining <= 0 {
+            self.done = true;
+            self.result = "counted";
+            return true;
+        }
+        self.remaining -= 1;
+        return false;
+    }
+}
+
+class BoomTask(Task) {
+    fn step(self) -> bool {
+        # Conditional raise keeps the trailing return reachable for the
+        # linter while step() always fails.
+        var fail_now: bool = true;
+        if fail_now {
+            raise ValueError("boom");
+        }
+        return true;
+    }
+}
+
+fn main() {
+    var counter: CountTask = CountTask(3);
+    assert(asyncio.wait(counter));
+    assert(counter.done);
+    assert(counter.result == "counted");
+
+    var sleeper: SleepTask = asyncio.SleepTask(20);
+    assert(asyncio.wait(sleeper));
+    assert(sleeper.done);
+
+    var boom: BoomTask = BoomTask();
+    assert(!asyncio.wait(boom));
+    assert(boom.has_error);
+    assert(str_contains(boom.error, "boom"));
+
+    var tasks: List<Task> = [CountTask(2), asyncio.SleepTask(10), BoomTask()];
+    var failures: int = asyncio.run_all(tasks);
+    assert(failures == 1);
+    assert(asyncio.all_done(tasks));
+    assert(asyncio.completed_count(tasks) == 3);
+    assert(asyncio.failed_count(tasks) == 1);
+
+    var future: Future = asyncio.new_future();
+    assert(!future.is_done());
+    var early: int = 0;
+    try {
+        future.value();
+    } except RuntimeError {
+        early = 1;
+    }
+    assert(early == 1);
+    assert(future.set_result("answer"));
+    assert(future.is_done());
+    assert(future.value() == "answer");
+    assert(!future.set_result("again"));
+
+    var bad_future: Future = asyncio.new_future();
+    assert(bad_future.set_error("broken"));
+    var raised: int = 0;
+    try {
+        bad_future.value();
+    } except RuntimeError as error {
+        raised = 1;
+        assert(error == "broken");
+    }
+    assert(raised == 1);
+
+    print("ASYNCIO_TASKS_OK");
+}

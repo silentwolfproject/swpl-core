@@ -1,0 +1,73 @@
+# Native `async fn` / `await` smoke example.
+#
+# Calling an async function does not run its body; it returns a
+# Coroutine<T> handle. `await` drives that coroutine to completion and
+# yields its return value. Exceptions raised inside the coroutine are
+# re-raised at the await site, so ordinary try/except handling applies.
+from time import sleep
+
+async fn add(a: int, b: int) -> int {
+    return a + b;
+}
+
+async fn nested(x: int) -> int {
+    let y: int = await add(x, 1);
+    return y * 2;
+}
+
+async fn scale(x: float) -> float {
+    return x * 2.0;
+}
+
+async fn makelist() -> List<int> {
+    return [1, 2, 3];
+}
+
+async fn boom(fail: bool) -> int {
+    if fail {
+        raise ValueError("kaboom");
+    }
+    return 0;
+}
+
+async fn nap(milliseconds: int) -> str {
+    sleep(milliseconds / 1000.0);
+    return "awake";
+}
+
+fn main() {
+    # Basic await with arguments.
+    let total: int = await add(2, 3);
+    assert(total == 5);
+
+    # Nested await: an async fn awaiting another async fn.
+    let deep: int = await nested(10);
+    assert(deep == 22);
+
+    # A call only spawns the coroutine; the body runs at the await.
+    let pending = scale(1.5);
+    print("spawned");
+    let doubled: float = await pending;
+    assert(doubled == 3.0);
+
+    # Structured return values pass through unchanged.
+    let xs: List<int> = await makelist();
+    assert(len(xs) == 3);
+    assert(xs[0] + xs[1] + xs[2] == 6);
+
+    # Exceptions cross the await boundary into the caller's handlers.
+    var caught: int = 0;
+    try {
+        let z: int = await boom(true);
+        print(z);
+    } except ValueError {
+        caught = 1;
+    }
+    assert(caught == 1);
+
+    # sleep() inside a coroutine suspends it until its wake deadline.
+    let rested: str = await nap(25);
+    assert(rested == "awake");
+
+    print("ASYNC_COROUTINES_OK");
+}

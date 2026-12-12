@@ -1,0 +1,127 @@
+# Blocking sockets expose text helpers and binary-safe List<int> methods.
+class TcpSocket {
+    var handle: int;
+
+    fn __init__(self, handle: int) {
+        self.handle = handle;
+    }
+
+    fn send(self, text: str) -> int {
+        return tcp_send(self.handle, text);
+    }
+
+    fn send_bytes(self, data: List<int>) -> int {
+        return tcp_send_bytes(self.handle, data);
+    }
+
+    fn recv(self, count: int) -> str {
+        return tcp_recv(self.handle, count);
+    }
+
+    fn recv_bytes(self, count: int) -> List<int> {
+        return tcp_recv_bytes(self.handle, count);
+    }
+
+    fn set_timeout(self, read_ms: int, write_ms: int) -> bool {
+        return tcp_set_timeout(self.handle, read_ms, write_ms);
+    }
+
+    fn local_port(self) -> int {
+        return tcp_local_port(self.handle);
+    }
+
+    fn close(self) -> bool {
+        if self.handle >= 0 {
+            let result: bool = tcp_close(self.handle);
+            self.handle = -1;
+            return result;
+        }
+        return true;
+    }
+}
+
+class UdpSocket {
+    var handle: int;
+
+    fn __init__(self, handle: int) {
+        self.handle = handle;
+    }
+
+    fn send_to(self, host: str, port: int, data: List<int>) -> int {
+        return udp_send_to(self.handle, host, port, data);
+    }
+
+    fn recv_from(self, count: int) -> List<int> {
+        return udp_recv_from(self.handle, count);
+    }
+
+    fn peer_host(self) -> str {
+        return udp_peer_host(self.handle);
+    }
+
+    fn peer_port(self) -> int {
+        return udp_peer_port(self.handle);
+    }
+
+    fn local_port(self) -> int {
+        return tcp_local_port(self.handle);
+    }
+
+    fn set_timeout(self, read_ms: int, write_ms: int) -> bool {
+        return tcp_set_timeout(self.handle, read_ms, write_ms);
+    }
+
+    fn close(self) -> bool {
+        if self.handle >= 0 {
+            let result: bool = tcp_close(self.handle);
+            self.handle = -1;
+            return result;
+        }
+        return true;
+    }
+}
+
+class TcpListener {
+    var handle: int;
+
+    fn __init__(self, handle: int) {
+        self.handle = handle;
+    }
+
+    fn accept(self) -> TcpSocket {
+        return TcpSocket(tcp_accept(self.handle));
+    }
+
+    fn local_port(self) -> int {
+        return tcp_local_port(self.handle);
+    }
+
+    fn close(self) -> bool {
+        if self.handle >= 0 {
+            let result: bool = tcp_close(self.handle);
+            self.handle = -1;
+            return result;
+        }
+        return true;
+    }
+}
+
+fn connect(host: str, port: int) -> TcpSocket {
+    return TcpSocket(tcp_connect(host, port));
+}
+
+fn connect_with_timeout(host: str, port: int, timeout_ms: int) -> TcpSocket {
+    return TcpSocket(tcp_connect_timeout(host, port, timeout_ms));
+}
+
+fn listen(host: str, port: int) -> TcpListener {
+    return TcpListener(tcp_listen(host, port));
+}
+
+fn bind_udp(host: str, port: int) -> UdpSocket {
+    return UdpSocket(udp_bind(host, port));
+}
+
+fn connect_tls(host: str, port: int, ca_file: str, timeout_ms: int) -> TcpSocket {
+    return TcpSocket(tls_connect(host, port, ca_file, timeout_ms));
+}

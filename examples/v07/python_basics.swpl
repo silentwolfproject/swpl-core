@@ -1,0 +1,116 @@
+fn main() -> int {
+    # range 1-arg
+    var total: int = 0
+    for i in range(5) {
+        total += i
+    }
+    assert(total == 10)
+
+    # chr / ord
+    assert(chr(65) == "A")
+    assert(chr(233) == "é")
+    assert(ord("A") == 65)
+    assert(ord("é") == 233)
+
+    # round (banker's rounding, Python semantics)
+    assert(round(2.5) == 2.0)
+    assert(round(3.5) == 4.0)
+    assert(round(2.4) == 2.0)
+    assert(round(-2.5) == -2.0)
+    assert(round(7) == 7)
+
+    # conversions
+    assert(str(42) == "42")
+    assert(str(-7) == "-7")
+    assert(str(1.5) == "1.5")
+    assert(str(True) == "True")
+    assert(str(False) == "False")
+    assert(str(true) == "True")
+    assert(str("hi") == "hi")
+    assert(int(2.9) == 2)
+    assert(int(-2.9) == -2)
+    assert(int("123") == 123)
+    assert(int("-45") == -45)
+    assert(int(True) == 1)
+    assert(int(False) == 0)
+    assert(int(9) == 9)
+    assert(float(3) == 3.0)
+    assert(float(True) == 1.0)
+    assert(float(False) == 0.0)
+    assert(float("2.5") == 2.5)
+    assert(float(1.5) == 1.5)
+    assert(bool(0) == False)
+    assert(bool(1) == True)
+    assert(bool(-3) == True)
+    assert(bool(0.0) == False)
+    assert(bool(2.5) == True)
+    assert(bool("") == False)
+    assert(bool("x") == True)
+    var empty: List<int> = []
+    var nonempty: List<int> = [1]
+    assert(bool(empty) == False)
+    assert(bool(nonempty) == True)
+
+    # sorted / reversed / sum / min / max / list
+    var nums: List<int> = [3, 1, 2]
+    var s: List<int> = sorted(nums)
+    assert(len(s) == 3)
+    assert(s[0] == 1)
+    assert(s[1] == 2)
+    assert(s[2] == 3)
+    assert(nums[0] == 3)
+    assert(sum(nums) == 6)
+    assert(min(nums) == 1)
+    assert(max(nums) == 3)
+    assert(min(3, 7) == 3)
+    assert(max(3, 7) == 7)
+    assert(min(2.5, 1.5) == 1.5)
+    assert(max(2.5, 1.5) == 2.5)
+
+    var fs: List<float> = [3.5, 1.25, 2.0]
+    assert(min(fs) == 1.25)
+    assert(max(fs) == 3.5)
+    assert(sum(fs) == 6.75)
+    var ss: List<float> = sorted(fs)
+    assert(ss[0] == 1.25)
+    assert(ss[2] == 3.5)
+
+    var words: List<str> = ["banana", "apple", "cherry"]
+    assert(min(words) == "apple")
+    assert(max(words) == "cherry")
+    var sw: List<str> = sorted(words)
+    assert(sw[0] == "apple")
+    assert(sw[1] == "banana")
+    assert(sw[2] == "cherry")
+
+    var r: List<int> = reversed(nums)
+    assert(r[0] == 2)
+    assert(r[1] == 1)
+    assert(r[2] == 3)
+    assert(reversed("abc") == "cba")
+    assert(reversed("") == "")
+    assert(reversed("éx") == "xé")
+
+    var chars: List<str> = list("hey")
+    assert(len(chars) == 3)
+    assert(chars[0] == "h")
+    assert(chars[2] == "y")
+
+    var from_range: List<int> = list(range(3))
+    assert(len(from_range) == 3)
+    assert(from_range[0] == 0)
+    assert(from_range[2] == 2)
+
+    var sc: List<str> = sorted("cba")
+    assert(sc[0] == "a")
+    assert(sc[2] == "c")
+
+    # empty sum
+    var empties: List<str> = []
+    assert(len(sorted(empties)) == 0)
+    var emptyints: List<int> = []
+    assert(sum(emptyints) == 0)
+
+    print("BASICS_OK")
+    return 0
+}

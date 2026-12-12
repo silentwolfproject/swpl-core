@@ -1,0 +1,71 @@
+# os/subprocess end-to-end smoke: system, popen capture, exit codes,
+# environment presence, and path helpers (absolute, ~, recursive).
+import os
+import subprocess
+
+fn main() {
+    assert(os.system("true") == 0);
+    assert(os.system("exit 3") == 3);
+
+    var captured: str = os.popen("printf 'abc\\n'");
+    assert(os.popen_exit() == 0);
+    assert(captured == "abc\n");
+
+    assert(os.popen("exit 7") == "");
+    assert(os.popen_exit() == 7);
+
+    var result: CompletedProcess = subprocess.run_capture("printf 'x\\ny\\n'");
+    assert(result.ok());
+    assert(result.exit_code == 0);
+    assert(result.stdout_text() == "x\ny");
+    var lines: List<str> = result.stdout_lines();
+    assert(len(lines) == 2);
+    assert(lines[0] == "x");
+    assert(lines[1] == "y");
+
+    var failed: CompletedProcess = subprocess.run_capture("exit 5");
+    assert(!failed.ok());
+    assert(failed.exit_code == 5);
+
+    var checked_failed: int = 0;
+    try {
+        subprocess.run_checked("exit 2");
+    } except RuntimeError {
+        checked_failed = 1;
+    }
+    assert(checked_failed == 1);
+
+    assert(subprocess.run("true") == 0);
+    assert(subprocess.capture_text("printf 'hi'") == "hi");
+    assert(subprocess.shell_quote("a b") == "'a b'");
+    assert(subprocess.shell_quote("it's") == "'it'\\''s'");
+
+    os.set_env("SWPL_SUBPROCESS_TEST", "42");
+    assert(os.env_exists("SWPL_SUBPROCESS_TEST"));
+    assert(os.get_env_or("SWPL_SUBPROCESS_TEST", "none") == "42");
+    assert(os.get_env_or("SWPL_SUBPROCESS_ABSENT_XYZ", "fallback") == "fallback");
+    assert(!os.env_exists("SWPL_SUBPROCESS_ABSENT_XYZ"));
+    assert(os.unset_env("SWPL_SUBPROCESS_TEST"));
+    assert(!os.env_exists("SWPL_SUBPROCESS_TEST"));
+
+    assert(os.abspath("") == os.getcwd());
+    assert(os.path_exists("stdlib/os.swpl") || os.path_exists("./stdlib/os.swpl"));
+
+    os.makedirs("/tmp/opencode/swpl_subprocess_walk/sub");
+    write_text("/tmp/opencode/swpl_subprocess_walk/a.txt", "a");
+    write_text("/tmp/opencode/swpl_subprocess_walk/sub/b.txt", "b");
+    var entries: List<str> = os.walk_files("/tmp/opencode/swpl_subprocess_walk");
+    assert(len(entries) == 3);
+    var walk_text: str = "";
+    var i: int = 0;
+    while i < len(entries) {
+        walk_text += entries[i] + ";";
+        i += 1;
+    }
+    assert(str_contains(walk_text, "a.txt"));
+    assert(str_contains(walk_text, "sub/b.txt"));
+    assert(os.rmtree("/tmp/opencode/swpl_subprocess_walk"));
+    assert(!os.path_exists("/tmp/opencode/swpl_subprocess_walk"));
+
+    print("SUBPROCESS_OS_OK");
+}

@@ -1,0 +1,699 @@
+# URL quoting modeled on Python's `urllib.parse` (quote/unquote/urlencode).
+# Quoting operates on UTF-8 bytes: unreserved characters A-Z a-z 0-9 - _ . ~
+# pass through, every other byte becomes %XX (uppercase hex). In plus mode
+# (quote_plus / urlencode) a space becomes '+' instead of %20.
+fn _urllib_hex_digit(value: int) -> str {
+    if value < 10 {
+        return int_to_str(value);
+    }
+    if value == 10 {
+        return "A";
+    }
+    if value == 11 {
+        return "B";
+    }
+    if value == 12 {
+        return "C";
+    }
+    if value == 13 {
+        return "D";
+    }
+    if value == 14 {
+        return "E";
+    }
+    return "F";
+}
+
+fn _urllib_hex_value(byte: int) -> int {
+    if byte >= 48 and byte <= 57 {
+        return byte - 48;
+    }
+    if byte >= 65 and byte <= 70 {
+        return byte - 55;
+    }
+    if byte >= 97 and byte <= 102 {
+        return byte - 87;
+    }
+    return -1;
+}
+
+fn _urllib_div16(byte: int) -> int {
+    var quotient: int = 0;
+    var rest: int = byte;
+    while rest >= 16 {
+        rest -= 16;
+        quotient += 1;
+    }
+    return quotient;
+}
+
+fn _urllib_is_unreserved(byte: int) -> bool {
+    if byte >= 65 and byte <= 90 {
+        return true;
+    }
+    if byte >= 97 and byte <= 122 {
+        return true;
+    }
+    if byte >= 48 and byte <= 57 {
+        return true;
+    }
+    if byte == 45 or byte == 95 or byte == 46 or byte == 126 {
+        return true;
+    }
+    return false;
+}
+
+fn _urllib_byte_in_safe(byte: int, safe_bytes: List<int>) -> bool {
+    var i: int = 0;
+    while i < len(safe_bytes) {
+        if safe_bytes[i] == byte {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+fn _urllib_quote_bytes_impl(bytes: List<int>, plus_for_space: bool, safe: str) -> str {
+    var safe_bytes: List<int> = str_to_bytes(safe);
+    var result: str = "";
+    var i: int = 0;
+    while i < len(bytes) {
+        var byte: int = bytes[i];
+        if _urllib_is_unreserved(byte) || _urllib_byte_in_safe(byte, safe_bytes) {
+            result += bytes_to_str([byte]);
+        } else if plus_for_space and byte == 32 {
+            result += "+";
+        } else {
+            result += "%" + _urllib_hex_digit(_urllib_div16(byte)) + _urllib_hex_digit(byte % 16);
+        }
+        i += 1;
+    }
+    return result;
+}
+
+fn _urllib_quote_impl(text: str, plus_for_space: bool, safe: str) -> str {
+    return _urllib_quote_bytes_impl(str_to_bytes(text), plus_for_space, safe);
+}
+
+# Python urllib.parse.quote(string, safe='/'): '/' stays literal by
+# default; quote_plus uses safe='' (space becomes '+').
+fn quote(text: str) -> str {
+    return _urllib_quote_impl(text, false, "/");
+}
+
+fn quote_with_safe(text: str, safe: str) -> str {
+    return _urllib_quote_impl(text, false, safe);
+}
+
+fn quote_plus(text: str) -> str {
+    return _urllib_quote_impl(text, true, "");
+}
+
+fn quote_plus_with_safe(text: str, safe: str) -> str {
+    return _urllib_quote_impl(text, true, safe);
+}
+
+# Python urllib.parse.quote_from_bytes(bytes, safe='/').
+fn quote_from_bytes(data: List<int>) -> str {
+    return _urllib_quote_bytes_impl(data, false, "/");
+}
+
+fn _urllib_unquote_impl(text: str, plus_as_space: bool) -> str {
+    var bytes: List<int> = str_to_bytes(text);
+    var out: List<int> = [];
+    var i: int = 0;
+    while i < len(bytes) {
+        var byte: int = bytes[i];
+        if byte == 37 and i + 2 < len(bytes) {
+            var hi: int = _urllib_hex_value(bytes[i + 1]);
+            var lo: int = _urllib_hex_value(bytes[i + 2]);
+            if hi >= 0 and lo >= 0 {
+                list_append(out, hi * 16 + lo);
+                i += 3;
+            } else {
+                list_append(out, byte);
+                i += 1;
+            }
+        } else if plus_as_space and byte == 43 {
+            list_append(out, 32);
+            i += 1;
+        } else {
+            list_append(out, byte);
+            i += 1;
+        }
+    }
+    return bytes_to_str(out);
+}
+
+fn unquote(text: str) -> str {
+    return _urllib_unquote_impl(text, false);
+}
+
+fn unquote_plus(text: str) -> str {
+    return _urllib_unquote_impl(text, true);
+}
+
+fn _urllib_any_to_str(value: any) -> str {
+    var kind: str = json_type_of(value);
+    if kind == "str" {
+        var text: str = value;
+        return text;
+    }
+    if kind == "int" {
+        var number: int = value;
+        return int_to_str(number);
+    }
+    if kind == "float" {
+        var number: float = value;
+        return float_to_str(number);
+    }
+    if kind == "bool" {
+        var flag: bool = value;
+        if flag {
+            return "true";
+        }
+        return "false";
+    }
+    return "";
+}
+
+fn urlencode_map(data: Map<str, str>) -> str {
+    var result: str = "";
+    var first: bool = true;
+    for key in data {
+        if not first {
+            result += "&";
+        }
+        first = false;
+        result += quote_plus(key) + "=" + quote_plus(data[key]);
+    }
+    return result;
+}
+
+fn urlencode_any_map(data: Map<str, any>) -> str {
+    var result: str = "";
+    var first: bool = true;
+    for key in data {
+        if not first {
+            result += "&";
+        }
+        first = false;
+        var value: any = data[key];
+        result += quote_plus(key) + "=" + quote_plus(_urllib_any_to_str(value));
+    }
+    return result;
+}
+
+# --- Python-exact pass: urlparse/urlsplit/urljoin/parse_qs ---
+# Python returns namedtuples; SWPL has no tuples, so parsers return a
+# ParseResult object (urlsplit fills the same fields with params=\"\").
+fn _urllib_slice(text: str, start: int, stop: int) -> str {
+    var result: str = "";
+    var i: int = start;
+    while i < stop && i < len(text) {
+        result += text[i];
+        i += 1;
+    }
+    return result;
+}
+
+fn _urllib_lower(text: str) -> str {
+    var bytes: List<int> = str_to_bytes(text);
+    var out: List<int> = [];
+    var i: int = 0;
+    while i < len(bytes) {
+        var byte: int = bytes[i];
+        if byte >= 65 and byte <= 90 {
+            list_append(out, byte + 32);
+        } else {
+            list_append(out, byte);
+        }
+        i += 1;
+    }
+    return bytes_to_str(out);
+}
+
+fn _urllib_find(text: str, needle: str, start: int) -> int {
+    var i: int = start;
+    while i < len(text) {
+        if text[i] == needle {
+            return i;
+        }
+        i += 1;
+    }
+    return -1;
+}
+
+fn _urllib_scheme_at(url: str) -> int {
+    var i: int = 0;
+    while i < len(url) {
+        var c: str = url[i];
+        if c == ":" {
+            if i == 0 {
+                return -1;
+            }
+            return i;
+        }
+        if c == "/" or c == "?" or c == "#" {
+            return -1;
+        }
+        var byte: int = str_to_bytes(c)[0];
+        var valid: bool = false;
+        if byte >= 65 and byte <= 90 {
+            valid = true;
+        }
+        if byte >= 97 and byte <= 122 {
+            valid = true;
+        }
+        if i > 0 and byte >= 48 and byte <= 57 {
+            valid = true;
+        }
+        if i > 0 and (byte == 43 or byte == 45 or byte == 46) {
+            valid = true;
+        }
+        if not valid {
+            return -1;
+        }
+        i += 1;
+    }
+    return -1;
+}
+
+fn _urllib_remove_dot_segments(path: str) -> str {
+    var absolute: bool = str_starts_with(path, "/");
+    var trailing: bool = false;
+    if len(path) > 0 and path[len(path) - 1] == "/" {
+        trailing = true;
+    }
+    var pieces: List<str> = str_split(path, "/");
+    var kept: List<str> = [];
+    var i: int = 0;
+    while i < len(pieces) {
+        var piece: str = pieces[i];
+        if piece == "" or piece == "." {
+            i += 1;
+        } else if piece == ".." {
+            if len(kept) > 0 {
+                var discarded: str = list_pop(kept);
+            }
+            i += 1;
+        } else {
+            list_append(kept, piece);
+            i += 1;
+        }
+    }
+    var joined: str = "";
+    var j: int = 0;
+    while j < len(kept) {
+        if j > 0 {
+            joined += "/";
+        }
+        joined += kept[j];
+        j += 1;
+    }
+    if absolute {
+        if len(joined) == 0 {
+            return "/";
+        }
+        if trailing {
+            return "/" + joined + "/";
+        }
+        return "/" + joined;
+    }
+    if len(joined) == 0 {
+        return "";
+    }
+    if trailing {
+        return joined + "/";
+    }
+    return joined;
+}
+
+class ParseResult {
+    var scheme: str;
+    var netloc: str;
+    var path: str;
+    var params: str;
+    var query: str;
+    var fragment: str;
+
+    fn __init__(self, scheme: str, netloc: str, path: str, params: str, query: str, fragment: str) {
+        self.scheme = scheme;
+        self.netloc = netloc;
+        self.path = path;
+        self.params = params;
+        self.query = query;
+        self.fragment = fragment;
+    }
+
+    fn geturl(self) -> str {
+        var result: str = "";
+        if len(self.scheme) > 0 {
+            result += self.scheme + ":";
+        }
+        if len(self.netloc) > 0 {
+            result += "//" + self.netloc;
+        }
+        result += self.path;
+        if len(self.params) > 0 {
+            result += ";" + self.params;
+        }
+        if len(self.query) > 0 {
+            result += "?" + self.query;
+        }
+        if len(self.fragment) > 0 {
+            result += "#" + self.fragment;
+        }
+        return result;
+    }
+
+    fn _host_port(self) -> str {
+        var at: int = -1;
+        var i: int = 0;
+        while i < len(self.netloc) {
+            if self.netloc[i] == "@" {
+                at = i;
+            }
+            i += 1;
+        }
+        if at >= 0 {
+            return _urllib_slice(self.netloc, at + 1, len(self.netloc));
+        }
+        return self.netloc;
+    }
+
+    fn hostname(self) -> str {
+        var host: str = self._host_port();
+        if str_starts_with(host, "[") {
+            var close: int = _urllib_find(host, "]", 0);
+            if close > 0 {
+                return _urllib_lower(_urllib_slice(host, 1, close));
+            }
+            return _urllib_lower(host);
+        }
+        var colon: int = _urllib_find(host, ":", 0);
+        if colon >= 0 {
+            host = _urllib_slice(host, 0, colon);
+        }
+        return _urllib_lower(host);
+    }
+
+    fn port(self) -> int {
+        var host: str = self._host_port();
+        var colon: int = -1;
+        if str_starts_with(host, "[") {
+            var close: int = _urllib_find(host, "]", 0);
+            colon = _urllib_find(host, ":", close + 1);
+        } else {
+            colon = _urllib_find(host, ":", 0);
+        }
+        if colon < 0 {
+            return -1;
+        }
+        var digits: str = _urllib_slice(host, colon + 1, len(host));
+        if len(digits) == 0 {
+            return -1;
+        }
+        return str_to_int(digits);
+    }
+
+    fn username(self) -> str {
+        var at: int = _urllib_find(self.netloc, "@", 0);
+        if at < 0 {
+            return "";
+        }
+        var colon: int = _urllib_find(self.netloc, ":", 0);
+        if colon >= 0 and colon < at {
+            return _urllib_slice(self.netloc, 0, colon);
+        }
+        return _urllib_slice(self.netloc, 0, at);
+    }
+
+    fn password(self) -> str {
+        var at: int = _urllib_find(self.netloc, "@", 0);
+        if at < 0 {
+            return "";
+        }
+        var colon: int = -1;
+        var i: int = 0;
+        while i < at {
+            if self.netloc[i] == ":" {
+                colon = i;
+            }
+            i += 1;
+        }
+        if colon < 0 {
+            return "";
+        }
+        return _urllib_slice(self.netloc, colon + 1, at);
+    }
+}
+
+fn _urllib_parse_impl(url: str, split_params: bool) -> ParseResult {
+    var fragment: str = "";
+    var rest: str = url;
+    var hash_at: int = _urllib_find(rest, "#", 0);
+    if hash_at >= 0 {
+        fragment = _urllib_slice(rest, hash_at + 1, len(rest));
+        rest = _urllib_slice(rest, 0, hash_at);
+    }
+    var query: str = "";
+    var q_at: int = _urllib_find(rest, "?", 0);
+    if q_at >= 0 {
+        query = _urllib_slice(rest, q_at + 1, len(rest));
+        rest = _urllib_slice(rest, 0, q_at);
+    }
+    var scheme: str = "";
+    var colon: int = _urllib_scheme_at(rest);
+    if colon >= 0 {
+        scheme = _urllib_lower(_urllib_slice(rest, 0, colon));
+        rest = _urllib_slice(rest, colon + 1, len(rest));
+    }
+    var netloc: str = "";
+    var path: str = rest;
+    if str_starts_with(rest, "//") {
+        var after: str = _urllib_slice(rest, 2, len(rest));
+        var slash: int = _urllib_find(after, "/", 0);
+        if slash >= 0 {
+            netloc = _urllib_slice(after, 0, slash);
+            path = _urllib_slice(after, slash, len(after));
+        } else {
+            netloc = after;
+            path = "";
+        }
+    }
+    var params: str = "";
+    if split_params {
+        var last_slash: int = -1;
+        var i: int = 0;
+        while i < len(path) {
+            if path[i] == "/" {
+                last_slash = i;
+            }
+            i += 1;
+        }
+        var semi: int = _urllib_find(path, ";", last_slash + 1);
+        if semi >= 0 {
+            params = _urllib_slice(path, semi + 1, len(path));
+            path = _urllib_slice(path, 0, semi);
+        }
+    }
+    return ParseResult(scheme, netloc, path, params, query, fragment);
+}
+
+# Python urllib.parse.urlparse(url): splits ';params' from last segment.
+fn urlparse(url: str) -> ParseResult {
+    return _urllib_parse_impl(url, true);
+}
+
+# Python urllib.parse.urlsplit(url): params stay in path.
+fn urlsplit(url: str) -> ParseResult {
+    return _urllib_parse_impl(url, false);
+}
+
+fn _urllib_build(scheme: str, netloc: str, path: str, query: str, fragment: str) -> str {
+    var result: str = "";
+    if len(scheme) > 0 {
+        result += scheme + ":";
+    }
+    if len(netloc) > 0 {
+        result += "//" + netloc;
+    }
+    result += path;
+    if len(query) > 0 {
+        result += "?" + query;
+    }
+    if len(fragment) > 0 {
+        result += "#" + fragment;
+    }
+    return result;
+}
+
+# Python urllib.parse.urljoin(base, url) -- RFC 3986 merge for the
+# common cases (absolute ref, scheme-relative, absolute-path, relative
+# merge with dot-segment removal, query/fragment inheritance).
+fn urljoin(base_url: str, url: str) -> str {
+    var base: ParseResult = urlsplit(base_url);
+    var ref: ParseResult = urlsplit(url);
+    if len(ref.scheme) > 0 {
+        ref.path = _urllib_remove_dot_segments(ref.path);
+        return _urllib_build(ref.scheme, ref.netloc, ref.path, ref.query, ref.fragment);
+    }
+    if str_starts_with(url, "//") {
+        var netloc: str = ref.netloc;
+        return _urllib_build(base.scheme, netloc, _urllib_remove_dot_segments(ref.path), ref.query, ref.fragment);
+    }
+    if len(ref.netloc) > 0 {
+        return _urllib_build(base.scheme, ref.netloc, _urllib_remove_dot_segments(ref.path), ref.query, ref.fragment);
+    }
+    if len(ref.path) == 0 {
+        var query: str = base.query;
+        if _urllib_find(url, "?", 0) >= 0 {
+            query = ref.query;
+        }
+        return _urllib_build(base.scheme, base.netloc, base.path, query, ref.fragment);
+    }
+    if str_starts_with(ref.path, "/") {
+        return _urllib_build(base.scheme, base.netloc, _urllib_remove_dot_segments(ref.path), ref.query, ref.fragment);
+    }
+    var merged: str = "";
+    if len(base.netloc) > 0 and len(base.path) == 0 {
+        merged = "/" + ref.path;
+    } else {
+        var slash: int = -1;
+        var i: int = 0;
+        while i < len(base.path) {
+            if base.path[i] == "/" {
+                slash = i;
+            }
+            i += 1;
+        }
+        if slash >= 0 {
+            merged = _urllib_slice(base.path, 0, slash + 1) + ref.path;
+        } else {
+            merged = ref.path;
+        }
+    }
+    return _urllib_build(base.scheme, base.netloc, _urllib_remove_dot_segments(merged), ref.query, ref.fragment);
+}
+
+fn fragment_of(url: str) -> str {
+    var at: int = _urllib_find(url, "#", 0);
+    if at < 0 {
+        return "";
+    }
+    return _urllib_slice(url, at + 1, len(url));
+}
+
+fn without_fragment(url: str) -> str {
+    var at: int = _urllib_find(url, "#", 0);
+    if at < 0 {
+        return url;
+    }
+    return _urllib_slice(url, 0, at);
+}
+
+# Python urllib.parse.urlencode(query: Mapping) spelling.
+fn urlencode(data: Map<str, str>) -> str {
+    return urlencode_map(data);
+}
+
+fn urlencode_any(data: Map<str, any>) -> str {
+    return urlencode_any_map(data);
+}
+
+# Python urllib.parse.parse_qsl(qs, keep_blank_values=False): ordered
+# [key, value] pairs as two-element lists (SWPL has no tuples).
+fn parse_qsl(query: str, keep_blank: bool = false) -> List<List<str> > {
+    var result: List<List<str> > = [];
+    var pairs: List<str> = str_split(query, "&");
+    var i: int = 0;
+    while i < len(pairs) {
+        var pair: str = pairs[i];
+        if len(pair) > 0 {
+            var eq: int = str_find_bytes(pair, "=");
+            if eq < 0 {
+                if keep_blank and len(pair) > 0 {
+                    list_append(result, [unquote_plus(pair), ""]);
+                }
+            } else {
+                var key: str = "";
+                var value: str = "";
+                var j: int = 0;
+                while j < eq {
+                    key += pair[j];
+                    j += 1;
+                }
+                j = eq + 1;
+                while j < len(pair) {
+                    value += pair[j];
+                    j += 1;
+                }
+                if keep_blank or len(value) > 0 or len(key) > 0 {
+                    if keep_blank or len(value) > 0 {
+                        list_append(result, [unquote_plus(key), unquote_plus(value)]);
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    return result;
+}
+
+# Python urllib.parse.parse_qs(qs, keep_blank_values=False):
+# Map<key, List<value>> (values keep arrival order).
+fn parse_qs(query: str, keep_blank: bool = false) -> Map<str, List<str> > {
+    var result: Map<str, List<str> > = {};
+    var pairs: List<List<str> > = parse_qsl(query, keep_blank);
+    var i: int = 0;
+    while i < len(pairs) {
+        var key: str = pairs[i][0];
+        var value: str = pairs[i][1];
+        if map_contains(result, key) {
+            var existing: List<str> = result[key];
+            list_append(existing, value);
+        } else {
+            var fresh: List<str> = [value];
+            result[key] = fresh;
+        }
+        i += 1;
+    }
+    return result;
+}
+
+fn parse_query(query: str) -> Map<str, str> {
+    var result: Map<str, str> = {};
+    var pairs: List<str> = str_split(query, "&");
+    var i: int = 0;
+    while i < len(pairs) {
+        var pair: str = pairs[i];
+        if len(pair) > 0 {
+            var eq: int = str_find_bytes(pair, "=");
+            if eq < 0 {
+                map_set_str(result, unquote_plus(pair), "");
+            } else {
+                var key: str = pair;
+                var value: str = "";
+                var j: int = 0;
+                var key_text: str = "";
+                var value_text: str = "";
+                while j < eq {
+                    key_text += pair[j];
+                    j += 1;
+                }
+                j = eq + 1;
+                while j < len(pair) {
+                    value_text += pair[j];
+                    j += 1;
+                }
+                key = key_text;
+                value = value_text;
+                map_set_str(result, unquote_plus(key), unquote_plus(value));
+            }
+        }
+        i += 1;
+    }
+    return result;
+}

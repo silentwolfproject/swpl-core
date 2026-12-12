@@ -1,0 +1,224 @@
+# Textwrap, modeled on Python's `textwrap` module.
+#
+# Exact Python function names: wrap, fill, dedent, indent, shorten.
+# Python's keyword knobs (break_long_words, replace_whitespace,
+# initial_indent, subsequent_indent, placeholder) are not spelled
+# in SWPL; the defaults match CPython: long words are broken,
+# whitespace runs (including newlines) collapse to single spaces,
+# and shorten's placeholder is " [...]" (CPython default; a bare
+# "[...]" when no whole word fits). Indices are by codepoint.
+
+fn _textwrap_is_space(ch: str) -> bool {
+    if ch == " " {
+        return true;
+    }
+    if ch == "\t" {
+        return true;
+    }
+    if ch == "\n" {
+        return true;
+    }
+    if ch == "\r" {
+        return true;
+    }
+    if ch == "\f" {
+        return true;
+    }
+    return ch == "\v";
+}
+
+fn _textwrap_words(text: str) -> List<str> {
+    var words: List<str> = [];
+    var current: str = "";
+    var i: int = 0;
+    while i < len(text) {
+        var ch: str = text[i];
+        if _textwrap_is_space(ch) {
+            if current != "" {
+                list_append(words, current);
+                current = "";
+            }
+        } else {
+            current += ch;
+        }
+        i += 1;
+    }
+    if current != "" {
+        list_append(words, current);
+    }
+    return words;
+}
+
+fn _textwrap_slice(text: str, start: int, stop: int) -> str {
+    var result: str = "";
+    var i: int = start;
+    while i < stop && i < len(text) {
+        result += text[i];
+        i += 1;
+    }
+    return result;
+}
+
+fn wrap(text: str, width: int = 70) -> List<str> {
+    var lines: List<str> = [];
+    if width <= 0 {
+        raise ValueError("width must be greater than 0");
+    }
+    var words: List<str> = _textwrap_words(text);
+    var current: str = "";
+    var i: int = 0;
+    while i < len(words) {
+        var word: str = words[i];
+        # Break words longer than the line width (CPython default).
+        while len(word) > width {
+            if current != "" {
+                list_append(lines, current);
+                current = "";
+            }
+            list_append(lines, _textwrap_slice(word, 0, width));
+            word = _textwrap_slice(word, width, len(word));
+        }
+        if current == "" {
+            current = word;
+        } else if len(current) + 1 + len(word) <= width {
+            current += " " + word;
+        } else {
+            list_append(lines, current);
+            current = word;
+        }
+        i += 1;
+    }
+    if current != "" {
+        list_append(lines, current);
+    }
+    return lines;
+}
+
+fn fill(text: str, width: int = 70) -> str {
+    var lines: List<str> = wrap(text, width);
+    var result: str = "";
+    var i: int = 0;
+    while i < len(lines) {
+        if i > 0 {
+            result += "\n";
+        }
+        result += lines[i];
+        i += 1;
+    }
+    return result;
+}
+
+fn dedent(text: str) -> str {
+    var lines: List<str> = str_split(text, "\n");
+    var margin: int = -1;
+    var i: int = 0;
+    while i < len(lines) {
+        var line: str = lines[i];
+        var j: int = 0;
+        var blank: bool = true;
+        while j < len(line) {
+            if line[j] != " " && line[j] != "\t" {
+                blank = false;
+            }
+            j += 1;
+        }
+        if !blank {
+            var indent_len: int = 0;
+            while indent_len < len(line) && (line[indent_len] == " " || line[indent_len] == "\t") {
+                indent_len += 1;
+            }
+            if margin < 0 || indent_len < margin {
+                margin = indent_len;
+            }
+        }
+        i += 1;
+    }
+    if margin <= 0 {
+        return text;
+    }
+    var result: str = "";
+    var k: int = 0;
+    while k < len(lines) {
+        if k > 0 {
+            result += "\n";
+        }
+        var line2: str = lines[k];
+        var cut: int = margin;
+        if cut > len(line2) {
+            cut = len(line2);
+        }
+        result += _textwrap_slice(line2, cut, len(line2));
+        k += 1;
+    }
+    return result;
+}
+
+fn indent(text: str, prefix: str) -> str {
+    var lines: List<str> = str_split(text, "\n");
+    var result: str = "";
+    var i: int = 0;
+    while i < len(lines) {
+        if i > 0 {
+            result += "\n";
+        }
+        if len(lines[i]) > 0 {
+            result += prefix + lines[i];
+        } else {
+            result += lines[i];
+        }
+        i += 1;
+    }
+    return result;
+}
+
+fn shorten(text: str, width: int = 70) -> str {
+    var collapsed: str = "";
+    var words: List<str> = _textwrap_words(text);
+    var i: int = 0;
+    while i < len(words) {
+        if i > 0 {
+            collapsed += " ";
+        }
+        collapsed += words[i];
+        i += 1;
+    }
+    if len(collapsed) <= width {
+        return collapsed;
+    }
+    if width < 5 {
+        raise ValueError("width must be greater than 5");
+    }
+    var budget: int = width - 6;
+    var kept: str = "";
+    if budget > 0 {
+        kept = _textwrap_slice(collapsed, 0, budget);
+    }
+    # Drop the trailing partial word, like textwrap.shorten: keep
+    # only whole words within the budget.
+    var last_space: int = -1;
+    var j: int = 0;
+    while j < len(kept) {
+        if kept[j] == " " {
+            last_space = j;
+        }
+        j += 1;
+    }
+    if last_space >= 0 {
+        kept = _textwrap_slice(kept, 0, last_space);
+    } else {
+        # The budget cut the first word itself (or exactly covered
+        # it): a full first word survives only when it ends exactly
+        # at the budget boundary.
+        if budget > 0 && len(collapsed) > budget && collapsed[budget] == " " {
+            kept = _textwrap_slice(collapsed, 0, budget);
+        } else if budget > 0 && len(words) > 0 && len(words[0]) == budget {
+            kept = words[0];
+        } else {
+            kept = "";
+        }
+    }
+    if kept == "" {
+        return "[...]";
+    }
+    return kept + " [...]";
+}

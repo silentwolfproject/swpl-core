@@ -1,0 +1,364 @@
+# Wall-clock time is for timestamps; monotonic time is for elapsed durations.
+# Modeled on Python's `time` module: time(), monotonic(), perf_counter(),
+# sleep() (seconds), plus broken-down local/UTC parts and mktime.
+fn time_ns() -> int {
+    return time_unix_ns();
+}
+
+fn monotonic_ns() -> int {
+    return time_monotonic_ns();
+}
+
+fn sleep_ms(milliseconds: int) -> bool {
+    return time_sleep_ms(milliseconds);
+}
+
+fn time() -> float {
+    return time_unix_s();
+}
+
+fn monotonic() -> float {
+    return time_monotonic_s();
+}
+
+fn perf_counter() -> float {
+    return time_monotonic_s();
+}
+
+fn sleep(seconds: float) -> bool {
+    if seconds < 0.0 {
+        raise ValueError("sleep duration must be non-negative");
+    }
+    return time_sleep_ms(floor(seconds * 1000.0));
+}
+
+fn local_parts(epoch_seconds: int) -> List<int> {
+    return time_local_parts(epoch_seconds);
+}
+
+fn gmtime_parts(epoch_seconds: int) -> List<int> {
+    return time_gmtime_parts(epoch_seconds);
+}
+
+fn mktime(year: int, month: int, day: int, hour: int, minute: int, second: int) -> int {
+    return time_mktime(year, month, day, hour, minute, second);
+}
+
+fn _time_pad2(value: int) -> str {
+    if value < 10 {
+        return "0" + int_to_str(value);
+    }
+    return int_to_str(value);
+}
+
+# Python-name aliases: `time.localtime`, `time.gmtime`, `time.perf_counter_ns`.
+fn localtime(epoch_seconds: int) -> List<int> {
+    return time_local_parts(epoch_seconds);
+}
+
+fn gmtime(epoch_seconds: int) -> List<int> {
+    return time_gmtime_parts(epoch_seconds);
+}
+
+fn perf_counter_ns() -> int {
+    return time_monotonic_ns();
+}
+
+fn ctime(epoch_seconds: int) -> str {
+    var parts: List<int> = time_local_parts(epoch_seconds);
+    return int_to_str(parts[0]) + "-" + _time_pad2(parts[1]) + "-" + _time_pad2(parts[2])
+        + " " + _time_pad2(parts[3]) + ":" + _time_pad2(parts[4]) + ":" + _time_pad2(parts[5]);
+}
+
+# --- Python-exact pass: remaining clock names ---
+# The native runtime exposes wall-clock and monotonic clocks only, so
+# process/thread CPU clocks alias the monotonic clock (documented
+# foundation behavior; Python distinguishes them on POSIX).
+fn process_time() -> float {
+    return time_monotonic_s();
+}
+
+fn process_time_ns() -> int {
+    return time_monotonic_ns();
+}
+
+fn thread_time() -> float {
+    return time_monotonic_s();
+}
+
+fn thread_time_ns() -> int {
+    return time_monotonic_ns();
+}
+
+fn localtime_now() -> List<int> {
+    return time_local_parts(floor(time()));
+}
+
+fn gmtime_now() -> List<int> {
+    return time_gmtime_parts(floor(time()));
+}
+
+fn _time_pad3(value: int) -> str {
+    if value < 10 {
+        return "00" + int_to_str(value);
+    }
+    if value < 100 {
+        return "0" + int_to_str(value);
+    }
+    return int_to_str(value);
+}
+
+fn _time_month_name(month: int) -> str {
+    if month == 1 {
+        return "Jan";
+    }
+    if month == 2 {
+        return "Feb";
+    }
+    if month == 3 {
+        return "Mar";
+    }
+    if month == 4 {
+        return "Apr";
+    }
+    if month == 5 {
+        return "May";
+    }
+    if month == 6 {
+        return "Jun";
+    }
+    if month == 7 {
+        return "Jul";
+    }
+    if month == 8 {
+        return "Aug";
+    }
+    if month == 9 {
+        return "Sep";
+    }
+    if month == 10 {
+        return "Oct";
+    }
+    if month == 11 {
+        return "Nov";
+    }
+    return "Dec";
+}
+
+fn _time_month_full(month: int) -> str {
+    if month == 1 {
+        return "January";
+    }
+    if month == 2 {
+        return "February";
+    }
+    if month == 3 {
+        return "March";
+    }
+    if month == 4 {
+        return "April";
+    }
+    if month == 5 {
+        return "May";
+    }
+    if month == 6 {
+        return "June";
+    }
+    if month == 7 {
+        return "July";
+    }
+    if month == 8 {
+        return "August";
+    }
+    if month == 9 {
+        return "September";
+    }
+    if month == 10 {
+        return "October";
+    }
+    if month == 11 {
+        return "November";
+    }
+    return "December";
+}
+
+fn _time_weekday_name(weekday: int) -> str {
+    if weekday == 0 {
+        return "Mon";
+    }
+    if weekday == 1 {
+        return "Tue";
+    }
+    if weekday == 2 {
+        return "Wed";
+    }
+    if weekday == 3 {
+        return "Thu";
+    }
+    if weekday == 4 {
+        return "Fri";
+    }
+    if weekday == 5 {
+        return "Sat";
+    }
+    return "Sun";
+}
+
+fn _time_weekday_full(weekday: int) -> str {
+    if weekday == 0 {
+        return "Monday";
+    }
+    if weekday == 1 {
+        return "Tuesday";
+    }
+    if weekday == 2 {
+        return "Wednesday";
+    }
+    if weekday == 3 {
+        return "Thursday";
+    }
+    if weekday == 4 {
+        return "Friday";
+    }
+    if weekday == 5 {
+        return "Saturday";
+    }
+    return "Sunday";
+}
+
+# Python time.asctime(tm): "Www Mmm dd hh:mm:ss yyyy" (day space-padded).
+fn asctime(parts: List<int>) -> str {
+    var day_text: str = int_to_str(parts[2]);
+    if parts[2] < 10 {
+        day_text = " " + day_text;
+    }
+    return _time_weekday_name(parts[6]) + " " + _time_month_name(parts[1]) + " " + day_text
+        + " " + _time_pad2(parts[3]) + ":" + _time_pad2(parts[4]) + ":" + _time_pad2(parts[5])
+        + " " + int_to_str(parts[0]);
+}
+
+# Python time.strftime(fmt, tm) over the parts list. Supported:
+# %Y %y %m %d %e %H %I %M %S %p %j %a %A %b %B %%.
+fn strftime(fmt: str, parts: List<int>) -> str {
+    var result: str = "";
+    var i: int = 0;
+    while i < len(fmt) {
+        var c: str = fmt[i];
+        if c == "%" && i + 1 < len(fmt) {
+            var code: str = fmt[i + 1];
+            if code == "Y" {
+                result += int_to_str(parts[0]);
+            } else if code == "y" {
+                result += _time_pad2(parts[0] % 100);
+            } else if code == "m" {
+                result += _time_pad2(parts[1]);
+            } else if code == "d" {
+                result += _time_pad2(parts[2]);
+            } else if code == "e" {
+                if parts[2] < 10 {
+                    result += " ";
+                }
+                result += int_to_str(parts[2]);
+            } else if code == "H" {
+                result += _time_pad2(parts[3]);
+            } else if code == "I" {
+                var hour12: int = (parts[3] + 11) % 12 + 1;
+                result += _time_pad2(hour12);
+            } else if code == "M" {
+                result += _time_pad2(parts[4]);
+            } else if code == "S" {
+                result += _time_pad2(parts[5]);
+            } else if code == "p" {
+                if parts[3] < 12 {
+                    result += "AM";
+                } else {
+                    result += "PM";
+                }
+            } else if code == "j" {
+                result += _time_pad3(parts[7]);
+            } else if code == "a" {
+                result += _time_weekday_name(parts[6]);
+            } else if code == "A" {
+                result += _time_weekday_full(parts[6]);
+            } else if code == "b" {
+                result += _time_month_name(parts[1]);
+            } else if code == "B" {
+                result += _time_month_full(parts[1]);
+            } else if code == "%" {
+                result += "%";
+            } else {
+                result += "%" + code;
+            }
+            i += 2;
+        } else {
+            result += c;
+            i += 1;
+        }
+    }
+    return result;
+}
+
+fn _time_days_from_civil(year: int, month: int, day: int) -> int {
+    var y: int = year;
+    if month <= 2 {
+        y -= 1;
+    }
+    var era: int = 0;
+    if y >= 0 {
+        era = y // 400;
+    } else {
+        era = -((-y + 399) // 400);
+    }
+    var yoe: int = y - era * 400;
+    var mp: int = 0;
+    if month > 2 {
+        mp = month - 3;
+    } else {
+        mp = month + 9;
+    }
+    var doy: int = (153 * mp + 2) // 5 + day - 1;
+    var doe: int = yoe * 365 + yoe // 4 - yoe // 100 + doy;
+    return era * 146097 + doe - 719468;
+}
+
+# Python time.timegm(tm): inverse of gmtime (UTC, no local offset).
+fn timegm(parts: List<int>) -> int {
+    var days: int = _time_days_from_civil(parts[0], parts[1], parts[2]);
+    return days * 86400 + parts[3] * 3600 + parts[4] * 60 + parts[5];
+}
+
+fn _time_slice_int(text: str, start: int, count: int) -> int {
+    var piece: str = "";
+    var i: int = start;
+    while i < start + count && i < len(text) {
+        piece += text[i];
+        i += 1;
+    }
+    return str_to_int(piece);
+}
+
+# Parse "YYYY-MM-DD HH:MM:SS" (the ctime-adjacent ISO spelling) into
+# broken-down UTC parts. Python's strptime is format-driven; SWPL's
+# foundation fixes this one layout and documents it.
+fn strptime_iso(text: str) -> List<int> {
+    if len(text) < 19 {
+        raise ValueError("expected YYYY-MM-DD HH:MM:SS");
+    }
+    var days: int = _time_days_from_civil(
+        _time_slice_int(text, 0, 4), _time_slice_int(text, 5, 2), _time_slice_int(text, 8, 2));
+    var epoch: int = days * 86400
+        + _time_slice_int(text, 11, 2) * 3600
+        + _time_slice_int(text, 14, 2) * 60
+        + _time_slice_int(text, 17, 2);
+    return time_gmtime_parts(epoch);
+}
+
+fn strptime_iso_local(text: str) -> List<int> {
+    if len(text) < 19 {
+        raise ValueError("expected YYYY-MM-DD HH:MM:SS");
+    }
+    var epoch: int = mktime(
+        _time_slice_int(text, 0, 4), _time_slice_int(text, 5, 2), _time_slice_int(text, 8, 2),
+        _time_slice_int(text, 11, 2), _time_slice_int(text, 14, 2), _time_slice_int(text, 17, 2));
+    return time_local_parts(epoch);
+}

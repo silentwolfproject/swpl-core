@@ -1,0 +1,7 @@
+from time import sleep
+
+fn main() -> int {
+    sleep(-1.0);
+    print(999);
+    return 0;
+}

@@ -1,0 +1,16 @@
+# Benchmark: parse fixture JSON (argv[1]), sum id+value over records.
+import json
+import sys
+
+fn main() {
+    var path: str = sys.argv(1);
+    var text: str = read_text(path);
+    var parsed: any = json.loads(text);
+    var records: List<any> = json.get_list(parsed, "records");
+    var total: int = 0;
+    for entry in records {
+        var rec_any: any = entry;
+        total += json.get_int(rec_any, "id") + json.get_int(rec_any, "value");
+    }
+    print(int_to_str(len(records)) + ":" + int_to_str(total));
+}

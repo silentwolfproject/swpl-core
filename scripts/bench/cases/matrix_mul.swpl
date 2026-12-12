@@ -1,0 +1,39 @@
+# Benchmark: 160x160 matrix multiply, i-k-j order (4.1M inner ops).
+fn main() {
+    var n: int = 160;
+    var a: List<List<int> > = [];
+    var b: List<List<int> > = [];
+    for i in range(n) {
+        var row_a: List<int> = [];
+        var row_b: List<int> = [];
+        for j in range(n) {
+            list_append(row_a, (i * 7 + j * 3) % 13 - 6);
+            list_append(row_b, (i * 5 + j * 11) % 17 - 8);
+        }
+        list_append(a, row_a);
+        list_append(b, row_b);
+    }
+    var c: List<List<int> > = [];
+    for i in range(n) {
+        var row: List<int> = [];
+        for j in range(n) {
+            list_append(row, 0);
+        }
+        list_append(c, row);
+    }
+    for i in range(n) {
+        for k in range(n) {
+            var aik: int = a[i][k];
+            for j in range(n) {
+                c[i][j] += aik * b[k][j];
+            }
+        }
+    }
+    var total: int = 0;
+    for i in range(n) {
+        for j in range(n) {
+            total += c[i][j];
+        }
+    }
+    print(total);
+}

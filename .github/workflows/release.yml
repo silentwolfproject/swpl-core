@@ -1,0 +1,165 @@
+name: SWPL Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  version-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag must match Cargo.toml version
+        shell: bash
+        run: |
+          CARGO_VER=$(sed -n 's/^version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' Cargo.toml | head -1)
+          if [ -z "$CARGO_VER" ]; then echo "::error::no version in Cargo.toml"; exit 1; fi
+          echo "CARGO_VERSION=$CARGO_VER" >> "$GITHUB_ENV"
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            TAG="${GITHUB_REF_NAME#v}"
+            if [ "$TAG" != "$CARGO_VER" ]; then
+              echo "::error::Tag v$TAG does not match Cargo.toml version $CARGO_VER"
+              exit 1
+            fi
+            echo "Version OK: $TAG"
+          fi
+
+  build-linux:
+    needs: version-check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build (release)
+        run: cargo build --workspace --release
+      - name: Package tarball + .deb
+        shell: bash
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [ "$GITHUB_REF_TYPE" != "tag" ]; then VERSION=$(sed -n 's/^version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' Cargo.toml | head -1); fi
+          STAGE="swpl-${VERSION}-linux-x86_64"
+          mkdir -p "$STAGE/bin" "$STAGE/share/swpl" dist
+          cp target/release/swpl "$STAGE/bin/swpl"
+          cp -r stdlib "$STAGE/share/swpl/stdlib"
+          bash packaging/linux/build-deb.sh "$STAGE/bin/swpl" "$VERSION" amd64 "dist/swpl-${VERSION}-linux-x86_64.deb"
+          tar -czf "dist/${STAGE}.tar.gz" -C "$STAGE" bin share
+          (cd dist && sha256sum "${STAGE}.tar.gz" swpl-${VERSION}-linux-x86_64.deb > SHA256SUMS-linux-x86_64.txt)
+          cat dist/SHA256SUMS-linux-x86_64.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-x86_64
+          path: dist/*
+
+  build-macos:
+    needs: version-check
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build (release)
+        run: cargo build --workspace --release
+      - name: Package tarball + .dmg
+        shell: bash
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [ "$GITHUB_REF_TYPE" != "tag" ]; then VERSION=$(sed -n 's/^version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' Cargo.toml | head -1); fi
+          STAGE="swpl-${VERSION}-macos-aarch64"
+          mkdir -p "$STAGE/bin" "$STAGE/share/swpl" dist
+          cp target/release/swpl "$STAGE/bin/swpl"
+          cp -r stdlib "$STAGE/share/swpl/stdlib"
+          tar -czf "dist/${STAGE}.tar.gz" -C "$STAGE" bin share
+          bash packaging/macos/build-dmg.sh "$STAGE" "SWPL ${VERSION}" "dist/swpl-${VERSION}-macos-aarch64.dmg"
+          (cd dist && shasum -a 256 "${STAGE}.tar.gz" swpl-${VERSION}-macos-aarch64.dmg > SHA256SUMS-macos-aarch64.txt)
+          cat dist/SHA256SUMS-macos-aarch64.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-aarch64
+          path: dist/*
+
+  build-windows:
+    needs: version-check
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build (release)
+        run: cargo build --workspace --release
+      - name: Package zip + Inno Setup installer (.exe)
+        shell: pwsh
+        run: |
+          $version = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME.TrimStart('v') } else { (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value }
+          $stage = "swpl-$version-windows-x86_64"
+          New-Item -ItemType Directory -Force -Path "$stage\bin", "$stage\share\swpl", "dist" | Out-Null
+          Copy-Item target\release\swpl.exe "$stage\bin\swpl.exe"
+          Copy-Item -Recurse stdlib "$stage\share\swpl\stdlib"
+          Compress-Archive -Path "$stage\bin", "$stage\share" -DestinationPath "dist\$stage.zip"
+          choco install innosetup -y --no-progress
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          & $iscc "/DAppVersion=$version" "/DStageDir=$stage" "/DOutputDir=dist" "packaging\windows\swpl.iss"
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+          $lines = @()
+          foreach ($f in @("dist\$stage.zip", "dist\$stage-setup.exe")) {
+            $h = (Get-FileHash $f -Algorithm SHA256).Hash.ToLower()
+            $lines += "$h  $(Split-Path $f -Leaf)"
+          }
+          $lines | Set-Content "dist\SHA256SUMS-windows-x86_64.txt"
+          Get-Content "dist\SHA256SUMS-windows-x86_64.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x86_64
+          path: dist/*
+
+  build-android:
+    needs: version-check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: android-actions/setup-android@v3
+      - name: Install Android NDK
+        run: sdkmanager "ndk;26.1.10909125"
+      - name: Cross-build for Android aarch64
+        shell: bash
+        run: |
+          CLANG=$(find "$ANDROID_HOME/ndk" -name 'aarch64-linux-android26-clang' | head -1)
+          if [ -z "$CLANG" ]; then echo "::error::NDK clang not found"; exit 1; fi
+          echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$CLANG" >> "$GITHUB_ENV"
+          cargo build --workspace --release --target aarch64-linux-android
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [ "$GITHUB_REF_TYPE" != "tag" ]; then VERSION=$(sed -n 's/^version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' Cargo.toml | head -1); fi
+          STAGE="swpl-${VERSION}-android-aarch64"
+          mkdir -p "$STAGE/bin" "$STAGE/share/swpl" dist
+          cp "target/aarch64-linux-android/release/swpl" "$STAGE/bin/swpl"
+          cp -r stdlib "$STAGE/share/swpl/stdlib"
+          cp packaging/android/TERMUX_INSTALL.md "$STAGE/"
+          tar -czf "dist/${STAGE}.tar.gz" -C "$STAGE" bin share TERMUX_INSTALL.md
+          (cd dist && sha256sum "${STAGE}.tar.gz" > SHA256SUMS-android-aarch64.txt)
+          file "$STAGE/bin/swpl" || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-aarch64
+          path: dist/*
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: [build-linux, build-macos, build-windows, build-android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true

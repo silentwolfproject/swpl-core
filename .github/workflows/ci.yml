@@ -1,0 +1,226 @@
+name: SWPL CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install MinGW C compiler (Windows)
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          install: mingw-w64-x86_64-gcc mingw-w64-x86_64-pkg-config
+      - name: Put MinGW cc on PATH (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          echo "C:/msys64/mingw64/bin" >> "$GITHUB_PATH"
+          echo "CC=gcc" >> "$GITHUB_ENV"
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Check
+        run: cargo check --workspace --all-targets
+      - name: Test
+        run: cargo test --workspace --all-targets
+      - name: Build
+        run: cargo build --workspace --release
+
+  native-host:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Report native host
+        run: |
+          rustc -vV
+          cc --version
+          uname -a
+      - name: Build and run imported-global native smoke test
+        run: |
+          cargo run --quiet -- build examples/v07/global_imports.swpl --release
+          ./examples/v07/build/global_imports
+      - name: Build and run dynamic-GC native smoke test
+        run: |
+          cargo run --quiet -- build examples/v07/gc_dynamic_any.swpl --release
+          ./examples/v07/build/gc_dynamic_any
+      - name: Build and run typed field initializer smoke test
+        run: |
+          cargo run --quiet -- build examples/v07/typed_field_init.swpl --release
+          ./examples/v07/build/typed_field_init
+      - name: Build and run direct Typed-HIR scalar/control-flow smoke test
+        run: |
+          cargo run --quiet -- build examples/v07/typed_hir_direct.swpl --release
+          ./examples/v07/build/typed_hir_direct
+      - name: Build and run direct Typed-HIR exception/finally smoke test
+        run: |
+          cargo run --quiet -- build examples/v07/typed_hir_try.swpl --release
+          output="$(./examples/v07/build/typed_hir_try)"
+          printf '%s\n' "$output" | grep -q 'finally on return'
+      - name: Compile strict native runtime ABI test
+        run: cc -std=c11 -Wall -Wextra -Werror tests/runtime_abi_test.c crates/swpl/runtime/swpl_runtime.c -lm -o runtime_abi_test
+      - name: Run native runtime ABI test
+        run: ./runtime_abi_test
+      - name: Build and run native TCP loopback smoke test
+        run: |
+          cargo run --quiet -- build examples/v07/tcp_loopback.swpl --release
+          ./examples/v07/build/tcp_loopback
+      - name: Build and run binary TCP and UDP smoke test
+        run: |
+          cargo run --quiet -- build examples/v07/network_binary.swpl --release
+          ./examples/v07/build/network_binary
+      - name: Build and run HTTP loopback smoke test
+        run: |
+          cargo run --quiet -- build examples/v07/http_client_smoke.swpl --release
+          bash scripts/test-http-smoke.sh examples/v07/build/http_client_smoke
+
+  tls-native:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install OpenSSL development tools
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libssl-dev openssl
+      - name: Build and verify HTTPS with a local trusted test certificate
+        run: |
+          pkg-config --modversion openssl
+          cargo run --quiet -- build examples/v07/http_tls_smoke.swpl --release
+          cargo run --quiet -- build examples/v07/http_tls_reject.swpl --release
+          bash scripts/test-tls-smoke.sh
+
+  runtime-abi:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare runtime test directory
+        run: mkdir -p logs
+      - name: Compile strict C runtime ABI tests
+        run: cc -std=c11 -Wall -Wextra -Werror tests/runtime_abi_test.c crates/swpl/runtime/swpl_runtime.c -lm -o runtime_abi_test
+      - name: Run runtime ABI tests
+        run: ./runtime_abi_test
+      - name: Build native stdlib import smoke test
+        run: cargo run --quiet -- build examples/stdlib_smoke.swpl
+      - name: Run native stdlib import smoke test
+        run: ./examples/build/stdlib_smoke
+      - name: Build native io module smoke test
+        run: cargo run --quiet -- build examples/v07/stdlib_io_smoke.swpl
+      - name: Run native io module smoke test
+        run: ./examples/v07/build/stdlib_io_smoke
+      - name: Build native typed field initializer smoke test
+        run: cargo run --quiet -- build examples/v07/typed_field_init.swpl
+      - name: Run native typed field initializer smoke test
+        run: ./examples/v07/build/typed_field_init
+      - name: Build direct Typed-HIR scalar lowering smoke test
+        run: cargo run --quiet -- build examples/v07/typed_hir_direct.swpl
+      - name: Run direct Typed-HIR scalar lowering smoke test
+        run: ./examples/v07/build/typed_hir_direct
+      - name: Build Typed-HIR runtime exception smoke test
+        run: cargo run --quiet -- build examples/v07/typed_hir_exception.swpl
+      - name: Verify direct Typed-HIR exceptions stop subsequent statements
+        run: |
+          output="$(./examples/v07/build/typed_hir_exception 2>&1)" && {
+            echo "expected direct Typed-HIR runtime exception"
+            exit 1
+          }
+          status=$?
+          test "$status" -eq 1
+          printf '%s\n' "$output" | grep -q ValueError
+          if printf '%s\n' "$output" | grep -q 999; then
+            echo "statement after exception executed"
+            exit 1
+          fi
+      - name: Build native string-key map smoke test
+        run: cargo run --quiet -- build examples/v07/string_key_maps.swpl
+      - name: Run native string-key map smoke test
+        run: ./examples/v07/build/string_key_maps
+      - name: Build native string helper smoke test
+        run: cargo run --quiet -- build examples/v07/string_helpers.swpl
+      - name: Run native string helper smoke test
+        run: ./examples/v07/build/string_helpers
+      - name: Build native imported globals smoke test
+        run: cargo run --quiet -- build examples/v07/global_imports.swpl
+      - name: Run native imported globals smoke test
+        run: ./examples/v07/build/global_imports
+      - name: Build native global initialization error smoke test
+        run: cargo run --quiet -- build examples/v07/global_init_error.swpl
+      - name: Verify failed global initialization prevents main
+        run: |
+          output="$(./examples/v07/build/global_init_error 2>&1)" && {
+            echo "expected global initialization to fail"
+            exit 1
+          }
+          status=$?
+          test "$status" -eq 1
+          printf '%s\n' "$output" | grep -q 'NameError'
+          if printf '%s\n' "$output" | grep -q '999'; then
+            echo "main ran despite the failed global initializer"
+            exit 1
+          fi
+      - name: Build native dynamic GC root smoke test
+        run: cargo run --quiet -- build examples/v07/gc_dynamic_any.swpl
+      - name: Run native dynamic GC root smoke test
+        run: ./examples/v07/build/gc_dynamic_any
+      - name: Build native sys services smoke test
+        run: cargo run --quiet -- build examples/v07/sys_services.swpl
+      - name: Run native sys services smoke test
+        run: ./examples/v07/build/sys_services
+      - name: Verify native run argument forwarding
+        run: cargo run --quiet -- run examples/v07/run_arguments.swpl -- alpha beta
+      - name: Build native input EOF smoke test
+        run: cargo run --quiet -- build examples/v07/input_eof.swpl
+      - name: Run native input EOF smoke test
+        run: ./examples/v07/build/input_eof < /dev/null
+      - name: Run native empty-line then EOF smoke test
+        run: printf '\n' | ./examples/v07/build/input_eof
+      - name: Build native string equality smoke test
+        run: cargo run --quiet -- build examples/v07/string_equality.swpl
+      - name: Run native string equality smoke test
+        run: ./examples/v07/build/string_equality
+      - name: Build native exception smoke test
+        run: cargo run --quiet -- build examples/v07/exceptions.swpl
+      - name: Run native exception smoke test
+        run: ./examples/v07/build/exceptions
+      - name: Build native finally control-flow smoke test
+        run: cargo run --quiet -- build examples/v07/finally_control_flow.swpl
+      - name: Run native finally control-flow smoke test
+        run: ./examples/v07/build/finally_control_flow
+      - name: Build native finally exception smoke test
+        run: cargo run --quiet -- build examples/v07/finally_exception.swpl
+      - name: Run native finally exception smoke test
+        run: ./examples/v07/build/finally_exception
+      - name: Sanitizers
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer tests/runtime_abi_test.c crates/swpl/runtime/swpl_runtime.c -lm -o runtime_abi_sanitized
+          ASAN_OPTIONS=detect_leaks=1 ./runtime_abi_sanitized
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: android-actions/setup-android@v3
+      - name: Install Android NDK
+        run: sdkmanager "ndk;26.1.10909125"
+      - name: Cross-build for Android aarch64
+        shell: bash
+        run: |
+          CLANG=$(find "$ANDROID_HOME/ndk" -name 'aarch64-linux-android26-clang' | head -1)
+          if [ -z "$CLANG" ]; then echo "::error::NDK clang not found"; exit 1; fi
+          echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$CLANG" >> "$GITHUB_ENV"
+          cargo build --workspace --release --target aarch64-linux-android
+          file target/aarch64-linux-android/release/swpl

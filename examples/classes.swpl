@@ -1,0 +1,22 @@
+class Animal {
+    var name: str;
+
+    fn __init__(self, name: str) {
+        self.name = name;
+    }
+
+    fn speak(self) -> str {
+        return self.name + " makes a sound";
+    }
+}
+
+class Dog(Animal) {
+    fn speak(self) -> str {
+        return self.name + " says woof";
+    }
+}
+
+fn main() {
+    let message = "Classes and methods are represented in the SWPL AST.";
+    print(message);
+}

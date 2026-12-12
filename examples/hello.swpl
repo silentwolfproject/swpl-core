@@ -1,0 +1,13 @@
+# Smallest complete SWPL program
+fn greet(name: str) -> str {
+    return "Hello, " + name;
+}
+
+fn main() {
+    let language = "SWPL";
+    var count: int = 40;
+    count += 2;
+
+    print(greet(language));
+    print(count);
+}

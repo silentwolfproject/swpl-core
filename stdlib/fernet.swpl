@@ -1,0 +1,96 @@
+# Fernet authenticated encryption (AES-128-CBC + HMAC-SHA256, PKCS7
+# padding, urlsafe-base64 token with embedded timestamp), modeled on
+# Python's `cryptography.fernet.Fernet` and implemented natively in C
+# (`fernet_encrypt`/`fernet_decrypt` and friends). Tokens are byte
+# lists (`List<int>`) like Python `bytes`; keys are the 44-character
+# urlsafe-base64 strings Python produces. Authentication or expiry
+# failures raise `InvalidToken`, as in Python.
+#
+# Python's `Fernet.decrypt(token, ttl=None)`: SWPL passes ttl as an
+# int, where -1 means "no expiry" (the None case).
+
+class Fernet {
+    var key: str;
+
+    fn __init__(self, key: str) {
+        self.key = key;
+    }
+
+    static fn generate_key() -> str {
+        return fernet_generate_key();
+    }
+
+    fn encrypt(self, data: List<int>) -> List<int> {
+        return fernet_encrypt(self.key, data);
+    }
+
+    fn encrypt_at(self, data: List<int>, timestamp: int, iv: List<int>) -> List<int> {
+        return fernet_encrypt_at(self.key, data, timestamp, iv);
+    }
+
+    fn decrypt(self, token: List<int>, ttl: int = -1) -> List<int> {
+        return fernet_decrypt(self.key, token, ttl);
+    }
+
+    fn decrypt_at(self, token: List<int>, ttl: int, now_value: int) -> List<int> {
+        return fernet_decrypt_at(self.key, token, ttl, now_value);
+    }
+
+    fn encrypt_text(self, text: str) -> str {
+        return bytes_to_str(self.encrypt(str_to_bytes(text)));
+    }
+
+    fn decrypt_text(self, token: str, ttl: int = -1) -> str {
+        return bytes_to_str(self.decrypt(str_to_bytes(token), ttl));
+    }
+}
+
+fn generate_key() -> str {
+    return fernet_generate_key();
+}
+
+# Key-rotation helper (Python `cryptography.fernet.MultiFernet`):
+# encrypts with the first key and decrypts by trying each key in turn.
+class MultiFernet {
+    var fernets: List<Fernet>;
+
+    fn __init__(self, fernets: List<Fernet>) {
+        self.fernets = fernets;
+    }
+
+    fn encrypt(self, data: List<int>) -> List<int> {
+        var first: Fernet = self.fernets[0];
+        return first.encrypt(data);
+    }
+
+    fn decrypt(self, token: List<int>, ttl: int = -1) -> List<int> {
+        var i: int = 0;
+        var tried_any: bool = false;
+        while i < len(self.fernets) {
+            try {
+                var f: Fernet = self.fernets[i];
+                return f.decrypt(token, ttl);
+            } except InvalidToken {
+                tried_any = true;
+            }
+            i += 1;
+        }
+        if tried_any {
+            raise InvalidToken("token could not be decrypted by any key");
+        }
+        raise InvalidToken("MultiFernet has no keys");
+        return [];
+    }
+
+    fn encrypt_text(self, text: str) -> str {
+        return bytes_to_str(self.encrypt(str_to_bytes(text)));
+    }
+
+    fn decrypt_text(self, token: str, ttl: int = -1) -> str {
+        return bytes_to_str(self.decrypt(str_to_bytes(token), ttl));
+    }
+}
+
+fn multi_fernet(fernets: List<Fernet>) -> MultiFernet {
+    return MultiFernet(fernets);
+}

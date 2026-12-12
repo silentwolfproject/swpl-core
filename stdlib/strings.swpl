@@ -1,0 +1,361 @@
+# String helpers over UTF-8 byte sequences. find_bytes returns a byte offset;
+# split, join, and replace use literal byte-sequence matching.
+fn contains(text: str, fragment: str) -> bool {
+    return str_contains(text, fragment);
+}
+
+fn starts_with(text: str, prefix: str) -> bool {
+    return str_starts_with(text, prefix);
+}
+
+fn ends_with(text: str, suffix: str) -> bool {
+    return str_ends_with(text, suffix);
+}
+
+fn find_bytes(text: str, fragment: str) -> int {
+    return str_find_bytes(text, fragment);
+}
+
+fn split(text: str, separator: str) -> List<str> {
+    return str_split(text, separator);
+}
+
+fn join(separator: str, parts: List<str>) -> str {
+    return str_join(separator, parts);
+}
+
+fn replace(text: str, old: str, new: str) -> str {
+    return str_replace(text, old, new);
+}
+
+# --- Python-style text helpers (ASCII case folding; indexing is by codepoint) ---
+fn _strings_upper_char(ch: str) -> str {
+    var code: int = ord(ch);
+    if code >= 97 && code <= 122 {
+        return chr(code - 32);
+    }
+    return ch;
+}
+
+fn _strings_lower_char(ch: str) -> str {
+    var code: int = ord(ch);
+    if code >= 65 && code <= 90 {
+        return chr(code + 32);
+    }
+    return ch;
+}
+
+fn _strings_is_space(ch: str) -> bool {
+    if ch == " " {
+        return true;
+    }
+    if ch == "\t" {
+        return true;
+    }
+    if ch == "\n" {
+        return true;
+    }
+    if ch == "\r" {
+        return true;
+    }
+    if ch == "\f" {
+        return true;
+    }
+    return ch == "\v";
+}
+
+fn _strings_contains_char(set_text: str, ch: str) -> bool {
+    var i: int = 0;
+    while i < len(set_text) {
+        if set_text[i] == ch {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+fn _strings_slice_cp(text: str, start: int, stop: int) -> str {
+    var result: str = "";
+    var i: int = start;
+    while i < stop {
+        result += text[i];
+        i += 1;
+    }
+    return result;
+}
+
+fn lstrip(text: str) -> str {
+    var start: int = 0;
+    while start < len(text) && _strings_is_space(text[start]) {
+        start += 1;
+    }
+    return _strings_slice_cp(text, start, len(text));
+}
+
+fn rstrip(text: str) -> str {
+    var stop: int = len(text);
+    while stop > 0 && _strings_is_space(text[stop - 1]) {
+        stop -= 1;
+    }
+    return _strings_slice_cp(text, 0, stop);
+}
+
+fn strip(text: str) -> str {
+    var start: int = 0;
+    while start < len(text) && _strings_is_space(text[start]) {
+        start += 1;
+    }
+    var stop: int = len(text);
+    while stop > start && _strings_is_space(text[stop - 1]) {
+        stop -= 1;
+    }
+    return _strings_slice_cp(text, start, stop);
+}
+
+fn lstrip_chars(text: str, chars: str) -> str {
+    var start: int = 0;
+    while start < len(text) && _strings_contains_char(chars, text[start]) {
+        start += 1;
+    }
+    return _strings_slice_cp(text, start, len(text));
+}
+
+fn rstrip_chars(text: str, chars: str) -> str {
+    var stop: int = len(text);
+    while stop > 0 && _strings_contains_char(chars, text[stop - 1]) {
+        stop -= 1;
+    }
+    return _strings_slice_cp(text, 0, stop);
+}
+
+fn strip_chars(text: str, chars: str) -> str {
+    var start: int = 0;
+    while start < len(text) && _strings_contains_char(chars, text[start]) {
+        start += 1;
+    }
+    var stop: int = len(text);
+    while stop > start && _strings_contains_char(chars, text[stop - 1]) {
+        stop -= 1;
+    }
+    return _strings_slice_cp(text, start, stop);
+}
+
+fn capitalize(text: str) -> str {
+    if len(text) == 0 {
+        return "";
+    }
+    var result: str = _strings_upper_char(text[0]);
+    var i: int = 1;
+    while i < len(text) {
+        result += _strings_lower_char(text[i]);
+        i += 1;
+    }
+    return result;
+}
+
+fn title(text: str) -> str {
+    var result: str = "";
+    var word_start: bool = true;
+    var i: int = 0;
+    while i < len(text) {
+        var ch: str = text[i];
+        if _strings_is_space(ch) {
+            result += ch;
+            word_start = true;
+        } else if word_start {
+            result += _strings_upper_char(ch);
+            word_start = false;
+        } else {
+            result += _strings_lower_char(ch);
+        }
+        i += 1;
+    }
+    return result;
+}
+
+fn swapcase(text: str) -> str {
+    var result: str = "";
+    var i: int = 0;
+    while i < len(text) {
+        var ch: str = text[i];
+        var code: int = ord(ch);
+        if code >= 97 && code <= 122 {
+            result += chr(code - 32);
+        } else if code >= 65 && code <= 90 {
+            result += chr(code + 32);
+        } else {
+            result += ch;
+        }
+        i += 1;
+    }
+    return result;
+}
+
+fn upper_text(text: str) -> str {
+    var result: str = "";
+    var i: int = 0;
+    while i < len(text) {
+        result += _strings_upper_char(text[i]);
+        i += 1;
+    }
+    return result;
+}
+
+fn lower_text(text: str) -> str {
+    var result: str = "";
+    var i: int = 0;
+    while i < len(text) {
+        result += _strings_lower_char(text[i]);
+        i += 1;
+    }
+    return result;
+}
+
+fn startswith(text: str, prefix: str) -> bool {
+    return starts_with(text, prefix);
+}
+
+fn endswith(text: str, suffix: str) -> bool {
+    return ends_with(text, suffix);
+}
+
+fn find_text(text: str, fragment: str) -> int {
+    return find_bytes(text, fragment);
+}
+
+fn count(text: str, fragment: str) -> int {
+    if len(fragment) == 0 {
+        return 0;
+    }
+    var fragment_bytes: int = len(str_to_bytes(fragment));
+    var total: int = 0;
+    var rest: str = text;
+    while len(rest) > 0 {
+        var found: int = str_find_bytes(rest, fragment);
+        if found < 0 {
+            return total;
+        }
+        total += 1;
+        var rest_bytes: int = len(str_to_bytes(rest));
+        if found + fragment_bytes >= rest_bytes {
+            return total;
+        }
+        rest = str_slice(rest, found + fragment_bytes, rest_bytes);
+    }
+    return total;
+}
+
+fn repeat(text: str, times: int) -> str {
+    var result: str = "";
+    var i: int = 0;
+    while i < times {
+        result += text;
+        i += 1;
+    }
+    return result;
+}
+
+fn is_space(text: str) -> bool {
+    if len(text) == 0 {
+        return false;
+    }
+    var i: int = 0;
+    while i < len(text) {
+        if !_strings_is_space(text[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+fn is_alpha(text: str) -> bool {
+    if len(text) == 0 {
+        return false;
+    }
+    var i: int = 0;
+    while i < len(text) {
+        var code: int = ord(text[i]);
+        if code >= 65 && code <= 90 {
+            i += 1;
+        } else if code >= 97 && code <= 122 {
+            i += 1;
+        } else {
+            return false;
+        }
+    }
+    return true;
+}
+
+fn is_digit(text: str) -> bool {
+    if len(text) == 0 {
+        return false;
+    }
+    var i: int = 0;
+    while i < len(text) {
+        var code: int = ord(text[i]);
+        if code < 48 || code > 57 {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+fn is_alnum(text: str) -> bool {
+    if len(text) == 0 {
+        return false;
+    }
+    var i: int = 0;
+    while i < len(text) {
+        var code: int = ord(text[i]);
+        var ok: bool = false;
+        if code >= 65 && code <= 90 {
+            ok = true;
+        }
+        if code >= 97 && code <= 122 {
+            ok = true;
+        }
+        if code >= 48 && code <= 57 {
+            ok = true;
+        }
+        if !ok {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+fn is_lower(text: str) -> bool {
+    var seen: bool = false;
+    var i: int = 0;
+    while i < len(text) {
+        var code: int = ord(text[i]);
+        if code >= 65 && code <= 90 {
+            return false;
+        }
+        if code >= 97 && code <= 122 {
+            seen = true;
+        }
+        i += 1;
+    }
+    return seen;
+}
+
+fn is_upper(text: str) -> bool {
+    var seen: bool = false;
+    var i: int = 0;
+    while i < len(text) {
+        var code: int = ord(text[i]);
+        if code >= 97 && code <= 122 {
+            return false;
+        }
+        if code >= 65 && code <= 90 {
+            seen = true;
+        }
+        i += 1;
+    }
+    return seen;
+}

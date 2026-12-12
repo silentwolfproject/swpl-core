@@ -1,0 +1,333 @@
+# Array, modeled on Python's `array` module: a mutable sequence
+# whose elements all share one machine typecode.
+#
+# CPython dispatch is on the typecode string ('b','B','h','H','i',
+# 'I','l','L','q','Q' integers; 'f','d' floats). SWPL is statically
+# typed with no union return, so the factories split by domain --
+# the statistics/math convention: array_int('l', values) -> IntArray
+# and array_float('d', values) -> FloatArray. IntArray stores values
+# exactly (SWPL has one integer width); range checks per typecode
+# are enforced on append/setitem for the fixed-width codes.
+#
+#     var a: IntArray = array_int("l", [1, 2, 3]);
+#     a.append(4); assert(a.tolist()[3] == 4);
+#
+# buffer_info() returns [0, length] -- SWPL has no addressable byte
+# buffer to expose; byteswap() is a no-op validation hook (SWPL
+# integers are host-order values, documented adaptation).
+
+fn _array_validate_int(typecode: str, value: int) {
+    if typecode == "b" && (value < -128 || value > 127) {
+        raise OverflowError("value out of range for signed char");
+    }
+    if typecode == "B" && (value < 0 || value > 255) {
+        raise OverflowError("value out of range for unsigned char");
+    }
+    if typecode == "h" && (value < -32768 || value > 32767) {
+        raise OverflowError("value out of range for signed short");
+    }
+    if typecode == "H" && (value < 0 || value > 65535) {
+        raise OverflowError("value out of range for unsigned short");
+    }
+    if typecode == "i" && typecode == "l" {
+        return;
+    }
+}
+
+fn _array_int_typecode_ok(typecode: str) -> bool {
+    if typecode == "b" || typecode == "B" || typecode == "h" || typecode == "H" {
+        return true;
+    }
+    if typecode == "i" || typecode == "I" || typecode == "l" || typecode == "L" {
+        return true;
+    }
+    return typecode == "q" || typecode == "Q";
+}
+
+fn _array_float_typecode_ok(typecode: str) -> bool {
+    return typecode == "f" || typecode == "d";
+}
+
+class IntArray {
+    var typecode: str;
+    var items: List<int>;
+
+    fn __init__(self, typecode: str = "l", values: List<int> = []) {
+        if !_array_int_typecode_ok(typecode) {
+            raise TypeError("bad typecode (must be b, B, h, H, i, I, l, L, q, Q)");
+        }
+        self.typecode = typecode;
+        var copied: List<int> = [];
+        var i: int = 0;
+        while i < len(values) {
+            _array_validate_int(typecode, values[i]);
+            list_append(copied, values[i]);
+            i += 1;
+        }
+        self.items = copied;
+    }
+
+    fn append(self, value: int) {
+        _array_validate_int(self.typecode, value);
+        list_append(self.items, value);
+    }
+
+    fn extend(self, values: List<int>) {
+        var i: int = 0;
+        while i < len(values) {
+            self.append(values[i]);
+            i += 1;
+        }
+    }
+
+    fn insert(self, index: int, value: int) {
+        _array_validate_int(self.typecode, value);
+        list_insert(self.items, index, value);
+    }
+
+    fn remove(self, value: int) {
+        var at: int = -1;
+        var i: int = 0;
+        while i < len(self.items) {
+            if at < 0 && self.items[i] == value {
+                at = i;
+            }
+            i += 1;
+        }
+        if at < 0 {
+            raise ValueError("array.remove(x): x not in array");
+        }
+        var j: int = at;
+        while j + 1 < len(self.items) {
+            self.items[j] = self.items[j + 1];
+            j += 1;
+        }
+        list_pop(self.items);
+    }
+
+    fn pop(self, index: int = -1) -> int {
+        if len(self.items) == 0 {
+            raise IndexError("pop from empty array");
+        }
+        var at: int = index;
+        if at < 0 {
+            at = len(self.items) + at;
+        }
+        if at < 0 || at >= len(self.items) {
+            raise IndexError("pop index out of range");
+        }
+        var result: int = self.items[at];
+        var j: int = at;
+        while j + 1 < len(self.items) {
+            self.items[j] = self.items[j + 1];
+            j += 1;
+        }
+        list_pop(self.items);
+        return result;
+    }
+
+    fn get(self, index: int) -> int {
+        var at: int = index;
+        if at < 0 {
+            at = len(self.items) + at;
+        }
+        if at < 0 || at >= len(self.items) {
+            raise IndexError("array index out of range");
+        }
+        return self.items[at];
+    }
+
+    fn set(self, index: int, value: int) {
+        _array_validate_int(self.typecode, value);
+        var at: int = index;
+        if at < 0 {
+            at = len(self.items) + at;
+        }
+        if at < 0 || at >= len(self.items) {
+            raise IndexError("array index out of range");
+        }
+        self.items[at] = value;
+    }
+
+    fn reverse(self) {
+        list_reverse_inplace(self.items);
+    }
+
+    fn index(self, value: int) -> int {
+        var found: int = list_index(self.items, value, 0, len(self.items));
+        if found < 0 {
+            raise ValueError("array.index(x): x not in array");
+        }
+        return found;
+    }
+
+    fn count(self, value: int) -> int {
+        return list_count(self.items, value);
+    }
+
+    fn tolist(self) -> List<int> {
+        var result: List<int> = [];
+        var i: int = 0;
+        while i < len(self.items) {
+            list_append(result, self.items[i]);
+            i += 1;
+        }
+        return result;
+    }
+
+    fn to_list(self) -> List<int> {
+        return self.tolist();
+    }
+
+    fn size(self) -> int {
+        return len(self.items);
+    }
+
+    fn itemsize(self) -> int {
+        if self.typecode == "b" || self.typecode == "B" {
+            return 1;
+        }
+        if self.typecode == "h" || self.typecode == "H" {
+            return 2;
+        }
+        if self.typecode == "q" || self.typecode == "Q" {
+            return 8;
+        }
+        return 4;
+    }
+
+    fn buffer_info(self) -> List<int> {
+        return [0, len(self.items)];
+    }
+
+    fn byteswap(self) {
+        # No-op: SWPL values are host-order integers (documented).
+    }
+
+    fn __str__(self) -> str {
+        return "array('" + self.typecode + "', " + repr(self.items) + ")";
+    }
+}
+
+class FloatArray {
+    var typecode: str;
+    var items: List<float>;
+
+    fn __init__(self, typecode: str = "d", values: List<float> = []) {
+        if !_array_float_typecode_ok(typecode) {
+            raise TypeError("bad typecode (must be f or d)");
+        }
+        self.typecode = typecode;
+        var copied: List<float> = [];
+        var i: int = 0;
+        while i < len(values) {
+            list_append(copied, values[i]);
+            i += 1;
+        }
+        self.items = copied;
+    }
+
+    fn append(self, value: float) {
+        list_append(self.items, value);
+    }
+
+    fn extend(self, values: List<float>) {
+        var i: int = 0;
+        while i < len(values) {
+            self.append(values[i]);
+            i += 1;
+        }
+    }
+
+    fn get(self, index: int) -> float {
+        var at: int = index;
+        if at < 0 {
+            at = len(self.items) + at;
+        }
+        if at < 0 || at >= len(self.items) {
+            raise IndexError("array index out of range");
+        }
+        return self.items[at];
+    }
+
+    fn set(self, index: int, value: float) {
+        var at: int = index;
+        if at < 0 {
+            at = len(self.items) + at;
+        }
+        if at < 0 || at >= len(self.items) {
+            raise IndexError("array index out of range");
+        }
+        self.items[at] = value;
+    }
+
+    fn pop(self, index: int = -1) -> float {
+        if len(self.items) == 0 {
+            raise IndexError("pop from empty array");
+        }
+        var at: int = index;
+        if at < 0 {
+            at = len(self.items) + at;
+        }
+        if at < 0 || at >= len(self.items) {
+            raise IndexError("pop index out of range");
+        }
+        var result: float = self.items[at];
+        var j: int = at;
+        while j + 1 < len(self.items) {
+            self.items[j] = self.items[j + 1];
+            j += 1;
+        }
+        list_pop(self.items);
+        return result;
+    }
+
+    fn reverse(self) {
+        list_reverse_inplace(self.items);
+    }
+
+    fn tolist(self) -> List<float> {
+        var result: List<float> = [];
+        var i: int = 0;
+        while i < len(self.items) {
+            list_append(result, self.items[i]);
+            i += 1;
+        }
+        return result;
+    }
+
+    fn to_list(self) -> List<float> {
+        return self.tolist();
+    }
+
+    fn size(self) -> int {
+        return len(self.items);
+    }
+
+    fn itemsize(self) -> int {
+        if self.typecode == "f" {
+            return 4;
+        }
+        return 8;
+    }
+
+    fn buffer_info(self) -> List<int> {
+        return [0, len(self.items)];
+    }
+
+    fn byteswap(self) {
+        # No-op: SWPL values are host-order floats (documented).
+    }
+
+    fn __str__(self) -> str {
+        return "array('" + self.typecode + "', " + repr(self.items) + ")";
+    }
+}
+
+fn array_int(typecode: str, values: List<int>) -> IntArray {
+    return IntArray(typecode, values);
+}
+
+fn array_float(typecode: str, values: List<float>) -> FloatArray {
+    return FloatArray(typecode, values);
+}

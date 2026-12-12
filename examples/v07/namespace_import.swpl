@@ -1,0 +1,6 @@
+# Compile-time namespace import syntax.
+import mathx as mx
+
+fn main() {
+    print(mx.twice(21))
+}

@@ -1,0 +1,227 @@
+# Cooperative task scheduling modeled on Python's `asyncio`.
+#
+# SWPL has no `async`/`await` syntax and no coroutines, and the runtime
+# is single-threaded. This module is the honest subset that fits a
+# cooperative model: a `Task` subclass overrides `step()`, does one
+# chunk of work per call, and returns `true` when finished. The
+# scheduler (`wait` / `run_all`) polls tasks in round-robin until every
+# task is done.
+#
+# Limits, by design:
+# - A blocking call inside `step()` blocks the whole loop. Chunk long
+#   work into small steps; never sleep-spin inside a step.
+# - Exceptions raised inside `step()` are captured as a message string
+#   in `task.error` (with `task.has_error` set). The exception class is
+#   not preserved, mirroring SWPL's message-based exception values.
+# - There is no cancellation of a running step and no thread pool.
+#   For real parallelism, run separate processes via `subprocess`.
+
+class Task {
+    var done: bool;
+    var result: str;
+    var error: str;
+    var has_error: bool;
+
+    fn __init__(self) {
+        self.done = false;
+        self.result = "";
+        self.error = "";
+        self.has_error = false;
+    }
+
+    # Do one chunk of work. Return true when the task is finished.
+    # The base task finishes immediately.
+    fn step(self) -> bool {
+        self.done = true;
+        return true;
+    }
+
+    fn set_result(self, value: str) -> bool {
+        self.result = value;
+        self.done = true;
+        return true;
+    }
+
+    fn set_error(self, message: str) -> bool {
+        self.error = message;
+        self.has_error = true;
+        self.done = true;
+        return true;
+    }
+
+    fn is_done(self) -> bool {
+        return self.done;
+    }
+
+    fn failed(self) -> bool {
+        return self.has_error;
+    }
+}
+
+# A task that completes after a delay, measured on the monotonic clock.
+class SleepTask(Task) {
+    var deadline_ns: int;
+    var duration_ms: int;
+
+    fn __init__(self, milliseconds: int) {
+        if milliseconds < 0 {
+            raise ValueError("SleepTask duration must be non-negative");
+        }
+        self.duration_ms = milliseconds;
+        self.deadline_ns = time_monotonic_ns() + milliseconds * 1000000;
+    }
+
+    fn step(self) -> bool {
+        if time_monotonic_ns() >= self.deadline_ns {
+            self.done = true;
+            return true;
+        }
+        return false;
+    }
+}
+
+# A minimal future: a named slot that one producer fills and a consumer
+# reads. `value()` raises RuntimeError when the future failed or has
+# not completed yet, like Python's `Future.result()`.
+class Future {
+    var done: bool;
+    var value_text: str;
+    var error: str;
+    var has_error: bool;
+
+    fn __init__(self) {
+        self.done = false;
+        self.value_text = "";
+        self.error = "";
+        self.has_error = false;
+    }
+
+    fn set_result(self, value: str) -> bool {
+        if self.done {
+            return false;
+        }
+        self.value_text = value;
+        self.done = true;
+        return true;
+    }
+
+    fn set_error(self, message: str) -> bool {
+        if self.done {
+            return false;
+        }
+        self.error = message;
+        self.has_error = true;
+        self.done = true;
+        return true;
+    }
+
+    fn is_done(self) -> bool {
+        return self.done;
+    }
+
+    fn failed(self) -> bool {
+        return self.has_error;
+    }
+
+    fn value(self) -> str {
+        if self.has_error {
+            raise RuntimeError(self.error);
+        }
+        if !self.done {
+            raise RuntimeError("future has not completed");
+        }
+        return self.value_text;
+    }
+}
+
+fn _asyncio_step_one(task: Task) -> bool {
+    try {
+        return task.step();
+    } except Exception as error {
+        task.set_error(error);
+        return true;
+    }
+}
+
+fn all_done(tasks: List<Task>) -> bool {
+    var i: int = 0;
+    while i < len(tasks) {
+        if !tasks[i].done {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+fn failed_count(tasks: List<Task>) -> int {
+    var count: int = 0;
+    var i: int = 0;
+    while i < len(tasks) {
+        if tasks[i].has_error {
+            count = count + 1;
+        }
+        i += 1;
+    }
+    return count;
+}
+
+fn completed_count(tasks: List<Task>) -> int {
+    var count: int = 0;
+    var i: int = 0;
+    while i < len(tasks) {
+        if tasks[i].done {
+            count = count + 1;
+        }
+        i += 1;
+    }
+    return count;
+}
+
+# Run one round-robin pass over the tasks that are not done yet.
+# Returns how many tasks are still unfinished after the pass.
+fn poll_once(tasks: List<Task>) -> int {
+    var remaining: int = 0;
+    var i: int = 0;
+    while i < len(tasks) {
+        if !tasks[i].done {
+            var finished: bool = _asyncio_step_one(tasks[i]);
+            if finished {
+                tasks[i].done = true;
+            } else {
+                remaining = remaining + 1;
+            }
+        }
+        i += 1;
+    }
+    return remaining;
+}
+
+# Drive every task to completion, polling in round-robin. Returns the
+# number of tasks that failed (inspect `task.error` for the message).
+fn run_all(tasks: List<Task>) -> int {
+    while !all_done(tasks) {
+        poll_once(tasks);
+    }
+    return failed_count(tasks);
+}
+
+# Drive a single task to completion. Returns true when it finished
+# without an error.
+fn wait(task: Task) -> bool {
+    while !task.done {
+        var finished: bool = _asyncio_step_one(task);
+        if finished {
+            task.done = true;
+        }
+    }
+    return !task.has_error;
+}
+
+fn sleep_task(milliseconds: int) -> SleepTask {
+    return SleepTask(milliseconds);
+}
+
+fn new_future() -> Future {
+    return Future();
+}

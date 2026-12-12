@@ -1,0 +1,28 @@
+fn main() -> int {
+    var total: int = 0;
+
+    for i in 0..10 {
+        if i == 3 {
+            continue;
+        }
+        if i == 8 {
+            break;
+        }
+        total += i;
+    }
+
+    print(total);
+
+    var count: int = 0;
+    while count < 10 {
+        count += 1;
+        if count == 4 {
+            continue;
+        }
+        if count == 7 {
+            break;
+        }
+    }
+    print(count);
+    return 0;
+}

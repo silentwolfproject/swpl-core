@@ -1,0 +1,57 @@
+# Python-style conditional expression: `then if cond else otherwise`.
+# Only the taken branch is evaluated (lazy), branches unify like Python
+# (int/float widen to float; None with T yields Optional<T>).
+
+fn clear_command(is_windows: bool) -> str {
+    return "cls" if is_windows else "clear";
+}
+
+fn side_effect(counter: List<int>) -> int {
+    list_append(counter, 1);
+    return 99;
+}
+
+fn boom() -> int {
+    raise ValueError("untaken branch must never run");
+    return 0;
+}
+
+fn pick(flag: bool) -> int {
+    return 100 if flag else 200;
+}
+
+fn main() {
+    assert(clear_command(true) == "cls");
+    assert(clear_command(false) == "clear");
+
+    var x: int = 7 if 1 < 2 else 3;
+    assert(x == 7);
+    var y: int = 7 if 1 > 2 else 3;
+    assert(y == 3);
+
+    # Laziness: side effects and exceptions in the untaken branch
+    # never happen.
+    var hits: List<int> = [];
+    var z: int = 42 if true else side_effect(hits);
+    assert(z == 42);
+    assert(len(hits) == 0);
+    var w: int = side_effect(hits) if false else 5;
+    assert(w == 5);
+    assert(len(hits) == 0);
+    var safe: int = 1 if true else boom();
+    assert(safe == 1);
+
+    # int/float branches widen to float.
+    var f: float = 1 if true else 2.5;
+    assert(f == 1.0);
+    var g: float = 1.5 if false else 2;
+    assert(g == 2.0);
+
+    # Nested ternary in the else branch, and ternary in return position.
+    var n: int = 1 if false else 2 if true else 3;
+    assert(n == 2);
+    assert(pick(true) == 100);
+    assert(pick(false) == 200);
+
+    print("ternary ok");
+}

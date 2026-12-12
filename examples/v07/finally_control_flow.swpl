@@ -1,0 +1,17 @@
+fn main() {
+    var total: int = 0;
+    for i in range(0, 5) {
+        try {
+            if i == 1 {
+                continue;
+            }
+            if i == 3 {
+                break;
+            }
+            total += i;
+        } finally {
+            total += 10;
+        }
+    }
+    print(total);
+}

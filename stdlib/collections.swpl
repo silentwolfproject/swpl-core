@@ -1,0 +1,543 @@
+# Generic SWPL collection helpers over native List<T>, integer maps, and string maps.
+fn list_length<T>(values: List<T>) -> int {
+    return len(values);
+}
+
+fn map_length<V>(values: Map<int, V>) -> int {
+    return len(values);
+}
+
+fn append<T>(values: List<T>, value: T) {
+    list_append(values, value);
+}
+
+fn pop<T>(values: List<T>) -> T {
+    return list_pop(values);
+}
+
+fn set<V>(values: Map<int, V>, key: int, value: V) {
+    map_set(values, key, value);
+}
+
+fn map_str_length<V>(values: Map<str, V>) -> int {
+    return len(values);
+}
+
+fn set_str<V>(values: Map<str, V>, key: str, value: V) {
+    map_set_str(values, key, value);
+}
+
+fn contains_key<K, V>(values: Map<K, V>, key: K) -> bool {
+    return map_contains(values, key);
+}
+
+fn remove_int<V>(values: Map<int, V>, key: int) -> bool {
+    return map_remove(values, key);
+}
+
+fn contains_str<V>(values: Map<str, V>, key: str) -> bool {
+    return map_contains(values, key);
+}
+
+fn remove_str<V>(values: Map<str, V>, key: str) -> bool {
+    return map_remove(values, key);
+}
+
+fn reversed_list<T>(values: List<T>) -> List<T> {
+    return reversed(values);
+}
+
+fn list_copy<T>(values: List<T>) -> List<T> {
+    var result: List<T> = [];
+    var i: int = 0;
+    while i < len(values) {
+        list_append(result, values[i]);
+        i += 1;
+    }
+    return result;
+}
+
+fn contains_value<T>(values: List<T>, value: T) -> bool {
+    var i: int = 0;
+    while i < len(values) {
+        if values[i] == value {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+fn index_of<T>(values: List<T>, value: T) -> int {
+    var i: int = 0;
+    while i < len(values) {
+        if values[i] == value {
+            return i;
+        }
+        i += 1;
+    }
+    return -1;
+}
+
+fn count_value<T>(values: List<T>, value: T) -> int {
+    var total: int = 0;
+    var i: int = 0;
+    while i < len(values) {
+        if values[i] == value {
+            total += 1;
+        }
+        i += 1;
+    }
+    return total;
+}
+
+fn first_or<T>(values: List<T>, fallback: T) -> T {
+    if len(values) > 0 {
+        return values[0];
+    }
+    return fallback;
+}
+
+fn last_or<T>(values: List<T>, fallback: T) -> T {
+    if len(values) > 0 {
+        return values[len(values) - 1];
+    }
+    return fallback;
+}
+
+fn get_or_str<V>(values: Map<str, V>, key: str, fallback: V) -> V {
+    if map_contains(values, key) {
+        return values[key];
+    }
+    return fallback;
+}
+
+fn get_or_int<V>(values: Map<int, V>, key: int, fallback: V) -> V {
+    if map_contains(values, key) {
+        return values[key];
+    }
+    return fallback;
+}
+
+fn keys_str<V>(values: Map<str, V>) -> List<str> {
+    var result: List<str> = [];
+    for key in values {
+        list_append(result, key);
+    }
+    return result;
+}
+
+fn keys_int<V>(values: Map<int, V>) -> List<int> {
+    var result: List<int> = [];
+    for key in values {
+        list_append(result, key);
+    }
+    return result;
+}
+
+fn values_str<V>(values: Map<str, V>) -> List<V> {
+    var result: List<V> = [];
+    for key in values {
+        list_append(result, values[key]);
+    }
+    return result;
+}
+
+fn values_int<V>(values: Map<int, V>) -> List<V> {
+    var result: List<V> = [];
+    for key in values {
+        list_append(result, values[key]);
+    }
+    return result;
+}
+
+# --- Python-style mutable collection surface ---
+# Python expresses these as methods (`xs.append`, `d.update`); SWPL has
+# no methods on primitives, so they are free functions here. The native
+# builtins (`list_append`, `list_pop`, `map_set_str`, ...) remain the
+# canonical fast path and are unchanged; these wrappers add the missing
+# Python names without renaming anything. There is no `items()` because
+# SWPL has no tuples: iterate `for key in m` and index, or use
+# keys_str/keys_int + values_str/values_int.
+# Names that would collide in the flat module-link namespace are prefixed:
+# `list_remove` (not `remove`, which is fs.remove), `map_get_str` /
+# `map_get_int` (json.get_str / json.get_int). Imported modules are linked
+# into one unit, so two top-level functions with the same name cannot
+# coexist even when imported under aliases.
+
+fn extend<T>(values: List<T>, others: List<T>) {
+    var i: int = 0;
+    while i < len(others) {
+        list_append(values, others[i]);
+        i += 1;
+    }
+}
+
+fn insert<T>(values: List<T>, index: int, value: T) {
+    var at: int = index;
+    if at < 0 {
+        at += len(values);
+    }
+    if at < 0 {
+        at = 0;
+    }
+    if at > len(values) {
+        at = len(values);
+    }
+    list_append(values, value);
+    var i: int = len(values) - 1;
+    while i > at {
+        values[i] = values[i - 1];
+        i -= 1;
+    }
+    values[at] = value;
+}
+
+fn list_remove<T>(values: List<T>, value: T) -> bool {
+    var at: int = index_of(values, value);
+    if at < 0 {
+        return false;
+    }
+    var i: int = at;
+    while i + 1 < len(values) {
+        values[i] = values[i + 1];
+        i += 1;
+    }
+    var discarded: T = list_pop(values);
+    return true;
+}
+
+fn clear<T>(values: List<T>) {
+    while len(values) > 0 {
+        var discarded: T = list_pop(values);
+    }
+}
+
+fn pop_at<T>(values: List<T>, index: int) -> T {
+    var at: int = index;
+    if at < 0 {
+        at += len(values);
+    }
+    var result: T = values[at];
+    var i: int = at;
+    while i + 1 < len(values) {
+        values[i] = values[i + 1];
+        i += 1;
+    }
+    var discarded: T = list_pop(values);
+    return result;
+}
+
+fn update_str<V>(values: Map<str, V>, other: Map<str, V>) {
+    for key in other {
+        values[key] = other[key];
+    }
+}
+
+fn update_int<V>(values: Map<int, V>, other: Map<int, V>) {
+    for key in other {
+        values[key] = other[key];
+    }
+}
+
+fn map_get_str<V>(values: Map<str, V>, key: str, fallback: V) -> V {
+    return get_or_str(values, key, fallback);
+}
+
+fn map_get_int<V>(values: Map<int, V>, key: int, fallback: V) -> V {
+    return get_or_int(values, key, fallback);
+}
+
+fn setdefault_str<V>(values: Map<str, V>, key: str, fallback: V) -> V {
+    if map_contains(values, key) {
+        return values[key];
+    }
+    values[key] = fallback;
+    return fallback;
+}
+
+fn setdefault_int<V>(values: Map<int, V>, key: int, fallback: V) -> V {
+    if map_contains(values, key) {
+        return values[key];
+    }
+    values[key] = fallback;
+    return fallback;
+}
+
+fn pop_key_str<V>(values: Map<str, V>, key: str, fallback: V) -> V {
+    if map_contains(values, key) {
+        var result: V = values[key];
+        remove_str(values, key);
+        return result;
+    }
+    return fallback;
+}
+
+fn pop_key_int<V>(values: Map<int, V>, key: int, fallback: V) -> V {
+    if map_contains(values, key) {
+        var result: V = values[key];
+        remove_int(values, key);
+        return result;
+    }
+    return fallback;
+}
+
+# --- Python-exact pass: Counter and deque ---
+# Python's collections.Counter counts hashable items; SWPL spells the
+# string-keyed form (the JSON/object-shaped counter programs use
+# most). Most-common ordering is count descending, then key ascending
+# for determinism (Python keeps first-seen order on ties).
+
+class Counter {
+    var counts: Map<str, int>;
+
+    fn __init__(self) {
+        var empty: Map<str, int> = {};
+        self.counts = empty;
+    }
+
+    fn add(self, item: str, n: int = 1) {
+        var current: int = 0;
+        if map_contains(self.counts, item) {
+            current = self.counts[item];
+        }
+        self.counts[item] = current + n;
+    }
+
+    fn subtract(self, item: str, n: int = 1) {
+        self.add(item, -n);
+    }
+
+    fn count(self, item: str) -> int {
+        if map_contains(self.counts, item) {
+            return self.counts[item];
+        }
+        return 0;
+    }
+
+    fn total(self) -> int {
+        var sum: int = 0;
+        for key in self.counts {
+            sum += self.counts[key];
+        }
+        return sum;
+    }
+
+    fn elements(self) -> List<str> {
+        var result: List<str> = [];
+        for key in self.counts {
+            var i: int = 0;
+            while i < self.counts[key] {
+                list_append(result, key);
+                i += 1;
+            }
+        }
+        return result;
+    }
+
+    fn most_common_keys(self, limit: int = -1) -> List<str> {
+        var keys: List<str> = keys_str(self.counts);
+        var i: int = 0;
+        while i < len(keys) {
+            var j: int = 0;
+            while j + 1 < len(keys) - i {
+                var a: str = keys[j];
+                var b: str = keys[j + 1];
+                var ca: int = self.count(a);
+                var cb: int = self.count(b);
+                var swap: bool = false;
+                if cb > ca {
+                    swap = true;
+                }
+                if cb == ca && b < a {
+                    swap = true;
+                }
+                if swap {
+                    keys[j] = b;
+                    keys[j + 1] = a;
+                }
+                j += 1;
+            }
+            i += 1;
+        }
+        if limit >= 0 && limit < len(keys) {
+            var trimmed: List<str> = [];
+            var k: int = 0;
+            while k < limit {
+                list_append(trimmed, keys[k]);
+                k += 1;
+            }
+            return trimmed;
+        }
+        return keys;
+    }
+
+    fn copy_counter(self) -> Counter {
+        var copy: Counter = Counter();
+        for key in self.counts {
+            copy.counts[key] = self.counts[key];
+        }
+        return copy;
+    }
+}
+
+fn counter_from_list(items: List<str>) -> Counter {
+    var counter: Counter = Counter();
+    var i: int = 0;
+    while i < len(items) {
+        counter.add(items[i], 1);
+        i += 1;
+    }
+    return counter;
+}
+
+# Python: collections.deque -- spelled per element type (IntDeque /
+# StrDeque), mirroring the typed list helpers above.
+
+class IntDeque {
+    var items: List<int>;
+
+    fn __init__(self) {
+        var empty: List<int> = [];
+        self.items = empty;
+    }
+
+    fn append(self, value: int) {
+        list_append(self.items, value);
+    }
+
+    fn appendleft(self, value: int) {
+        insert(self.items, 0, value);
+    }
+
+    fn pop(self) -> int {
+        if len(self.items) == 0 {
+            raise IndexError("pop from an empty deque");
+        }
+        return list_pop(self.items);
+    }
+
+    fn popleft(self) -> int {
+        if len(self.items) == 0 {
+            raise IndexError("pop from an empty deque");
+        }
+        var result: int = self.items[0];
+        var i: int = 0;
+        while i + 1 < len(self.items) {
+            self.items[i] = self.items[i + 1];
+            i += 1;
+        }
+        var discarded: int = list_pop(self.items);
+        return result;
+    }
+
+    fn rotate(self, n: int) {
+        if n > 0 {
+            var i: int = 0;
+            while i < n {
+                var value: int = self.pop();
+                self.appendleft(value);
+                i += 1;
+            }
+        } else if n < 0 {
+            var j: int = 0;
+            while j < -n {
+                var value: int = self.popleft();
+                self.append(value);
+                j += 1;
+            }
+        }
+    }
+
+    fn size(self) -> int {
+        return len(self.items);
+    }
+
+    fn to_list(self) -> List<int> {
+        return list_copy(self.items);
+    }
+}
+
+class StrDeque {
+    var items: List<str>;
+
+    fn __init__(self) {
+        var empty: List<str> = [];
+        self.items = empty;
+    }
+
+    fn append(self, value: str) {
+        list_append(self.items, value);
+    }
+
+    fn appendleft(self, value: str) {
+        insert(self.items, 0, value);
+    }
+
+    fn pop(self) -> str {
+        if len(self.items) == 0 {
+            raise IndexError("pop from an empty deque");
+        }
+        return list_pop(self.items);
+    }
+
+    fn popleft(self) -> str {
+        if len(self.items) == 0 {
+            raise IndexError("pop from an empty deque");
+        }
+        var result: str = self.items[0];
+        var i: int = 0;
+        while i + 1 < len(self.items) {
+            self.items[i] = self.items[i + 1];
+            i += 1;
+        }
+        var discarded: str = list_pop(self.items);
+        return result;
+    }
+
+    fn rotate(self, n: int) {
+        if n > 0 {
+            var i: int = 0;
+            while i < n {
+                var value: str = self.pop();
+                self.appendleft(value);
+                i += 1;
+            }
+        } else if n < 0 {
+            var j: int = 0;
+            while j < -n {
+                var value: str = self.popleft();
+                self.append(value);
+                j += 1;
+            }
+        }
+    }
+
+    fn size(self) -> int {
+        return len(self.items);
+    }
+
+    fn to_list(self) -> List<str> {
+        return list_copy(self.items);
+    }
+}
+
+fn deque_from_ints(items: List<int>) -> IntDeque {
+    var deque: IntDeque = IntDeque();
+    var i: int = 0;
+    while i < len(items) {
+        deque.append(items[i]);
+        i += 1;
+    }
+    return deque;
+}
+
+fn deque_from_strs(items: List<str>) -> StrDeque {
+    var deque: StrDeque = StrDeque();
+    var i: int = 0;
+    while i < len(items) {
+        deque.append(items[i]);
+        i += 1;
+    }
+    return deque;
+}

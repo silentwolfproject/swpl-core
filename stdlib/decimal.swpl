@@ -1,0 +1,323 @@
+# Decimal, modeled on Python's `decimal.Decimal`: exact base-10
+# arithmetic on a scaled-integer representation (value = digits /
+# 10^scale, normalized by stripping trailing fractional zeros).
+# Python operators map to named methods (SWPL has no class operator
+# overloading):
+#
+#     var price: Decimal = Decimal("19.99");
+#     var total: Decimal = price.mul(Decimal("3"));
+#
+# The constructor takes the Python string spelling (Decimal("1.25"),
+# Decimal("-0.5"), Decimal("1E2")); `decimal_from_int` covers the
+# Python Decimal(15) int spelling. Division uses 10 fractional
+# digits beyond the operands' scales (Python's context precision is
+# deployment-defined too; exact quotients normalize back). Fields
+# `digits`/`scale` are the SWPL representation; Python exposes the
+# same information through as_tuple().
+
+fn _decimal_pow10(n: int) -> int {
+    var result: int = 1;
+    var i: int = 0;
+    while i < n {
+        result = result * 10;
+        i += 1;
+    }
+    return result;
+}
+
+fn _decimal_trunc_div(a: int, b: int) -> int {
+    var q: int = a // b;
+    var rem: int = a % b;
+    if rem != 0 and ((a < 0) != (b < 0)) {
+        q = q + 1;
+    }
+    return q;
+}
+
+fn _decimal_parse_digits(text: str) -> int {
+    if len(text) == 0 {
+        return 0;
+    }
+    return str_to_int(text);
+}
+
+class Decimal {
+    var digits: int;
+    var scale: int;
+
+    fn __init__(self, text: str = "0") {
+        var body: str = text;
+        var negative: bool = false;
+        if len(body) > 0 and body[0] == "-" {
+            negative = true;
+            body = _decimal_slice(body, 1, len(body));
+        } else if len(body) > 0 and body[0] == "+" {
+            body = _decimal_slice(body, 1, len(body));
+        }
+        var exp10: int = 0;
+        var epos: int = -1;
+        var ei: int = 0;
+        while ei < len(body) {
+            if body[ei] == "e" or body[ei] == "E" {
+                epos = ei;
+            }
+            ei += 1;
+        }
+        if epos >= 0 {
+            exp10 = _decimal_parse_digits(_decimal_slice(body, epos + 1, len(body)));
+            body = _decimal_slice(body, 0, epos);
+        }
+        var dot: int = -1;
+        var di: int = 0;
+        while di < len(body) {
+            if body[di] == "." {
+                dot = di;
+            }
+            di += 1;
+        }
+        var int_part: str = body;
+        var frac_part: str = "";
+        if dot >= 0 {
+            int_part = _decimal_slice(body, 0, dot);
+            frac_part = _decimal_slice(body, dot + 1, len(body));
+        }
+        if len(int_part) == 0 {
+            int_part = "0";
+        }
+        var all_digits: str = int_part + frac_part;
+        var magnitude: int = _decimal_parse_digits(all_digits);
+        var sc: int = len(frac_part) - exp10;
+        if sc < 0 {
+            magnitude = magnitude * _decimal_pow10(-sc);
+            sc = 0;
+        }
+        if negative {
+            magnitude = -magnitude;
+        }
+        self.digits = magnitude;
+        self.scale = sc;
+        self._normalize();
+    }
+
+    fn _normalize(self) {
+        while self.scale > 0 and self.digits % 10 == 0 {
+            self.digits = self.digits // 10;
+            self.scale = self.scale - 1;
+        }
+    }
+
+    fn _aligned(self, other: Decimal) -> List<int> {
+        var target: int = self.scale;
+        if other.scale > target {
+            target = other.scale;
+        }
+        var a: int = self.digits * _decimal_pow10(target - self.scale);
+        var b: int = other.digits * _decimal_pow10(target - other.scale);
+        var pair: List<int> = [a, b];
+        return pair;
+    }
+
+    fn add(self, other: Decimal) -> Decimal {
+        var pair: List<int> = self._aligned(other);
+        var target: int = self.scale;
+        if other.scale > target {
+            target = other.scale;
+        }
+        return _decimal_from_parts(pair[0] + pair[1], target);
+    }
+
+    fn sub(self, other: Decimal) -> Decimal {
+        var pair: List<int> = self._aligned(other);
+        var target: int = self.scale;
+        if other.scale > target {
+            target = other.scale;
+        }
+        return _decimal_from_parts(pair[0] - pair[1], target);
+    }
+
+    fn mul(self, other: Decimal) -> Decimal {
+        return _decimal_from_parts(self.digits * other.digits, self.scale + other.scale);
+    }
+
+    fn div(self, other: Decimal) -> Decimal {
+        if other.digits == 0 {
+            raise ZeroDivisionError("division by zero");
+        }
+        var target: int = self.scale;
+        if other.scale > target {
+            target = other.scale;
+        }
+        target = target + 10;
+        var numerator: int = self.digits * _decimal_pow10(other.scale + target);
+        var denominator: int = other.digits * _decimal_pow10(self.scale);
+        var quotient: int = _decimal_trunc_div(numerator, denominator);
+        return _decimal_from_parts(quotient, target);
+    }
+
+    fn neg(self) -> Decimal {
+        return _decimal_from_parts(-self.digits, self.scale);
+    }
+
+    fn abs(self) -> Decimal {
+        var d: int = self.digits;
+        if d < 0 {
+            d = -d;
+        }
+        return _decimal_from_parts(d, self.scale);
+    }
+
+    fn compare(self, other: Decimal) -> int {
+        var pair: List<int> = self._aligned(other);
+        if pair[0] < pair[1] {
+            return -1;
+        }
+        if pair[0] > pair[1] {
+            return 1;
+        }
+        return 0;
+    }
+
+    fn eq(self, other: Decimal) -> bool {
+        return self.compare(other) == 0;
+    }
+
+    fn lt(self, other: Decimal) -> bool {
+        return self.compare(other) < 0;
+    }
+
+    fn le(self, other: Decimal) -> bool {
+        return self.compare(other) <= 0;
+    }
+
+    fn gt(self, other: Decimal) -> bool {
+        return self.compare(other) > 0;
+    }
+
+    fn ge(self, other: Decimal) -> bool {
+        return self.compare(other) >= 0;
+    }
+
+    fn is_zero(self) -> bool {
+        return self.digits == 0;
+    }
+
+    fn sign(self) -> int {
+        if self.digits < 0 {
+            return -1;
+        }
+        if self.digits > 0 {
+            return 1;
+        }
+        return 0;
+    }
+
+    fn float_value(self) -> float {
+        return float(self.digits) / float(_decimal_pow10(self.scale));
+    }
+
+    fn int_value(self) -> int {
+        return _decimal_trunc_div(self.digits, _decimal_pow10(self.scale));
+    }
+
+    # Python Decimal.quantize(exp): round to the exponent of `exp`
+    # (e.g. Decimal("0.01")) using ROUND_HALF_EVEN, Python's default.
+    fn quantize(self, exp: Decimal) -> Decimal {
+        if exp.scale >= self.scale {
+            var grown: int = self.digits * _decimal_pow10(exp.scale - self.scale);
+            return _decimal_from_parts(grown, exp.scale);
+        }
+        var drop: int = self.scale - exp.scale;
+        var divisor: int = _decimal_pow10(drop);
+        var quotient: int = _decimal_trunc_div(self.digits, divisor);
+        var remainder: int = self.digits - quotient * divisor;
+        var remainder_abs: int = remainder;
+        if remainder_abs < 0 {
+            remainder_abs = -remainder_abs;
+        }
+        var half: int = divisor // 2;
+        var round_up: bool = false;
+        if remainder_abs > half {
+            round_up = true;
+        } else if remainder_abs == half {
+            var q_abs: int = quotient;
+            if q_abs < 0 {
+                q_abs = -q_abs;
+            }
+            if q_abs % 2 == 1 {
+                round_up = true;
+            }
+        }
+        if round_up {
+            if self.digits < 0 {
+                quotient = quotient - 1;
+            } else {
+                quotient = quotient + 1;
+            }
+        }
+        return _decimal_from_parts(quotient, exp.scale);
+    }
+
+    fn __str__(self) -> str {
+        var negative: bool = self.digits < 0;
+        var magnitude: int = self.digits;
+        if negative {
+            magnitude = -magnitude;
+        }
+        var digits_text: str = int_to_str(magnitude);
+        var body: str = "";
+        if self.scale == 0 {
+            body = digits_text;
+        } else if len(digits_text) > self.scale {
+            body = _decimal_slice(digits_text, 0, len(digits_text) - self.scale) + "." + _decimal_slice(digits_text, len(digits_text) - self.scale, len(digits_text));
+        } else {
+            var zeros: str = "";
+            var zi: int = 0;
+            while zi < self.scale - len(digits_text) {
+                zeros = zeros + "0";
+                zi += 1;
+            }
+            body = "0." + zeros + digits_text;
+        }
+        if negative {
+            return "-" + body;
+        }
+        return body;
+    }
+
+    # Python: repr(Decimal("1.20")) == "Decimal('1.2')" (normalized).
+    fn __repr__(self) -> str {
+        return "Decimal('" + self.__str__() + "')";
+    }
+
+    fn describe(self) -> str {
+        return self.__str__();
+    }
+}
+
+fn _decimal_slice(text: str, start: int, stop: int) -> str {
+    var out: str = "";
+    var i: int = start;
+    while i < stop and i < len(text) {
+        if i >= 0 {
+            out = out + text[i];
+        }
+        i += 1;
+    }
+    return out;
+}
+
+fn _decimal_from_parts(digits: int, scale: int) -> Decimal {
+    var d: Decimal = Decimal("0");
+    d.digits = digits;
+    d.scale = scale;
+    d._normalize();
+    return d;
+}
+
+fn decimal_from_int(value: int) -> Decimal {
+    return Decimal(int_to_str(value));
+}
+
+fn decimal_from_float(value: float) -> Decimal {
+    return Decimal(float_to_str(value));
+}

@@ -1,0 +1,96 @@
+# GC / coroutine hardening regression.
+#
+# A suspended coroutine's arguments and result must stay reachable while
+# the resumer allocates heavily (which may trigger collection). Finished
+# coroutines release their 8 MiB stacks (a spawn-per-iteration loop must
+# not accumulate one stack per coroutine), exceptions raised inside a
+# coroutine surface at the await site, and a repeated await of the same
+# handle returns the cached result. See also examples/v07/async_coroutines.swpl.
+from time import sleep
+
+class Node {
+    var value: int;
+
+    fn __init__(self, v: int) {
+        self.value = v;
+    }
+
+    fn get(self) -> int {
+        return self.value;
+    }
+}
+
+fn churn(n: int) -> int {
+    var s: int = 0;
+    var i: int = 0;
+    while i < n {
+        let t: Node = Node(i);
+        s += t.get();
+        i += 1;
+    }
+    return s;
+}
+
+async fn worker(items: List<Node>, ms: int, base: int) -> int {
+    sleep(ms / 1000.0);
+    var total: int = base;
+    var i: int = 0;
+    while i < len(items) {
+        total += items[i].get();
+        i += 1;
+    }
+    return total;
+}
+
+async fn boom(fail: bool) -> int {
+    if fail {
+        raise ValueError("kaboom");
+    }
+    return 0;
+}
+
+async fn seven() -> int {
+    return 7;
+}
+
+fn main() {
+    # 1) Suspended coroutine arguments survive GC churn in the resumer,
+    #    even after the resumer drops its own reference to the list.
+    var items: List<Node> = [Node(10), Node(20), Node(12)];
+    let pending = worker(items, 5, 0);
+    let churned: int = churn(200000);
+    assert(churned == 19999900000);
+    items = [];
+    let total: int = await pending;
+    assert(total == 42);
+
+    # 2) An exception inside the coroutine is re-raised at the await
+    #    site and can be caught normally; execution then continues.
+    var caught: int = 0;
+    try {
+        let z: int = await boom(true);
+        print(z);
+    } except ValueError {
+        caught = 1;
+    }
+    assert(caught == 1);
+
+    # 3) Root/exception state is still sound after the unwind above.
+    assert(churn(50000) == 1249975000);
+
+    # 4) Several pending coroutines, awaited out of spawn order, after
+    #    more allocation churn.
+    let a = worker([Node(1), Node(2)], 2, 100);
+    let b = worker([Node(3), Node(4)], 1, 200);
+    assert(churn(100000) == 4999950000);
+    assert(await b == 207);
+    assert(await a == 103);
+
+    # 5) Repeated await of one finished handle returns the cached
+    #    result (the stack is released, the result stays reachable).
+    let p = seven();
+    assert(await p == 7);
+    assert(await p == 7);
+
+    print("GC_STRESS_OK");
+}

@@ -1,0 +1,7 @@
+import math
+from collections import List as ArrayList
+
+fn main() {
+    let note = "Imports are resolved from project and stdlib roots.";
+    print(note);
+}

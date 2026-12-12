@@ -1,0 +1,239 @@
+# Python builtins batch 2 — regression example.
+# Covers hex/oct/bin, hash, pow (incl. modular), divmod, all/any, repr/ascii
+# (flat, nested, maps, enumerate/zip results), bytes/bytearray, enumerate/zip,
+# type/type_of (typed + dynamic), isinstance (bare names, strings, classes,
+# subclasses), format subset, dict/set/frozenset, iter, id/callable,
+# gc_collect/gc_live_objects, multi-arg and collection print, error cases.
+
+class Animal {
+    var name: str;
+    fn __init__(self, name: str) {
+        self.name = name;
+    }
+    fn speak(self) -> str { return "..."; }
+}
+
+class Dog(Animal) {
+    fn speak(self) -> str { return "woof"; }
+}
+
+fn main() -> int {
+    # hex/oct/bin
+    assert(hex(255) == "0xff")
+    assert(hex(-255) == "-0xff")
+    assert(hex(0) == "0x0")
+    assert(oct(8) == "0o10")
+    assert(oct(-8) == "-0o10")
+    assert(bin(5) == "0b101")
+    assert(bin(-5) == "-0b101")
+    assert(bin(0) == "0b0")
+
+    # hash: equal values hash equally; list is unhashable
+    assert(hash(42) == hash(42))
+    assert(hash("abc") == hash("abc"))
+    assert(hash(2.5) == hash(2.5))
+    assert(hash(true) == hash(true))
+    var nums: List<int> = [1, 2, 3]
+    try {
+        var h: int = hash(nums)
+        print("hash-list NO ERROR", h)
+        return 1
+    } except TypeError {
+    }
+
+    # pow 2-arg int/float, 3-arg modular; errors raise
+    assert(pow(2, 10) == 1024)
+    assert(pow(2, 0) == 1)
+    assert(pow(3, 3) == 27)
+    assert(pow(2.0, 10) == 1024.0)
+    assert(pow(2, 3, 5) == 3)
+    assert(pow(2, 10, 1000) == 24)
+    try {
+        var pz: int = pow(2, 3, 0)
+        print("pow-mod0 NO ERROR", pz)
+        return 1
+    } except Exception {
+    }
+
+    # divmod int (floor semantics) + float; zero division raises
+    var dm: List<any> = divmod(17, 5)
+    assert(len(dm) == 2)
+    assert(int(dm[0]) == 3 and int(dm[1]) == 2)
+    var dm2: List<any> = divmod(-17, 5)
+    assert(int(dm2[0]) == -4 and int(dm2[1]) == 3)
+    var dmf: List<any> = divmod(17.0, 5.0)
+    assert(float(dmf[0]) == 3.0 and float(dmf[1]) == 2.0)
+    try {
+        var dmz: List<any> = divmod(1, 0)
+        print("divmod0 NO ERROR", len(dmz))
+        return 1
+    } except Exception {
+    }
+
+    # all/any over typed lists, empty lists, and strings
+    var bits: List<bool> = [true, true]
+    assert(all(bits) and any(bits))
+    var bits2: List<bool> = [true, false]
+    assert(!all(bits2) and any(bits2))
+    assert(!all(nums) == false)
+    var empty_b: List<bool> = []
+    assert(all(empty_b))
+    assert(!any(empty_b))
+    assert(all("ab"))
+    assert(!any(""))
+
+    # repr/ascii: scalars, flat/nested lists, maps, enumerate/set results
+    assert(repr("hi") == "'hi'")
+    assert(repr(42) == "42")
+    assert(repr(true) == "True")
+    assert(repr(1.5) == "1.5")
+    var words: List<str> = ["a", "b"]
+    assert(repr(words) == "['a', 'b']")
+    assert(repr(nums) == "[1, 2, 3]")
+    assert(ascii("é") == "'\\xe9'" or ascii("é") == "'\\u00e9'")
+    var nested: List<List<int> > = [[1, 2], [3]]
+    assert(repr(nested) == "[[1, 2], [3]]")
+    var en: List<List<any> > = enumerate(nums)
+    assert(repr(en) == "[[0, 1], [1, 2], [2, 3]]")
+    var ens = enumerate("ab")
+    assert(repr(ens) == "[[0, 'a'], [1, 'b']]")
+    var zs = zip([1, 2, 3], "ab")
+    assert(repr(zs) == "[[1, 'a'], [2, 'b']]")
+    var m1: Map<str, int> = {}
+    map_set_str(m1, "a", 1)
+    assert(repr(m1) == "{'a': 1}")
+    var m2: Map<str, str> = {}
+    map_set_str(m2, "k", "v")
+    assert(repr(m2) == "{'k': 'v'}")
+    var m3: Map<str, float> = {}
+    map_set_str(m3, "k", 2.5)
+    assert(repr(m3) == "{'k': 2.5}")
+    var slit: List<any> = set([1, 1, 2])
+    assert(len(slit) == 2)
+    assert(repr(slit) == "[1, 2]")
+
+    # bytes / bytearray
+    var b1: List<int> = bytes(3)
+    assert(len(b1) == 3 and b1[0] == 0)
+    var b2: List<int> = bytes("AB")
+    assert(len(b2) == 2 and b2[1] == 66)
+    var src: List<int> = [65, 66]
+    var b3: List<int> = bytes(src)
+    assert(len(b3) == 2 and b3[1] == 66)
+    var b4: List<int> = bytearray("A")
+    assert(len(b4) == 1 and b4[0] == 65)
+    try {
+        var bb: List<int> = bytes([999])
+        print("bytes999 NO ERROR", len(bb))
+        return 1
+    } except Exception {
+    }
+
+    # enumerate / zip typed access
+    assert(len(en) == 3)
+    assert(int(en[0][0]) == 0 and int(en[0][1]) == 1)
+    assert(int(en[2][0]) == 2 and int(en[2][1]) == 3)
+    var pairs: List<List<any> > = zip(nums, words)
+    assert(len(pairs) == 2)
+    assert(int(pairs[0][0]) == 1 and str(pairs[0][1]) == "a")
+    assert(int(pairs[1][0]) == 2)
+
+    # type / type_of: typed static names and dynamic any values
+    assert(type(42) == "int")
+    assert(type("s") == "str")
+    assert(type(1.5) == "float")
+    assert(type(true) == "bool")
+    assert(type(nums) == "list")
+    assert(type(m1) == "dict")
+    assert(type_of(42) == "int")
+    assert(type_of(nums) == "list")
+    assert(type_of(m1) == "dict")
+    var dyn: any = 42
+    assert(type(dyn) == "int")
+    assert(type_of(dyn) == "int")
+    var dynlist: any = nums
+    assert(type(dynlist) == "list")
+    assert(type_of(dynlist) == "list")
+    var dynstr: any = "hello"
+    assert(type_of(dynstr) == "str")
+
+    # isinstance: bare names, string names, classes, subclasses
+    var d = Dog("rex")
+    assert(isinstance(d, Dog))
+    assert(isinstance(d, Animal))
+    assert(!isinstance(d, int))
+    var dynobj: any = d
+    assert(isinstance(dynobj, Dog))
+    assert(isinstance(dynobj, "Animal"))
+    assert(isinstance(nums, list))
+    assert(isinstance(m1, dict))
+    assert(isinstance(dyn, int))
+    assert(isinstance(dynstr, str))
+    assert(!isinstance(dyn, str))
+
+    # id / callable
+    assert(id(42) == 42)
+    assert(id("a") == id("a"))
+    assert(!callable(42))
+    assert(!callable("x"))
+
+    # format subset
+    assert(format(42, "05d") == "00042")
+    assert(format(255, "x") == "ff")
+    assert(format(255, "#x") == "0xff")
+    assert(format(255, "b") == "11111111")
+    assert(format(42, "5d") == "   42")
+    assert(format(-42, "5d") == "  -42")
+    assert(format(42, ",d") == "42")
+    assert(format(1234567, ",d") == "1,234,567")
+    assert(format(3.14159, ".2f") == "3.14")
+    assert(format(3.14159, "f") == "3.141590")
+    assert(format("hi", ">5") == "   hi")
+    assert(format("hi", "<5") == "hi   ")
+    assert(format(1.5, ".0%") == "150%")
+    assert(format(true, "") == "True")
+
+    # round with ndigits
+    assert(round(3.14159, 2) == 3.14)
+    assert(round(2.5) == 2.0)
+
+    # dict() copy / dict() empty; set/frozenset dedup
+    var cp: Map<str, int> = dict(m1)
+    assert(len(cp) == 1)
+    var e: Map<str, int> = dict()
+    assert(len(e) == 0)
+    map_set_str(e, "k", 7)
+    assert(len(e) == 1)
+    var s1: List<any> = set(nums)
+    assert(len(s1) == 3)
+    var dup: List<int> = [1, 1, 2, 1]
+    var s2: List<any> = set(dup)
+    assert(len(s2) == 2)
+    assert(int(s2[0]) == 1 and int(s2[1]) == 2)
+    var fs1: List<any> = frozenset(dup)
+    assert(len(fs1) == 2)
+    var sstr = set("aab")
+    assert(len(sstr) == 2)
+
+    # iter identity, gc
+    var it: List<int> = iter(nums)
+    assert(len(it) == 3 and it[1] == 2)
+    assert(gc_live_objects() >= 0)
+    assert(gc_collect() >= 0)
+    try {
+        breakpoint()
+        print("breakpoint NO ERROR")
+        return 1
+    } except RuntimeError {
+    }
+
+    # print: multi-arg, empty, and single-arg collections
+    print("a", "b", 42, true)
+    print()
+    print(enumerate("ab"))
+    print(zip([1, 2, 3], "ab"))
+    print(set("aab"))
+    print("words=", words)
+    print("BATCH2_OK")
+    return 0
+}

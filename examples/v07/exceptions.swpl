@@ -1,0 +1,20 @@
+# Native exception-flow smoke example.
+fn raise_direct_value_error() {
+    raise ValueError("invalid value")
+}
+
+fn parse_exception_flow() {
+    try {
+        raise_direct_value_error()
+    } except ValueError as error {
+        print(error)
+    } else {
+        print("success")
+    } finally {
+        print("cleanup")
+    }
+}
+
+fn main() {
+    parse_exception_flow()
+}

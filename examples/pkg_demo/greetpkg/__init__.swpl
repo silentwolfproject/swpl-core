@@ -1,0 +1,3 @@
+# greetpkg package entry point. Re-exporting from a submodule makes
+# `from greetpkg import Greeter` and `import greetpkg` both work.
+from .core import Greeter, LoudGreeter, tagline

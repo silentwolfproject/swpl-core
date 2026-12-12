@@ -1,0 +1,140 @@
+fn identity<T>(value: T) -> T {
+    return value;
+}
+
+fn returns_through_finally() -> int {
+    try {
+        return 17;
+    } finally {
+        print("finally on return");
+    }
+}
+
+fn main() -> int {
+    var result: int = 0;
+    try {
+        raise ValueError("typed exception");
+    } except ValueError as error {
+        print(error);
+        result = 42;
+    } else {
+        result = 1;
+    }
+    assert(result == 42);
+    try {
+        result = 0;
+    } except ValueError {
+        result = 3;
+    } else {
+        result = 2;
+    }
+    assert(result == 2);
+    var nested_cleanup: int = 0;
+    try {
+        try {
+            raise TypeError("nested exception");
+        } except ValueError {
+            result = 4;
+        } finally {
+            nested_cleanup = nested_cleanup + 1;
+        }
+    } except TypeError as nested_error {
+        result = 7;
+    }
+    assert(result == 7);
+    assert(nested_cleanup == 1);
+    var final_exception_caught: int = 0;
+    try {
+        try {
+            raise ValueError("handled before finally");
+        } except ValueError {
+            result = 8;
+        } finally {
+            raise TypeError("raised by finally");
+        }
+    } except TypeError {
+        final_exception_caught = 1;
+    }
+    assert(final_exception_caught == 1);
+    var else_cleanup: int = 0;
+    var else_exception_caught: int = 0;
+    try {
+        try {
+            result = identity(5);
+        } except ValueError {
+            result = identity(6);
+        } else {
+            raise TypeError("raised in else");
+        } finally {
+            else_cleanup = else_cleanup + 1;
+            result = identity(result);
+        }
+    } except TypeError {
+        else_exception_caught = 1;
+    }
+    assert(else_cleanup == 1);
+    assert(else_exception_caught == 1);
+    var replaced_exception_caught: int = 0;
+    try {
+        try {
+            raise ValueError("replaced by finally");
+        } finally {
+            raise TypeError("finally wins");
+        }
+    } except TypeError {
+        replaced_exception_caught = 1;
+    }
+    assert(replaced_exception_caught == 1);
+    var reraised_exception_caught: int = 0;
+    try {
+        try {
+            raise ValueError("reraised");
+        } except ValueError as error {
+            assert(error == "reraised");
+            raise;
+        }
+    } except ValueError {
+        reraised_exception_caught = 1;
+    }
+    assert(reraised_exception_caught == 1);
+    var bare_raise_outside_caught: int = 0;
+    try {
+        raise;
+    } except RuntimeError as error {
+        bare_raise_outside_caught = 1;
+        assert(error == "no active exception to reraise");
+    }
+    assert(bare_raise_outside_caught == 1);
+    var cleanup_count: int = 0;
+    try {
+        cleanup_count = cleanup_count + 1;
+    } finally {
+        cleanup_count = cleanup_count + 10;
+    }
+    assert(cleanup_count == 11);
+    try {
+        raise ValueError("cleanup after handler");
+    } except ValueError {
+        cleanup_count = cleanup_count + 1;
+    } finally {
+        cleanup_count = cleanup_count + 100;
+    }
+    assert(cleanup_count == 112);
+    var loop_count: int = 0;
+    var loop_cleanup: int = 0;
+    while loop_count < 2 {
+        try {
+            loop_count = loop_count + 1;
+            if loop_count == 1 {
+                continue;
+            }
+            break;
+        } finally {
+            loop_cleanup = loop_cleanup + 1;
+        }
+    }
+    assert(loop_count == 2);
+    assert(loop_cleanup == 2);
+    assert(returns_through_finally() == 17);
+    return 0;
+}

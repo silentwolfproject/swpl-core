@@ -1,0 +1,384 @@
+<p align="center">
+  <img src="assets/banner.png" alt="SWPL — Silent Wolf Project Language" width="100%">
+</p>
+
+<h1 align="center">SWPL</h1>
+
+<p align="center"><strong>Silent Wolf Project Language</strong></p>
+
+<p align="center">
+  <strong>A typed, Python-familiar programming language that compiles to native executables.</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/silentwolfproject/swpl-core/actions/workflows/ci.yml"><img src="https://github.com/silentwolfproject/swpl-core/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/silentwolfproject/swpl-core/releases"><img src="https://img.shields.io/github/v/release/silentwolfproject/swpl-core" alt="Release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green.svg" alt="License: MIT"></a>
+</p>
+
+<p align="center">
+  <strong>Version 0.1.0</strong> (first public release) ·
+  <a href="LICENSE">MIT License</a> — free for anyone to use, including commercially ·
+  <a href="https://github.com/silentwolfproject/swpl-core">github.com/silentwolfproject/swpl-core</a>
+</p>
+
+---
+
+SWPL programs are compiled ahead of time to standalone binaries — they do not
+require Python or CPython at runtime. The compiler is bootstrapped in Rust
+with a Cranelift native backend and a C runtime, is statically checked, and
+aims to make Python-shaped code fast and deployable as a single executable.
+
+**Contents:** [Why SWPL](#why-swpl) · [Installation](#installation) ·
+[Language overview](#language-overview) · [Standard library](#standard-library) ·
+[Companion libraries](#companion-libraries-separate-repositories) ·
+[Performance](#performance) · [Project layout](#project-layout) ·
+[Verification](#verification) · [Versioning and roadmap](#versioning-and-roadmap) ·
+[Contributing and security](#contributing-and-security) · [License](#license)
+
+```swpl
+from re import findall
+
+fn main() {
+    var numbers: List<str> = findall("\\d+", "a1 b22 c333");
+    print(numbers);          // ['1', '22', '333']
+    print(sum_ints(numbers)); // helper below
+}
+
+fn sum_ints(values: List<str>) -> int {
+    var total: int = 0;
+    for value in values {
+        total += str_to_int(value);
+    }
+    return total;
+}
+```
+
+## Why SWPL
+
+Python is unmatched for development speed, but every deployment carries an
+interpreter, version matrices, and per-machine environments. SWPL keeps the
+part developers love — familiar syntax, a practical standard library, and a
+package ecosystem — and removes the interpreter:
+
+| Pain point | SWPL answer |
+|---|---|
+| "Works on my machine" environment drift | Programs compile to one native executable per target; stdlib ships with the toolchain, not with a separate install. |
+| Interpreter overhead on hot loops | Typed HIR + Cranelift codegen; numeric kernels run several times faster than CPython (see [Performance](#performance)). |
+| Reshipping a Python install with every app | A built SWPL program is a standalone binary (plus the C runtime linked into it). |
+| Rewriting proven Python logic in a stricter language | Python-familiar syntax, imports, exceptions, and stdlib names; many Python APIs are mirrored deliberately. |
+| Long-lived data-processing scripts | Typed collections, native `async`, and C-backed crypto/HTTP/JSON paths keep bulk work in compiled code. |
+
+### Typical use cases
+
+- **Automation and internal tools** — command-line utilities and batch jobs
+  shipped as a single binary to Windows, macOS, Linux, or Android (Termux).
+- **Data processing and ETL** — parsing, transforming, and validating large
+  text/JSON/CSV workloads at native speed.
+- **API clients and integrations** — HTTP, WebSocket, and JSON-heavy
+  services without an interpreter in the deployment unit.
+- **Simulations and numeric workloads** — loops, recursion, sorting, and
+  matrix-style kernels that benefit directly from compiled code.
+- **Python ports** — existing Python logic ported incrementally, keeping the
+  structure while gaining a native executable. See
+  [docs/MIGRATING_FROM_PYTHON.md](docs/MIGRATING_FROM_PYTHON.md).
+
+SWPL is pre-1.0 software: the language and stdlib are functional and tested,
+but APIs may still change between 0.x releases. See the
+[roadmap](#versioning-and-roadmap).
+
+## Installation
+
+### Prebuilt releases
+
+Download the artifact for your platform from
+[GitHub Releases](https://github.com/silentwolfproject/swpl-core/releases):
+
+| Platform | Installer / archive |
+|---|---|
+| Windows (x86_64) | `swpl-<version>-windows-x86_64-setup.exe` (Inno Setup installer; adds `bin` to PATH), or the portable `.zip` |
+| Linux (x86_64) | `.deb` package, or the `.tar.gz` archive |
+| macOS (Apple Silicon) | `.dmg` disk image, or the `.tar.gz` archive |
+| Android (aarch64, Termux) | `.tar.gz` archive — see [packaging/android/TERMUX_INSTALL.md](packaging/android/TERMUX_INSTALL.md) |
+
+Every archive contains `bin/swpl` and `share/swpl/stdlib/`.
+
+One-line install (Linux, macOS, Termux/Android):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/silentwolfproject/swpl-core/v0.1.0/install.sh | bash
+```
+
+Windows (PowerShell, from a checkout or after downloading `install.ps1`):
+
+```powershell
+.\install.ps1
+```
+
+Manual install from an archive:
+
+```sh
+tar -xzf swpl-<version>-linux-x86_64.tar.gz
+mkdir -p ~/.local
+cp -r bin share ~/.local/
+export PATH="$HOME/.local/bin:$PATH"
+swpl version
+```
+
+### Build from source
+
+Requirements: Rust stable (Cargo) and a host C compiler (`cc`/Clang on
+Linux/macOS; MinGW-w64 GCC on Windows — `swpl build` invokes `$CC`, default
+`cc`). Optional native feature probes (`pkg-config` + OpenSSL / libcurl /
+Tcl-Tk development files) enable TLS, HTTP/2–3, and the native tkinter
+backend when present; absence degrades gracefully with a warning.
+
+```sh
+git clone https://github.com/silentwolfproject/swpl-core.git
+cd swpl-core
+cargo build --release --workspace
+cargo run -- build examples/native_smoke.swpl --release
+```
+
+Compiled programs use `-O1` by default and `-O3` with `--release`, so runtime
+speed is native-code speed, not interpreter speed.
+
+### Module resolution and install layout
+
+The compiler searches (in order) next to the source file, in `SWPL_PATH`, in
+the active venv's and install prefix's `site-packages` (including `*.pth`
+entries), in `SWPL_STDLIB`, in `<exe-dir>/../share/swpl/stdlib` and
+`<exe-dir>/../stdlib` (the installed layout), and in `./stdlib` relative to
+the working directory.
+
+```text
+PREFIX (~/.local default, /usr/local, or a venv)
+├── bin/swpl
+├── share/swpl/
+│   ├── stdlib/            <- shipped with SWPL, never touched by the pm
+│   └── site-packages/     <- `swpl install` outside a venv
+└── lib/swpl/site-packages/  <- venv installs (highest resolver priority)
+```
+
+### Package manager and virtual environments
+
+```sh
+swpl venv .venv                      # copy exe + activate scripts; stdlib via swplvenv.cfg home=
+. .venv/bin/activate                 # or just call .venv/bin/swpl directly (no activation needed)
+swpl install .                       # install into the venv (prefix ~/.local outside a venv)
+swpl install -e ../mylib             # editable: writes a .pth pointing at the source tree
+swpl install git+https://example.com/lib.git@v1.0#subdir=pkg
+swpl install -r requirements.txt
+swpl list                            # installed packages (also: swpl pip list)
+swpl uninstall mylib
+swpl init myapp                      # starter swpl.toml (+ main.swpl) for a new project
+```
+
+A package is a directory with a `swpl.toml` manifest
+(`[package] name = "..."`, `version = "..."`, optional `packages = [...]`)
+next to top-level `*.swpl` modules and/or package directories containing
+`__init__.swpl`/`mod.swpl`; without a manifest, those modules are inferred
+from the directory. `swpl install --prefix <dir>` / `--venv <dir>` /
+`-t <site-packages>` override the target; `$SWPL_PREFIX` sets the default
+prefix. See `scripts/test-package-manager.sh` for an end-to-end exercise.
+
+## Language overview
+
+- Functions, classes with inheritance, `__init__`, `self`, `super`, virtual
+  method dispatch, field initializers, generics, list/map/range collections,
+  exceptions (`try`/`except`/`finally`/`raise`), and Unicode-aware string
+  indexing/iteration.
+- Native async: `async fn name(...) -> T { ... }` returns a `Coroutine<T>`
+  handle when called (the body does not run yet); `await coro` drives it to
+  completion and yields `T`. Async functions can await other async functions,
+  `sleep()` suspends instead of blocking, and exceptions raised inside a
+  coroutine are re-raised at the await site. Example:
+  `examples/v07/async_coroutines.swpl`.
+- Python-style imports, all verified end-to-end:
+  `import pkg`, `import pkg.sub`, `import pkg.sub as s`,
+  `from pkg import name`, `from pkg.sub import name as alias`,
+  relative imports (`from . import sub`), packages via `__init__.swpl`
+  re-export, and `import *`.
+- CPython-faithful parsing for `int()`/`float()` (bases 0 and 2–36,
+  `0x`/`0o`/`0b` prefixes, underscore rules, overflow and `ValueError`
+  wording), `"{}".format(...)`, and %-formatting.
+
+Documented dialect differences from Python (deliberate):
+
+- No binary `in` operator — use `.contains()` on strings/collections.
+- No `var (a, b) = ...`; declare variables, then unpack.
+- No default parameter values yet; keyword arguments are supported.
+- Digits in `int()`/`float()` parsing are ASCII-only.
+
+## Standard library
+
+Modules shipped in `stdlib/`: `collections`, `fs`, `io`, `math`, `net`,
+`os`, `strings`, `sys`, `testing`, `time`, `datetime`, `random`, `base64`,
+`urllib`, `statistics`, `string`, `re`, `json`, `pathlib`, `http`,
+`websocket`, `subprocess`, `asyncio`, `quantum`, `hashlib`, `hmac`,
+`secrets`, `fernet`, `tkinter`, `itertools`, `functools`, `queue`, `logging`,
+`csv`, `textwrap`, `enum`, `copy`, `array`, `unittest`, `bisect`, `heapq`,
+`fractions`, `decimal`.
+
+Highlights:
+
+- **`re`** — POSIX ERE wrappers over native `re_*` builtins: `search`,
+  `match`, `fullmatch`, `find`, `findall`, `groups`, `sub`, `split`,
+  `escape`, plus `compile()` returning a `Pattern`. (No lookahead/lookbehind:
+  POSIX ERE has none.)
+- **`json`** — `loads`/`dumps`/`dumps_indent` over the native
+  recursive-descent parser, path forms `load(path)`/`dump(value, path)`,
+  `validate`/`is_valid`, `has_key`/`object_keys`, plus typed accessors
+  (`get_str`, `get_int`, `get_list`, ...) and fallback forms.
+- **`pathlib`** — `Path` with `name/parent/suffix/stem/join/with_name/
+  with_suffix/is_absolute/relative_to/match/glob/rglob/read_text/
+  write_text/read_bytes/...` and `Path.cwd()`/`Path.home()` (`resolve()` is
+  lexical, no symlink following).
+- **`os` / `sys`** — environment, cwd, pid, mkdir/chdir/rmdir/rename,
+  `path_join`, `basename`, `dirname`, sorted `listdir`, `system(cmd)`,
+  `popen(cmd)`; `argc`, `argv`, `platform`, `version`, `exit(code)`.
+- **`time` / `datetime`** — clocks, `sleep`, `localtime`/`gmtime`, `mktime`,
+  `strftime`/`strptime_iso`, and a `DateTime` class
+  (`now`/`utcnow`/`fromtimestamp`, `timestamp()`, `iso()`, `strftime()`).
+- **`math`** — trig/hyperbolics, `exp`/`log`, `pow`, `hypot`, `gcd`, `lcm`,
+  `factorial`, constants, `is_nan`/`is_inf`.
+- **`random`** — seeded `randint`/`randrange`/`uniform`, choices/samples,
+  distributions (`gauss`, `expovariate`, `triangular`), and an isolated
+  `Random(seed)` class. Seeded streams use SWPL's native generator, not
+  CPython's Mersenne Twister values.
+- **`collections`** — typed `append`/`pop`/`insert`/`extend` helpers, map
+  `get`/`setdefault`/`pop`, plus `Counter` and `IntDeque`/`StrDeque`.
+- **`hashlib` / `hmac` / `secrets` / `fernet`** — native C cryptography:
+  MD5/SHA-1/SHA-2/SHA-3/BLAKE2b one-shots and incremental `Hash`,
+  `pbkdf2_hmac`, HMAC, OS-seeded secrets, and Fernet-compatible encryption
+  (AES-128-CBC + HMAC-SHA256, byte-compatible with Python `cryptography`).
+  Secure randomness fails closed.
+- **`tkinter`** (stdlib) — SWPL-native headless widget toolkit (`Tk`,
+  `Frame`, `Label`, `Button`, `Entry`, `Text`, variables, `Command`
+  callbacks, pack/grid recording, `mainloop()`, text `render()`) — no
+  X11/Tk linkage required.
+- **`base64`**, **`urllib`** (`urlparse`/`urljoin`/`parse_qs`/...),
+  **`statistics`**, **`subprocess`** (Python-shaped `run`/`CompletedProcess`),
+  **`websocket`** (RFC 6455 client and server, `ws://` and `wss://`),
+  **`asyncio`** (native coroutines plus a cooperative `Task` scheduler),
+  **`quantum`** (statevector simulator, up to ~20 qubits), **`string`**
+  (Python constants), and core builtins (`input()`/`input_prompt()`,
+  number/byte conversions).
+
+Method-level parity is extensive: Python-style `str` methods
+(case/strip/split/find families, tuple `startswith`/`endswith`,
+`removeprefix`/`removesuffix`, `replace(count=)`) and `list` methods
+(`copy`, `extend`, `pop`, `insert`, `remove`, `index`, `count`, `clear`,
+`reverse`, `sort(reverse=)`).
+
+## Companion libraries (separate repositories)
+
+Integration packages live **outside** this repository, each in its own
+repository with independent versioning and maintenance. They are not vendored
+into `swpl-core` and are not covered by this repository's releases. Install
+them with the SWPL package manager (`swpl install -e <checkout>` for a local
+editable checkout, or `swpl install git+<url>@<ref>`), or add their checkout
+to `SWPL_PATH`.
+
+| Package | Provides |
+|---|---|
+| `requests` | Python-`requests`-compatible HTTP client: verbs, `Session`, `Response`, sync + async helpers, multipart `files=` uploads, `http_version` (1/2/3) |
+| `rich` | Terminal rendering: `Console`, `Text`, `Panel`, `Table`, `Progress`, `Tree`, renderables (`Markdown`, `Syntax`, `Live`, ...) |
+| `bs4` | BeautifulSoup4-style HTML parsing, navigation, and a CSS selector engine |
+| `numpy` | Array-oriented numeric helpers in SWPL idiom |
+| `selenium` | WebDriver client (`Chrome`/`Firefox`/`Edge`/`Safari`/`RemoteWebDriver`), `WebDriverOptions`, waits, cookies, frames |
+| `customtkinter` | Theme layer over stdlib `tkinter` (appearance modes, `CTk` widgets) |
+
+Examples that use these libraries (for example the Facebook parity examples
+and the `customtkinter` GUI probes) are likewise kept with the libraries, not
+in this repository. The core smoke scripts skip them automatically when they
+are absent. Note: modules share one flat namespace — importing both `http`
+and `requests` in one program collides on `get`/`post`/`request`; import one
+of them.
+
+## Performance
+
+Latest run (`python3 scripts/bench/run_bench.py 3`, best of 3, CPython 3.14,
+checksums verified equal; full table in
+[scripts/bench/BENCHMARK_RESULTS.md](scripts/bench/BENCHMARK_RESULTS.md)):
+
+| Case | CPython (s) | SWPL (s) | Python / SWPL |
+|---|---|---|---|
+| mandelbrot | 4.939 | 0.155 | 31.86x |
+| loop_sum | 5.679 | 0.393 | 14.43x |
+| fib_recursive | 0.231 | 0.027 | 8.66x |
+| sort_lcg | 1.658 | 0.259 | 6.39x |
+| sieve | 1.102 | 0.187 | 5.88x |
+| matrix_mul | 1.204 | 0.368 | 3.28x |
+| string_join | 0.037 | 0.018 | 2.04x |
+| regex_scan | 0.163 | 0.083 | 1.96x |
+| json_big | 0.093 | 0.047 | 1.95x |
+| map_ops | 0.662 | 0.361 | 1.83x |
+| file_io | 0.172 | 0.136 | 1.27x |
+
+Every benchmark case is ahead of CPython on the reference machine; rerun
+locally for hardware-specific numbers.
+
+## Project layout
+
+```text
+crates/swpl/          compiler (Rust frontend + Cranelift backend), runtime (C)
+stdlib/               shipped standard library (.swpl modules)
+examples/             core examples that need only the stdlib
+tests/                native runtime ABI tests
+scripts/              smoke, check-all, benchmarks, installer helpers
+packaging/            platform packaging (Linux .deb, macOS .dmg,
+                      Windows Inno Setup, Android/Termux)
+docs/                 architecture, language spec, migration guides, roadmap
+.github/workflows/    CI and multi-platform release builds
+```
+
+## Verification
+
+```sh
+cargo test --workspace
+bash scripts/smoke.sh        # build + workspace tests + core/stdlib examples
+bash scripts/check-all.sh    # full diagnostic bundle (logs/)
+```
+
+See [CHANGELOG.md](CHANGELOG.md) for release notes and
+[docs/ROADMAP.md](docs/ROADMAP.md) for what remains open.
+
+## Versioning and roadmap
+
+SWPL uses [Semantic Versioning](https://semver.org). Until 1.0, the 0.x
+series means the public API (language surface and stdlib) is functional but
+may still change between minor releases; patch releases are for fixes and
+compatible additions. The 1.0 milestone is reserved for a stabilized language
+and stdlib contract.
+
+Planned direction after 0.1.0:
+
+- stabilize the language/stdlib surface towards 1.0 (tracked in
+  [docs/ROADMAP.md](docs/ROADMAP.md));
+- complete generic monomorphization and `any`/GC rooting hardening;
+- default parameter values and continued Python-parity coverage;
+- continue verified multi-platform release builds (Windows, Linux, macOS,
+  Android) on every tagged release via GitHub Actions;
+- grow the companion-library ecosystem in its separate repositories.
+
+## Contributing and security
+
+Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) for setup,
+testing, and style expectations, and [SECURITY.md](SECURITY.md) for how to
+report vulnerabilities privately. Please do not open public issues for
+security vulnerabilities.
+
+## License
+
+MIT — see [LICENSE](LICENSE). SWPL is free for anyone to use, modify, and
+redistribute, including commercially. See [LICENSING.md](LICENSING.md) for a
+plain-language summary, including how companion libraries are licensed
+separately.
+
+---
+
+Copyright (c) 2026 silentwolfproject. SWPL is not affiliated with the Python
+Software Foundation; Python and CPython are trademarks of their respective
+owners. Compatibility described above refers to behavioral parity, not to
+running CPython itself.

@@ -1,0 +1,43 @@
+from fs import exists, is_directory, size, copy, remove as remove_fs
+from os import getcwd, chdir
+from testing import assert_true, assert_equal_int
+from collections import append, list_length, pop
+from math import abs as absolute, sqrt, floor, ceil
+from strings import contains, starts_with, ends_with, find_bytes
+from sys import argc, argv, platform, version
+from time import time_ns, monotonic_ns, sleep
+
+fn main() {
+    let cwd: str = getcwd();
+    assert_true(cwd != "");
+    assert_true(platform() != "");
+    assert_true(version() != "");
+    assert_true(argc() > 0);
+    assert_true(argv(0) != "");
+    assert_true(chdir("."));
+    assert_true(is_directory("."));
+    assert_true(!exists("swpl_stdlib_missing_file.tmp"));
+    assert_true(size("swpl_stdlib_missing_file.tmp") == -1);
+    assert_true(write_text("swpl_stdlib_source.tmp", "data"));
+    assert_true(copy("swpl_stdlib_source.tmp", "swpl_stdlib_copy.tmp"));
+    assert_equal_int(size("swpl_stdlib_copy.tmp"), 4);
+    assert_true(remove_fs("swpl_stdlib_source.tmp"));
+    assert_true(remove_fs("swpl_stdlib_copy.tmp"));
+    let text: str = "native stdlib";
+    assert_true(contains(text, "stdlib"));
+    assert_true(starts_with(text, "native"));
+    assert_true(ends_with(text, "stdlib"));
+    assert_equal_int(find_bytes(text, "stdlib"), 7);
+    assert_equal_int(absolute(-7), 7);
+    assert_true(sqrt(9.0) == 3.0);
+    assert_equal_int(floor(3.9), 3);
+    assert_equal_int(ceil(3.1), 4);
+    assert_true(time_ns() > 0);
+    assert_true(monotonic_ns() > 0);
+    assert_true(sleep(0.0));
+    let values: List<int> = [1, 2];
+    append(values, 3);
+    assert_equal_int(pop(values), 3);
+    assert_equal_int(list_length(values), 2);
+    assert_equal_int(2, 2);
+}

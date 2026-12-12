@@ -1,0 +1,238 @@
+# Subprocess execution modeled on Python's `subprocess` module.
+#
+# SWPL has no threads and no pipe handles exposed to user code, so the
+# capture API is built on the native `os_popen` primitive (POSIX
+# `popen` / Windows `_popen`): the child's stdout is captured in full,
+# stderr is inherited unless the shell command redirects it (append
+# `2>&1` to the command), and the exit code is read back through the
+# single-threaded runtime immediately after the capture.
+#
+# Exit codes are normalized the way Python reports them: a normal exit
+# reports its status, death by signal reports 128+signal on POSIX, and
+# a spawn failure reports -1.
+
+# Python subprocess constants (values match CPython's subprocess).
+var PIPE: int = -1;
+var DEVNULL: int = -1;
+var STDOUT: int = -3;
+
+class CompletedProcess {
+    var command: str;
+    var args: str;
+    var stdout: str;
+    var stderr: str;
+    var exit_code: int;
+
+    fn __init__(self, command: str, stdout: str, exit_code: int) {
+        self.command = command;
+        self.args = command;
+        self.stdout = stdout;
+        self.stderr = "";
+        self.exit_code = exit_code;
+    }
+
+    fn ok(self) -> bool {
+        return self.exit_code == 0;
+    }
+
+    # Python spelling: CompletedProcess.returncode.
+    fn returncode(self) -> int {
+        return self.exit_code;
+    }
+
+    fn return_code(self) -> int {
+        return self.exit_code;
+    }
+
+    fn stdout_lines(self) -> List<str> {
+        return _subprocess_lines(self.stdout);
+    }
+
+    fn stdout_text(self) -> str {
+        return _subprocess_trim_trailing_newline(self.stdout);
+    }
+
+    # Raise RuntimeError unless the command exited successfully.
+    fn check(self) -> bool {
+        if self.exit_code != 0 {
+            raise RuntimeError("command failed with exit code "
+                + int_to_str(self.exit_code) + ": " + self.command);
+        }
+        return true;
+    }
+}
+
+fn _subprocess_trim_trailing_newline(text: str) -> str {
+    var end: int = len(text);
+    if end > 0 && text[end - 1] == "\n" {
+        end = end - 1;
+    }
+    if end > 0 && text[end - 1] == "\r" {
+        end = end - 1;
+    }
+    var result: str = "";
+    var i: int = 0;
+    while i < end {
+        result += text[i];
+        i += 1;
+    }
+    return result;
+}
+
+fn _subprocess_lines(text: str) -> List<str> {
+    var parts: List<str> = str_split(text, "\n");
+    var lines: List<str> = [];
+    var i: int = 0;
+    while i < len(parts) {
+        var line: str = parts[i];
+        var trimmed: str = _subprocess_trim_trailing_newline(line);
+        # A trailing newline produces one final empty part; drop it.
+        if !(i == len(parts) - 1 && trimmed == "" && len(text) > 0
+                && text[len(text) - 1] == "\n") {
+            list_append(lines, trimmed);
+        }
+        i += 1;
+    }
+    return lines;
+}
+
+# Run a shell command, inheriting stdin/stdout/stderr, and return its
+# exit code. Equivalent to Python's `subprocess.run(cmd)` (shell form).
+fn run(command: str) -> int {
+    return os_system(command);
+}
+
+# Run a shell command and capture its stdout as a CompletedProcess.
+# Equivalent to Python's
+# `subprocess.run(cmd, shell=True, capture_output=True, text=True)`,
+# minus stderr capture (redirect inside the command with `2>&1`).
+fn run_capture(command: str) -> CompletedProcess {
+    var stdout: str = os_popen(command);
+    var code: int = os_popen_exit();
+    return CompletedProcess(command, stdout, code);
+}
+
+# Like run_capture, but raise RuntimeError on a non-zero exit code.
+fn run_checked(command: str) -> CompletedProcess {
+    var result: CompletedProcess = run_capture(command);
+    result.check();
+    return result;
+}
+
+# Python-name alias: `subprocess.check_output(cmd, shell=True, text=True)`.
+# Raises RuntimeError on a non-zero exit code, like Python's
+# CalledProcessError; use `run_capture` when the exit code itself matters.
+fn check_output(command: str) -> str {
+    var result: CompletedProcess = run_capture(command);
+    result.check();
+    return result.stdout_text();
+}
+
+# Convenience shorthand: captured stdout without the trailing newline.
+fn capture_text(command: str) -> str {
+    var result: CompletedProcess = run_capture(command);
+    return result.stdout_text();
+}
+
+# Convenience shorthand: captured stdout as a list of lines.
+fn capture_lines(command: str) -> List<str> {
+    var result: CompletedProcess = run_capture(command);
+    return result.stdout_lines();
+}
+
+# Quote one argument for a POSIX shell: wrap in single quotes and
+# escape embedded single quotes. Use when building a command string
+# from untrusted pieces instead of interpolating them raw.
+fn shell_quote(text: str) -> str {
+    var result: str = "'";
+    var i: int = 0;
+    while i < len(text) {
+        if text[i] == "'" {
+            result += "'\\''";
+        } else {
+            result += text[i];
+        }
+        i += 1;
+    }
+    result += "'";
+    return result;
+}
+
+# Join an argv-style list into one shell command string, quoting each
+# element. Pair with `run_capture`, e.g.
+# `run_capture(join_command(["echo", raw_input]))`.
+fn join_command(parts: List<str>) -> str {
+    var result: str = "";
+    var i: int = 0;
+    while i < len(parts) {
+        if i > 0 {
+            result += " ";
+        }
+        result += shell_quote(parts[i]);
+        i += 1;
+    }
+    return result;
+}
+
+# --- Python-exact pass: remaining subprocess names ---
+# `run_process` is the Python `run(cmd, capture_output=True, text=True)`
+# spelling (run_capture is the established SWPL name, kept first).
+# Python's getstatusoutput returns a (status, output) tuple; SWPL has
+# no tuples, so it returns the CompletedProcess (getstatusoutput_code /
+# _output helpers give either half directly).
+
+fn run_process(command: str) -> CompletedProcess {
+    return run_capture(command);
+}
+
+# Python: subprocess.call(cmd) -> exit code, raising nothing.
+fn call(command: str) -> int {
+    return os_system(command);
+}
+
+# Python: subprocess.check_call(cmd) -> exit code, raising on failure.
+fn check_call(command: str) -> int {
+    var result: CompletedProcess = run_capture(command);
+    result.check();
+    return result.exit_code;
+}
+
+fn _subprocess_rstrip_newlines(text: str) -> str {
+    var end: int = len(text);
+    while end > 0 && (text[end - 1] == "\n" || text[end - 1] == "\r") {
+        end -= 1;
+    }
+    var result: str = "";
+    var i: int = 0;
+    while i < end {
+        result += text[i];
+        i += 1;
+    }
+    return result;
+}
+
+# Python (POSIX): commands.getoutput / subprocess.getoutput -- stdout
+# with trailing newlines stripped.
+fn getoutput(command: str) -> str {
+    var result: CompletedProcess = run_capture(command);
+    return _subprocess_rstrip_newlines(result.stdout);
+}
+
+fn getstatusoutput(command: str) -> CompletedProcess {
+    return run_capture(command);
+}
+
+fn getstatusoutput_code(command: str) -> int {
+    var result: CompletedProcess = run_capture(command);
+    return result.exit_code;
+}
+
+fn getstatusoutput_output(command: str) -> str {
+    var result: CompletedProcess = run_capture(command);
+    return _subprocess_rstrip_newlines(result.stdout);
+}
+
+# Python 3.8+ shlex.join spelling of join_command.
+fn shell_join(parts: List<str>) -> str {
+    return join_command(parts);
+}

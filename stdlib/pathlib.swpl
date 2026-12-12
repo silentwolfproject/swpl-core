@@ -1,0 +1,543 @@
+# Path handling, modeled on Python's pathlib but backed by SWPL strings
+# and the native filesystem primitives. Paths are plain strings; no
+# normalization beyond trailing-slash handling in `name`/`parent` is
+# performed, and separators are `/` on every platform.
+fn _pathlib_slice(text: str, start: int, stop: int) -> str {
+    var result: str = "";
+    var i: int = start;
+    while i < stop {
+        result += text[i];
+        i += 1;
+    }
+    return result;
+}
+
+fn _pathlib_last_separator(text: str) -> int {
+    var found: int = -1;
+    var i: int = 0;
+    while i < len(text) {
+        if text[i] == "/" {
+            found = i;
+        }
+        i += 1;
+    }
+    return found;
+}
+
+fn _pathlib_join(left: str, right: str) -> str {
+    if right == "" {
+        return left;
+    }
+    if str_starts_with(right, "/") {
+        return right;
+    }
+    if left == "" {
+        return right;
+    }
+    if str_ends_with(left, "/") {
+        return left + right;
+    }
+    return left + "/" + right;
+}
+
+fn _pathlib_name(raw: str) -> str {
+    var end: int = len(raw);
+    while end > 1 && raw[end - 1] == "/" {
+        end -= 1;
+    }
+    var separator: int = _pathlib_last_separator(_pathlib_slice(raw, 0, end));
+    return _pathlib_slice(raw, separator + 1, end);
+}
+
+fn _pathlib_parent(raw: str) -> str {
+    var end: int = len(raw);
+    while end > 1 && raw[end - 1] == "/" {
+        end -= 1;
+    }
+    var separator: int = _pathlib_last_separator(_pathlib_slice(raw, 0, end));
+    if separator < 0 {
+        # Python: PurePosixPath("a.txt").parent == PurePosixPath(".").
+        return ".";
+    }
+    if separator == 0 {
+        return "/";
+    }
+    return _pathlib_slice(raw, 0, separator);
+}
+
+fn _pathlib_contains(text: str, needle: str) -> bool {
+    return str_contains(text, needle);
+}
+
+fn _pathlib_is_separator_at(text: str, index: int) -> bool {
+    return index >= 0 && index < len(text) && text[index] == "/";
+}
+
+# Lexical normalization for resolve()/absolute(): drop "." segments,
+# fold "name/.." pairs, keep a leading "/" for absolute paths. Like
+# Python without strict=True, symlinks are not followed (documented
+# foundation behavior; no lstat bridge in the runtime yet).
+fn _pathlib_normalize(raw: str) -> str {
+    var absolute: bool = str_starts_with(raw, "/");
+    var parts: List<str> = str_split(raw, "/");
+    var kept: List<str> = [];
+    var i: int = 0;
+    while i < len(parts) {
+        var part: str = parts[i];
+        if part == "" or part == "." {
+            i += 1;
+        } else if part == ".." {
+            if len(kept) > 0 && kept[len(kept) - 1] != ".." {
+                var discarded: str = list_pop(kept);
+            } else if !absolute {
+                list_append(kept, "..");
+            }
+            i += 1;
+        } else {
+            list_append(kept, part);
+            i += 1;
+        }
+    }
+    var joined: str = "";
+    var j: int = 0;
+    while j < len(kept) {
+        if j > 0 {
+            joined += "/";
+        }
+        joined += kept[j];
+        j += 1;
+    }
+    if absolute {
+        if len(joined) == 0 {
+            return "/";
+        }
+        return "/" + joined;
+    }
+    if len(joined) == 0 {
+        return ".";
+    }
+    return joined;
+}
+
+fn _pathlib_match_component(name: str, pattern: str) -> bool {
+    # fnmatch-style component match: '*' (any run) and '?' (one char).
+    var n: int = 0;
+    var p: int = 0;
+    var star_p: int = -1;
+    var star_n: int = 0;
+    while n < len(name) {
+        if p < len(pattern) && (pattern[p] == "?" || pattern[p] == name[n]) {
+            n += 1;
+            p += 1;
+        } else if p < len(pattern) && pattern[p] == "*" {
+            star_p = p;
+            star_n = n;
+            p += 1;
+        } else if star_p >= 0 {
+            p = star_p + 1;
+            star_n += 1;
+            n = star_n;
+        } else {
+            return false;
+        }
+    }
+    while p < len(pattern) && pattern[p] == "*" {
+        p += 1;
+    }
+    return p == len(pattern);
+}
+
+fn _pathlib_make_parent_dirs(path: str) -> bool {
+    if path == "" {
+        return false;
+    }
+    if is_dir(path) {
+        return true;
+    }
+    var parent: str = _pathlib_parent(path);
+    if len(parent) > 0 && parent != "." && parent != "/" && !is_dir(parent) {
+        if !_pathlib_make_parent_dirs(parent) {
+            return false;
+        }
+    }
+    if is_dir(path) {
+        return true;
+    }
+    if file_exists(path) {
+        return false;
+    }
+    return os_mkdir(path);
+}
+
+class Path {
+    var raw: str;
+
+    fn __init__(self, raw: str) {
+        self.raw = raw;
+    }
+
+    fn to_str(self) -> str {
+        return self.raw;
+    }
+
+    fn join(self, part: str) -> Path {
+        return Path(_pathlib_join(self.raw, part));
+    }
+
+    fn name(self) -> str {
+        return _pathlib_name(self.raw);
+    }
+
+    fn parent(self) -> str {
+        return _pathlib_parent(self.raw);
+    }
+
+    fn suffix(self) -> str {
+        var name: str = self.name();
+        var dot: int = -1;
+        var i: int = 0;
+        while i < len(name) {
+            if name[i] == "." {
+                dot = i;
+            }
+            i += 1;
+        }
+        # Python: a leading dot is a hidden-file marker, not a suffix
+        # separator (Path(".gitignore").suffix == "").
+        if dot <= 0 {
+            return "";
+        }
+        return _pathlib_slice(name, dot, len(name));
+    }
+
+    fn suffixes(self) -> List<str> {
+        var result: List<str> = [];
+        var name: str = self.name();
+        var start: int = 0;
+        var i: int = 1;
+        while i < len(name) {
+            if name[i] == "." {
+                var piece: str = _pathlib_slice(name, start, i);
+                if len(piece) > 0 && start > 0 {
+                    list_append(result, piece);
+                }
+                start = i;
+            }
+            i += 1;
+        }
+        var tail: str = _pathlib_slice(name, start, len(name));
+        if len(tail) > 0 && start > 0 {
+            list_append(result, tail);
+        }
+        return result;
+    }
+
+    fn stem(self) -> str {
+        var name: str = self.name();
+        var suffix: str = self.suffix();
+        return _pathlib_slice(name, 0, len(name) - len(suffix));
+    }
+
+    fn anchor(self) -> str {
+        if str_starts_with(self.raw, "/") {
+            return "/";
+        }
+        return "";
+    }
+
+    fn is_absolute(self) -> bool {
+        return str_starts_with(self.raw, "/");
+    }
+
+    fn parts(self) -> List<str> {
+        var result: List<str> = [];
+        if self.is_absolute() {
+            list_append(result, "/");
+        }
+        var pieces: List<str> = str_split(self.raw, "/");
+        var i: int = 0;
+        while i < len(pieces) {
+            var piece: str = pieces[i];
+            if len(piece) > 0 && piece != "." {
+                list_append(result, piece);
+            }
+            i += 1;
+        }
+        return result;
+    }
+
+    fn with_name(self, new_name: str) -> Path {
+        if len(new_name) == 0 || _pathlib_contains(new_name, "/") {
+            raise ValueError("invalid name: " + new_name);
+        }
+        var current_name: str = self.name();
+        if len(current_name) == 0 {
+            raise ValueError("path has no name to replace: " + self.raw);
+        }
+        var parent: str = self.parent();
+        if parent == "." || parent == "" {
+            return Path(new_name);
+        }
+        return Path(_pathlib_join(parent, new_name));
+    }
+
+    fn with_suffix(self, new_suffix: str) -> Path {
+        if len(new_suffix) > 0 && new_suffix[0] != "." {
+            raise ValueError("suffix must start with a dot: " + new_suffix);
+        }
+        if _pathlib_contains(new_suffix, "/") {
+            raise ValueError("suffix must not contain a separator: " + new_suffix);
+        }
+        var current_name: str = self.name();
+        if len(current_name) == 0 {
+            raise ValueError("path has no name to suffix: " + self.raw);
+        }
+        return self.with_name(self.stem() + new_suffix);
+    }
+
+    fn with_stem(self, new_stem: str) -> Path {
+        if len(new_stem) == 0 || _pathlib_contains(new_stem, "/") {
+            raise ValueError("invalid stem: " + new_stem);
+        }
+        if len(self.name()) == 0 {
+            raise ValueError("path has no name to stem: " + self.raw);
+        }
+        return self.with_name(new_stem + self.suffix());
+    }
+
+    fn joinpath(self, part: str) -> Path {
+        return self.join(part);
+    }
+
+    fn parent_path(self) -> Path {
+        return Path(self.parent());
+    }
+
+    fn is_relative_to(self, base: str) -> bool {
+        if base == "." {
+            return !self.is_absolute();
+        }
+        var trimmed: str = base;
+        while len(trimmed) > 1 && trimmed[len(trimmed) - 1] == "/" {
+            trimmed = _pathlib_slice(trimmed, 0, len(trimmed) - 1);
+        }
+        if self.raw == trimmed {
+            return true;
+        }
+        return str_starts_with(self.raw, trimmed + "/");
+    }
+
+    fn relative_to(self, base: str) -> str {
+        if base == "." {
+            if !self.is_absolute() {
+                return self.raw;
+            }
+            raise ValueError("path is not relative to '.': " + self.raw);
+        }
+        var trimmed: str = base;
+        while len(trimmed) > 1 && trimmed[len(trimmed) - 1] == "/" {
+            trimmed = _pathlib_slice(trimmed, 0, len(trimmed) - 1);
+        }
+        if self.raw == trimmed {
+            return ".";
+        }
+        var prefix: str = trimmed + "/";
+        if str_starts_with(self.raw, prefix) {
+            return _pathlib_slice(self.raw, len(prefix), len(self.raw));
+        }
+        raise ValueError("path " + self.raw + " is not relative to " + base);
+        return "";
+    }
+
+    fn as_posix(self) -> str {
+        return self.raw;
+    }
+
+    fn match(self, pattern: str) -> bool {
+        var pattern_parts: List<str> = str_split(pattern, "/");
+        var mine: List<str> = self.parts();
+        # Drop the anchor part from my side for relative matches, the
+        # way Python matches from the right when pattern is relative.
+        var offset: int = 0;
+        if len(mine) > 0 && mine[0] == "/" && !str_starts_with(pattern, "/") {
+            offset = 1;
+        }
+        var mine_count: int = len(mine) - offset;
+        var pattern_count: int = 0;
+        var i: int = 0;
+        while i < len(pattern_parts) {
+            if len(pattern_parts[i]) > 0 {
+                pattern_count += 1;
+            }
+            i += 1;
+        }
+        if pattern_count == 0 || pattern_count > mine_count {
+            return false;
+        }
+        var start: int = mine_count - pattern_count;
+        var p: int = 0;
+        var matched: int = 0;
+        while p < len(pattern_parts) {
+            var segment: str = pattern_parts[p];
+            if len(segment) > 0 {
+                if !_pathlib_match_component(mine[offset + start + matched], segment) {
+                    return false;
+                }
+                matched += 1;
+            }
+            p += 1;
+        }
+        return true;
+    }
+
+    fn absolute(self) -> Path {
+        if self.is_absolute() {
+            return Path(_pathlib_normalize(self.raw));
+        }
+        return Path(_pathlib_normalize(os_getcwd() + "/" + self.raw));
+    }
+
+    fn resolve(self) -> Path {
+        return self.absolute();
+    }
+
+    fn iterdir(self) -> List<Path> {
+        var result: List<Path> = [];
+        var entries: List<str> = os_listdir(self.raw);
+        var i: int = 0;
+        while i < len(entries) {
+            list_append(result, self.join(entries[i]));
+            i += 1;
+        }
+        return result;
+    }
+
+    fn glob(self, pattern: str) -> List<Path> {
+        var result: List<Path> = [];
+        var entries: List<str> = os_listdir(self.raw);
+        var i: int = 0;
+        while i < len(entries) {
+            var candidate: Path = self.join(entries[i]);
+            if candidate.match(pattern) {
+                list_append(result, candidate);
+            }
+            i += 1;
+        }
+        return result;
+    }
+
+    fn rglob(self, pattern: str) -> List<Path> {
+        var result: List<Path> = [];
+        var stack: List<Path> = [];
+        list_append(stack, self);
+        while len(stack) > 0 {
+            var current: Path = list_pop(stack);
+            var entries: List<str> = os_listdir(current.raw);
+            var i: int = 0;
+            while i < len(entries) {
+                var child: Path = current.join(entries[i]);
+                if child.match(pattern) {
+                    list_append(result, child);
+                }
+                if child.is_dir() {
+                    list_append(stack, child);
+                }
+                i += 1;
+            }
+        }
+        return result;
+    }
+
+    fn mkdir(self) -> bool {
+        return _pathlib_make_parent_dirs(self.raw);
+    }
+
+    fn rmdir(self) -> bool {
+        return os_rmdir(self.raw);
+    }
+
+    fn rename_to(self, target: str) -> bool {
+        return os_rename(self.raw, target);
+    }
+
+    fn replace_to(self, target: str) -> bool {
+        # On POSIX rename already replaces the destination atomically.
+        return os_rename(self.raw, target);
+    }
+
+    fn unlink(self) -> bool {
+        return remove_file(self.raw);
+    }
+
+    fn touch(self) -> bool {
+        if file_exists(self.raw) {
+            return true;
+        }
+        return write_text(self.raw, "");
+    }
+
+    fn read_bytes(self) -> List<int> {
+        return str_to_bytes(self.read_text());
+    }
+
+    fn write_bytes(self, data: List<int>) -> bool {
+        return write_text(self.raw, bytes_to_str(data));
+    }
+
+    static fn cwd() -> Path {
+        return Path(os_getcwd());
+    }
+
+    static fn home() -> Path {
+        if env_present("HOME") {
+            return Path(env_get("HOME"));
+        }
+        return Path("");
+    }
+
+    fn exists(self) -> bool {
+        return file_exists(self.raw);
+    }
+
+    fn is_dir(self) -> bool {
+        return is_dir(self.raw);
+    }
+
+    fn is_file(self) -> bool {
+        return file_exists(self.raw) && !is_dir(self.raw);
+    }
+
+    fn size(self) -> int {
+        return file_size(self.raw);
+    }
+
+    fn read_text(self) -> str {
+        return read_text(self.raw);
+    }
+
+    fn write_text(self, contents: str) -> bool {
+        return write_text(self.raw, contents);
+    }
+}
+
+fn path(raw: str) -> Path {
+    return Path(raw);
+}
+
+fn join_path(left: str, right: str) -> str {
+    return _pathlib_join(left, right);
+}
+
+# Module-level spellings mirroring Path.cwd()/Path.home() for callers
+# that import plain functions instead of the class.
+fn cwd() -> Path {
+    return Path(os_getcwd());
+}
+
+fn home() -> Path {
+    return Path.home();
+}
+
+fn pure_posix_path(raw: str) -> Path {
+    return Path(raw);
+}

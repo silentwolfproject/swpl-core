@@ -1,0 +1,22 @@
+# Core implementation for the greetpkg demo package.
+class Greeter {
+    var greeting: str;
+
+    fn __init__(self, greeting: str) {
+        self.greeting = greeting;
+    }
+
+    fn greet(self, name: str) -> str {
+        return self.greeting + ", " + name + "!";
+    }
+}
+
+class LoudGreeter(Greeter) {
+    fn greet(self, name: str) -> str {
+        return super.greet(name) + " (announced loudly)";
+    }
+}
+
+fn tagline() -> str {
+    return "greetpkg demo";
+}

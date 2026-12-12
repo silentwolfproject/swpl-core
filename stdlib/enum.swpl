@@ -1,0 +1,339 @@
+# Enum, modeled on Python's `enum` module.
+#
+# CPython builds members from a class body (`class Color(Enum):
+# RED = 1`). SWPL classes are static, so members are supplied as
+# data instead -- the same names and semantics, spelled as a
+# constructor call:
+#
+#     var color: Enum = Enum("Color", ["RED", "GREEN", "BLUE"]);
+#     var red: EnumValue = color.member("RED");
+#     assert(red.value == 1);
+#     assert(color.member("GREEN").int_value() == 2);
+#
+# auto() is the -1 sentinel resolved sequentially by make_enum,
+# mirroring enum.auto() assigning the next integer. IntEnum members
+# compare and int_value() like Python ints; Flag assigns powers of
+# two and combines/decomposes masks like enum.Flag.
+
+fn auto() -> int {
+    return -1;
+}
+
+class EnumValue {
+    var enum_name: str;
+    var name: str;
+    var value: int;
+
+    fn __init__(self, enum_name: str, name: str, value: int) {
+        self.enum_name = enum_name;
+        self.name = name;
+        self.value = value;
+    }
+
+    fn int_value(self) -> int {
+        return self.value;
+    }
+
+    fn __str__(self) -> str {
+        return self.enum_name + "." + self.name;
+    }
+
+    fn __repr__(self) -> str {
+        return "<" + self.enum_name + "." + self.name + ": " + int_to_str(self.value) + ">";
+    }
+}
+
+class Enum {
+    var enum_name: str;
+    var member_names: List<str>;
+    var member_values: List<int>;
+
+    fn __init__(self, enum_name: str, names: List<str>, start: int = 1) {
+        self.enum_name = enum_name;
+        var copied_names: List<str> = [];
+        var copied_values: List<int> = [];
+        var i: int = 0;
+        while i < len(names) {
+            list_append(copied_names, names[i]);
+            list_append(copied_values, start + i);
+            i += 1;
+        }
+        self.member_names = copied_names;
+        self.member_values = copied_values;
+    }
+
+    fn _index_of(self, name: str) -> int {
+        var i: int = 0;
+        while i < len(self.member_names) {
+            if self.member_names[i] == name {
+                return i;
+            }
+            i += 1;
+        }
+        return -1;
+    }
+
+    fn member(self, name: str) -> EnumValue {
+        var idx: int = self._index_of(name);
+        if idx < 0 {
+            raise KeyError(this_enum_missing(self.enum_name, name));
+        }
+        return EnumValue(self.enum_name, self.member_names[idx], self.member_values[idx]);
+    }
+
+    fn value_of(self, name: str) -> int {
+        return self.member(name).value;
+    }
+
+    fn name_at(self, value: int) -> str {
+        var i: int = 0;
+        while i < len(self.member_values) {
+            if self.member_values[i] == value {
+                return self.member_names[i];
+            }
+            i += 1;
+        }
+        raise KeyError(int_to_str(value));
+    }
+
+    fn has(self, name: str) -> bool {
+        return self._index_of(name) >= 0;
+    }
+
+    fn names(self) -> List<str> {
+        var result: List<str> = [];
+        var i: int = 0;
+        while i < len(self.member_names) {
+            list_append(result, self.member_names[i]);
+            i += 1;
+        }
+        return result;
+    }
+
+    fn values(self) -> List<int> {
+        var result: List<int> = [];
+        var i: int = 0;
+        while i < len(self.member_values) {
+            list_append(result, self.member_values[i]);
+            i += 1;
+        }
+        return result;
+    }
+
+    fn members(self) -> List<EnumValue> {
+        var result: List<EnumValue> = [];
+        var i: int = 0;
+        while i < len(self.member_names) {
+            list_append(result, EnumValue(self.enum_name, self.member_names[i], self.member_values[i]));
+            i += 1;
+        }
+        return result;
+    }
+
+    fn size(self) -> int {
+        return len(self.member_names);
+    }
+
+    fn __str__(self) -> str {
+        return "<enum '" + self.enum_name + "'>";
+    }
+
+    fn __repr__(self) -> str {
+        return "<enum '" + self.enum_name + "'>";
+    }
+}
+
+fn this_enum_missing(enum_name: str, member_name: str) -> str {
+    return enum_name + "." + member_name;
+}
+
+# make_enum resolves auto() (-1) values sequentially from `start`,
+# like enum.auto() in a class body.
+fn make_enum(enum_name: str, names: List<str>, values: List<int>, start: int = 1) -> Enum {
+    var result: Enum = Enum(enum_name, names, start);
+    var next_value: int = start;
+    var i: int = 0;
+    while i < len(names) {
+        if i < len(values) && values[i] != -1 {
+            result.member_values[i] = values[i];
+            next_value = values[i] + 1;
+        } else {
+            result.member_values[i] = next_value;
+            next_value += 1;
+        }
+        i += 1;
+    }
+    return result;
+}
+
+fn enum_from_names(enum_name: str, names: List<str>) -> Enum {
+    return Enum(enum_name, names);
+}
+
+class IntEnum {
+    var enum_name: str;
+    var member_names: List<str>;
+    var member_values: List<int>;
+
+    fn __init__(self, enum_name: str, names: List<str>, start: int = 1) {
+        self.enum_name = enum_name;
+        var copied_names: List<str> = [];
+        var copied_values: List<int> = [];
+        var i: int = 0;
+        while i < len(names) {
+            list_append(copied_names, names[i]);
+            list_append(copied_values, start + i);
+            i += 1;
+        }
+        self.member_names = copied_names;
+        self.member_values = copied_values;
+    }
+
+    fn _index_of(self, name: str) -> int {
+        var i: int = 0;
+        while i < len(self.member_names) {
+            if self.member_names[i] == name {
+                return i;
+            }
+            i += 1;
+        }
+        return -1;
+    }
+
+    fn member(self, name: str) -> EnumValue {
+        var idx: int = self._index_of(name);
+        if idx < 0 {
+            raise KeyError(this_enum_missing(self.enum_name, name));
+        }
+        return EnumValue(self.enum_name, self.member_names[idx], self.member_values[idx]);
+    }
+
+    fn value_of(self, name: str) -> int {
+        return self.member(name).value;
+    }
+
+    fn name_at(self, value: int) -> str {
+        var i: int = 0;
+        while i < len(self.member_values) {
+            if self.member_values[i] == value {
+                return self.member_names[i];
+            }
+            i += 1;
+        }
+        raise KeyError(int_to_str(value));
+    }
+
+    fn has(self, name: str) -> bool {
+        return self._index_of(name) >= 0;
+    }
+
+    fn names(self) -> List<str> {
+        var result: List<str> = [];
+        var i: int = 0;
+        while i < len(self.member_names) {
+            list_append(result, self.member_names[i]);
+            i += 1;
+        }
+        return result;
+    }
+
+    fn values(self) -> List<int> {
+        var result: List<int> = [];
+        var i: int = 0;
+        while i < len(self.member_values) {
+            list_append(result, self.member_values[i]);
+            i += 1;
+        }
+        return result;
+    }
+
+    fn size(self) -> int {
+        return len(self.member_names);
+    }
+}
+
+class Flag {
+    var enum_name: str;
+    var member_names: List<str>;
+    var member_values: List<int>;
+
+    fn __init__(self, enum_name: str, names: List<str>) {
+        self.enum_name = enum_name;
+        var copied_names: List<str> = [];
+        var copied_values: List<int> = [];
+        var bit: int = 1;
+        var i: int = 0;
+        while i < len(names) {
+            list_append(copied_names, names[i]);
+            list_append(copied_values, bit);
+            bit *= 2;
+            i += 1;
+        }
+        self.member_names = copied_names;
+        self.member_values = copied_values;
+    }
+
+    fn _index_of(self, name: str) -> int {
+        var i: int = 0;
+        while i < len(self.member_names) {
+            if self.member_names[i] == name {
+                return i;
+            }
+            i += 1;
+        }
+        return -1;
+    }
+
+    fn member(self, name: str) -> EnumValue {
+        var idx: int = self._index_of(name);
+        if idx < 0 {
+            raise KeyError(this_enum_missing(self.enum_name, name));
+        }
+        return EnumValue(self.enum_name, self.member_names[idx], self.member_values[idx]);
+    }
+
+    fn value_of(self, name: str) -> int {
+        return self.member(name).value;
+    }
+
+    fn combine(self, names: List<str>) -> int {
+        var mask: int = 0;
+        var i: int = 0;
+        while i < len(names) {
+            mask += self.value_of(names[i]);
+            i += 1;
+        }
+        return mask;
+    }
+
+    fn decompose(self, mask: int) -> List<str> {
+        var result: List<str> = [];
+        var i: int = 0;
+        while i < len(self.member_names) {
+            var bit: int = self.member_values[i];
+            if bit != 0 && (mask & bit) == bit {
+                list_append(result, self.member_names[i]);
+            }
+            i += 1;
+        }
+        return result;
+    }
+
+    fn has(self, name: str) -> bool {
+        return self._index_of(name) >= 0;
+    }
+
+    fn names(self) -> List<str> {
+        var result: List<str> = [];
+        var i: int = 0;
+        while i < len(self.member_names) {
+            list_append(result, self.member_names[i]);
+            i += 1;
+        }
+        return result;
+    }
+
+    fn size(self) -> int {
+        return len(self.member_names);
+    }
+}

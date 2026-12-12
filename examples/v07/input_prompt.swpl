@@ -1,0 +1,9 @@
+# input() reads one line from standard input; input_prompt(prompt)
+# prints the prompt (without a newline, flushed) before reading.
+# EOF with no buffered data raises EOFError.
+fn main() {
+    var name: str = input_prompt("Name? ");
+    print("Hello, " + name);
+    var line: str = input();
+    print("echo: " + line);
+}

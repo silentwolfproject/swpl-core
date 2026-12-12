@@ -1,0 +1,16 @@
+# Benchmark: 400k string-key map inserts + lookups.
+fn main() {
+    var m: Map<str, int> = {};
+    for i in range(400000) {
+        var key: str = "key" + int_to_str(i);
+        map_set_str(m, key, i * 2);
+    }
+    var total: int = 0;
+    for i in range(400000) {
+        var key: str = "key" + int_to_str(i);
+        if map_contains_str(m, key) {
+            total += m[key];
+        }
+    }
+    print(total);
+}

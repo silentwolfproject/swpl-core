@@ -1,0 +1,11 @@
+fn identity<T>(value: T) -> T {
+    return value;
+}
+
+fn main() -> int {
+    let number = identity(42);
+    let text = identity("generic SWPL");
+    print(number);
+    print(text);
+    return 0;
+}

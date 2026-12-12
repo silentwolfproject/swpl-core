@@ -1,0 +1,100 @@
+# WebSocket probe: native RFC 6455 client + server in one binary.
+#
+#   websocket_probe key
+#       RFC 6455 accept-key vector (no network).
+#   websocket_probe server <port>
+#       Echo server: text -> "echo:<text>", binary -> same bytes,
+#       close -> prints the close code and exits.
+#   websocket_probe client <ws-url>
+#       Sends text, binary, a 70_000-byte binary payload (127-length
+#       frames), a ping (expects the peer's pong), then closes 1000.
+#
+# `scripts/test-websocket-smoke.sh` runs this binary against itself
+# and against Python's `websocket-client` in both directions.
+from websocket import WebSocketServer, create_connection, accept_key
+
+fn run_server(port: int) {
+    var server: WebSocketServer = WebSocketServer("127.0.0.1", port);
+    print("listening");
+    var conn = server.accept(15000);
+    assert(conn.handle >= 0);
+    var done: bool = false;
+    while !done {
+        var opcode: int = conn.poll(15000);
+        if opcode == 1 {
+            var text: str = conn.recv_text();
+            print("server got text: " + text);
+            assert(conn.send_text("echo:" + text));
+        } else if opcode == 2 {
+            var data: List<int> = conn.recv_bytes();
+            print("server got binary len=" + int_to_str(len(data)));
+            assert(conn.send_binary(data));
+        } else if opcode == 8 {
+            print("server close code=" + int_to_str(conn.last_close_code()));
+            done = true;
+        } else if opcode == -1 {
+            done = true;
+        }
+    }
+    assert(server.close());
+    print("server ok");
+}
+
+fn run_client(url: str) {
+    var ws = create_connection(url, "", 8000, "");
+    assert(ws.is_connected());
+    assert(ws.send_text("hello ws"));
+    var reply: str = ws.recv();
+    print("client reply: " + reply);
+    assert(reply == "echo:hello ws");
+    assert(ws.send_binary([0, 255, 1, 65]));
+    var opcode: int = ws.poll(8000);
+    assert(opcode == 2);
+    var data: List<int> = ws.recv_bytes();
+    assert(len(data) == 4);
+    assert(data[0] == 0);
+    assert(data[1] == 255);
+    assert(data[3] == 65);
+    # Large binary payload (exercises the 127 extended-length form).
+    var big: List<int> = [];
+    var i: int = 0;
+    while i < 70000 {
+        list_append(big, i % 251);
+        i += 1;
+    }
+    assert(ws.send_binary(big));
+    var big_op: int = ws.poll(8000);
+    assert(big_op == 2);
+    var big_back: List<int> = ws.recv_bytes();
+    assert(len(big_back) == 70000);
+    assert(big_back[0] == 0);
+    assert(big_back[250] == 250);
+    assert(big_back[251] == 0);
+    assert(big_back[69999] == 69999 % 251);
+    # Ping -> automatic pong from the peer, opcode 10.
+    assert(ws.ping([104, 105]));
+    var pong_op: int = ws.poll(8000);
+    print("client ping pong opcode=" + int_to_str(pong_op));
+    assert(pong_op == 10);
+    assert(ws.close(1000, "bye"));
+    print("client ok");
+}
+
+fn run_key() {
+    # RFC 6455 section 1.3 example vector.
+    var accept: str = accept_key("dGhlIHNhbXBsZSBub25jZQ==");
+    print(accept);
+    assert(accept == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=");
+    print("key ok");
+}
+
+fn main() {
+    var mode: str = sys_argv(1);
+    if mode == "server" {
+        run_server(str_to_int(sys_argv(2)));
+    } else if mode == "key" {
+        run_key();
+    } else {
+        run_client(sys_argv(2));
+    }
+}

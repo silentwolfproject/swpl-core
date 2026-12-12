@@ -1,0 +1,187 @@
+# Stdlib Python-exact pass probe: json file forms + safe accessors,
+# pathlib pure-path surface, time clocks/asctime/strftime/timegm,
+# random bits/bytes/choices/sample/distributions/Random, collections
+# Counter/deque, subprocess Python names, urllib quote defaults +
+# urlparse/urlsplit/urljoin/parse_qs. Prints STDLIB_EXACT_OK.
+from json import loads, dumps, load, dump, validate, is_valid, has_key, get_str_or, get_int_or, get_or, object_keys, kind
+from pathlib import Path
+from time import process_time, process_time_ns, thread_time, thread_time_ns, asctime, strftime, timegm, gmtime_parts, strptime_iso
+from urllib import quote, quote_with_safe, quote_plus, unquote, urlparse, urlsplit, urljoin, parse_qs, parse_qsl, urlencode, ParseResult
+from random import seed, getrandbits, randbytes, choices_int, sample_int, gauss, expovariate, triangular, Random
+from collections import Counter, counter_from_list, IntDeque, StrDeque, deque_from_ints, deque_from_strs
+from subprocess import run_process, call, check_call, getoutput, CompletedProcess
+
+fn main() {
+    # --- json: file forms and safe accessors ---
+    var data: any = loads("{\"name\":\"swpl\",\"count\":7}");
+    assert(kind(data) == "map");
+    assert(has_key(data, "name"));
+    assert(!has_key(data, "missing"));
+    assert(get_str_or(data, "name", "none") == "swpl");
+    assert(get_str_or(data, "missing", "none") == "none");
+    assert(get_int_or(data, "count", 0) == 7);
+    assert(get_int_or(data, "missing", 42) == 42);
+    var fb: any = get_or(data, "missing", 42);
+    var fb_int: int = fb;
+    assert(fb_int == 42);
+    assert(len(object_keys(data)) == 2);
+    assert(validate("{\"a\":1}"));
+    assert(is_valid("{\"a\":1}"));
+    assert(!validate("{"));
+    var json_path: str = "/tmp/swpl_exact_probe.json";
+    assert(dump(data, json_path));
+    var loaded: any = load(json_path);
+    assert(kind(loaded) == "map");
+    assert(get_int_or(loaded, "count", 0) == 7);
+    assert(len(dumps(data)) > 0);
+
+    # --- pathlib: pure-path Python surface ---
+    var path: Path = Path("/tmp/demo/archive.tar.gz");
+    assert(path.name() == "archive.tar.gz");
+    assert(path.parent() == "/tmp/demo");
+    assert(path.suffix() == ".gz");
+    var suffixes: List<str> = path.suffixes();
+    assert(len(suffixes) == 2 and suffixes[0] == ".tar" and suffixes[1] == ".gz");
+    assert(path.stem() == "archive.tar");
+    assert(path.anchor() == "/");
+    assert(path.is_absolute());
+    var parts: List<str> = path.parts();
+    assert(len(parts) == 4 and parts[0] == "/" and parts[3] == "archive.tar.gz");
+    assert(path.as_posix() == "/tmp/demo/archive.tar.gz");
+    assert(path.with_suffix(".zip").name() == "archive.tar.zip");
+    assert(path.with_name("other.txt").name() == "other.txt");
+    assert(path.with_stem("bundle").name() == "bundle.gz");
+    assert(path.joinpath("inner.txt").to_str() == "/tmp/demo/archive.tar.gz/inner.txt");
+    assert(path.is_relative_to("/tmp/demo"));
+    assert(path.relative_to("/tmp/demo") == "archive.tar.gz");
+    var rel: Path = Path("a/b.txt");
+    assert(!rel.is_absolute());
+    assert(rel.parent() == "a");
+    assert(rel.is_relative_to("."));
+    var bare: Path = Path("a.txt");
+    assert(bare.parent() == ".");
+    var hidden: Path = Path(".gitignore");
+    assert(hidden.suffix() == "");
+    assert(hidden.stem() == ".gitignore");
+    var dir_path: Path = Path("/tmp/swpl_exact_dir/sub");
+    assert(dir_path.mkdir());
+    var file_path: Path = dir_path.join("hello.txt");
+    assert(file_path.write_text("exact"));
+    assert(file_path.read_text() == "exact");
+    assert(file_path.is_file());
+    assert(file_path.size() == 5);
+    var found: List<Path> = dir_path.glob("*.txt");
+    assert(len(found) == 1);
+    assert(file_path.unlink());
+    assert(!file_path.exists());
+    assert(dir_path.rmdir());
+    assert(Path("/tmp/swpl_exact_dir").rmdir());
+
+    # --- time: clocks, asctime, strftime, timegm, strptime_iso ---
+    assert(process_time() >= 0.0);
+    assert(process_time_ns() > 0);
+    assert(thread_time() >= 0.0);
+    assert(thread_time_ns() > 0);
+    var epoch0: List<int> = gmtime_parts(0);
+    assert(epoch0[0] == 1970 and epoch0[1] == 1 and epoch0[2] == 1);
+    assert(asctime(epoch0) == "Thu Jan  1 00:00:00 1970");
+    assert(strftime("%Y-%m-%d %H:%M:%S", epoch0) == "1970-01-01 00:00:00");
+    assert(strftime("%a %b %e", epoch0) == "Thu Jan  1");
+    assert(timegm(gmtime_parts(1700000000)) == 1700000000);
+    var parsed: List<int> = strptime_iso("2024-02-29 12:34:56");
+    assert(parsed[0] == 2024 and parsed[1] == 2 and parsed[2] == 29);
+    assert(strftime("%Y-%m-%d %H:%M:%S", parsed) == "2024-02-29 12:34:56");
+
+    # --- random: bits/bytes, multi-draws, distributions, Random ---
+    seed(42);
+    var bits: int = getrandbits(8);
+    assert(bits >= 0 and bits <= 255);
+    var raw: List<int> = randbytes(4);
+    assert(len(raw) == 4);
+    var picks: List<int> = choices_int([10, 20, 30], 3);
+    assert(len(picks) == 3);
+    var draw: List<int> = sample_int([1, 2, 3, 4, 5], 3);
+    assert(len(draw) == 3);
+    assert(draw[0] != draw[1] and draw[1] != draw[2] and draw[0] != draw[2]);
+    var g: float = gauss();
+    assert(g == g);
+    var expo: float = expovariate(1.0);
+    assert(expo >= 0.0);
+    var tri: float = triangular(0.0, 10.0);
+    assert(tri >= 0.0 and tri <= 10.0);
+    var r1: Random = Random(7);
+    var r2: Random = Random(7);
+    assert(r1.randint(0, 1000000) == r2.randint(0, 1000000));
+    assert(r1.getrandbits(8) >= 0);
+    assert(len(r2.randbytes(3)) == 3);
+
+    # --- collections: Counter and deque ---
+    var counter: Counter = counter_from_list(["a", "b", "a", "c", "a", "c", "c"]);
+    assert(counter.count("a") == 3);
+    assert(counter.count("missing") == 0);
+    assert(counter.total() == 7);
+    var common: List<str> = counter.most_common_keys(2);
+    assert(len(common) == 2 and common[0] == "a" and common[1] == "c");
+    counter.subtract("a", 1);
+    assert(counter.count("a") == 2);
+    assert(len(counter.elements()) == 6);
+    var ints: IntDeque = deque_from_ints([1, 2, 3]);
+    ints.appendleft(0);
+    assert(ints.popleft() == 0);
+    ints.rotate(1);
+    var int_list: List<int> = ints.to_list();
+    assert(int_list[0] == 3 and int_list[1] == 1 and int_list[2] == 2);
+    assert(ints.pop() == 2);
+    var strs: StrDeque = deque_from_strs(["x", "y"]);
+    strs.append("z");
+    assert(strs.size() == 3);
+    assert(strs.popleft() == "x");
+
+    # --- subprocess: Python names ---
+    var done: CompletedProcess = run_process("printf 'exact\\n'");
+    assert(done.ok());
+    assert(done.returncode() == 0);
+    assert(done.args == "printf 'exact\\n'");
+    assert(getoutput("printf 'trim\\n\\n'") == "trim");
+    assert(call("true") == 0);
+    assert(check_call("true") == 0);
+
+    # --- urllib: quote defaults, parse components, join, qs ---
+    assert(quote("a/b c") == "a/b%20c");
+    assert(quote_with_safe("a/b", "") == "a%2Fb");
+    assert(quote_plus("a b/c") == "a+b%2Fc");
+    assert(unquote("a%2Fb") == "a/b");
+    var parsed_url: ParseResult = urlparse("https://User:Pass@Example.COM:8080/a/b;c?x=1&x=2#frag");
+    assert(parsed_url.scheme == "https");
+    assert(parsed_url.netloc == "User:Pass@Example.COM:8080");
+    assert(parsed_url.path == "/a/b");
+    assert(parsed_url.params == "c");
+    assert(parsed_url.query == "x=1&x=2");
+    assert(parsed_url.fragment == "frag");
+    assert(parsed_url.hostname() == "example.com");
+    assert(parsed_url.port() == 8080);
+    assert(parsed_url.username() == "User");
+    assert(parsed_url.password() == "Pass");
+    assert(parsed_url.geturl() == "https://User:Pass@Example.COM:8080/a/b;c?x=1&x=2#frag");
+    var split_url: ParseResult = urlsplit("https://example.com/a/b;c?x=1");
+    assert(split_url.path == "/a/b;c");
+    assert(split_url.params == "");
+    assert(urljoin("https://example.com/a/b/c?x=1", "../d?y=2") == "https://example.com/a/d?y=2");
+    assert(urljoin("https://example.com/a/b/", "d") == "https://example.com/a/b/d");
+    assert(urljoin("https://example.com/a/b", "//cdn.example.com/x.js") == "https://cdn.example.com/x.js");
+    assert(urljoin("https://example.com/a/b?x=1", "?z=3") == "https://example.com/a/b?z=3");
+    assert(urljoin("https://example.com/a/b?x=1", "#s") == "https://example.com/a/b?x=1#s");
+    assert(urljoin("https://example.com/a/b", "https://other.com/x") == "https://other.com/x");
+    var qs: Map<str, List<str> > = parse_qs("a=1&a=2&b=&c=hello+world");
+    assert(len(qs["a"]) == 2 and qs["a"][0] == "1" and qs["a"][1] == "2");
+    assert(!map_contains(qs, "b"));
+    assert(qs["c"][0] == "hello world");
+    var qs_blank: Map<str, List<str> > = parse_qs("a=1&b=", true);
+    assert(map_contains(qs_blank, "b") and qs_blank["b"][0] == "");
+    var pairs: List<List<str> > = parse_qsl("a=1&b=2");
+    assert(len(pairs) == 2 and pairs[1][0] == "b" and pairs[1][1] == "2");
+    var enc_map: Map<str, str> = {"q": "a b"};
+    assert(urlencode(enc_map) == "q=a+b");
+
+    print("STDLIB_EXACT_OK");
+}

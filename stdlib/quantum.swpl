@@ -1,0 +1,349 @@
+# Quantum statevector simulator (pure SWPL, foundational module).
+#
+# A `QuantumState` holds the full 2^n complex amplitude vector for n
+# qubits. Qubit q corresponds to bit q of the basis index (qubit 0 is
+# the least significant bit). Amplitudes are stored as parallel real /
+# imaginary float lists.
+#
+# This is a small exact simulator for learning, tests, and algorithm
+# prototyping on a laptop: the statevector doubles with every qubit,
+# so 20 qubits (about one million amplitudes) is the practical ceiling.
+# It is not a substitute for shot-based hardware semantics: `sample()`
+# and `measure()` draw from the native random generator, and `measure`
+# collapses the state the way a projective measurement does.
+#
+# Example (Bell state):
+#   var state: QuantumState = quantum.bell_state();
+#   state.probability(0);   # 0.5
+#   state.probability(3);   # 0.5
+
+class QuantumState {
+    var n_qubits: int;
+    var re: List<float>;
+    var im: List<float>;
+
+    fn __init__(self, qubits: int) {
+        if qubits < 1 or qubits > 20 {
+            raise ValueError("quantum state requires 1 to 20 qubits");
+        }
+        self.n_qubits = qubits;
+        self.re = [];
+        self.im = [];
+        var size: int = 1 << qubits;
+        var i: int = 0;
+        while i < size {
+            list_append(self.re, 0.0);
+            list_append(self.im, 0.0);
+            i += 1;
+        }
+        self.re[0] = 1.0;
+    }
+
+    fn qubit_count(self) -> int {
+        return self.n_qubits;
+    }
+
+    fn dimension(self) -> int {
+        return 1 << self.n_qubits;
+    }
+
+    fn amplitude_re(self, index: int) -> float {
+        _quantum_check_index(self, index);
+        return self.re[index];
+    }
+
+    fn amplitude_im(self, index: int) -> float {
+        _quantum_check_index(self, index);
+        return self.im[index];
+    }
+
+    fn probability(self, index: int) -> float {
+        _quantum_check_index(self, index);
+        var r: float = self.re[index];
+        var m: float = self.im[index];
+        return r * r + m * m;
+    }
+
+    fn probabilities(self) -> List<float> {
+        var out: List<float> = [];
+        var i: int = 0;
+        while i < self.dimension() {
+            list_append(out, self.probability(i));
+            i = i + 1;
+        }
+        return out;
+    }
+
+    fn norm_squared(self) -> float {
+        var total: float = 0.0;
+        var i: int = 0;
+        while i < self.dimension() {
+            total = total + self.probability(i);
+            i = i + 1;
+        }
+        return total;
+    }
+
+    fn is_normalized(self) -> bool {
+        var diff: float = self.norm_squared() - 1.0;
+        if diff < 0.0 {
+            diff = -diff;
+        }
+        return diff < 0.000000001;
+    }
+
+    # --- single-qubit gates -------------------------------------------
+
+    fn apply(self, qubit: int, a_re: float, a_im: float, b_re: float,
+             b_im: float, c_re: float, c_im: float, d_re: float,
+             d_im: float) -> bool {
+        _quantum_check_qubit(self, qubit);
+        var mask: int = 1 << qubit;
+        var i: int = 0;
+        while i < self.dimension() {
+            if (i & mask) == 0 {
+                var j: int = i | mask;
+                var x_re: float = self.re[i];
+                var x_im: float = self.im[i];
+                var y_re: float = self.re[j];
+                var y_im: float = self.im[j];
+                self.re[i] = a_re * x_re - a_im * x_im
+                    + b_re * y_re - b_im * y_im;
+                self.im[i] = a_re * x_im + a_im * x_re
+                    + b_re * y_im + b_im * y_re;
+                self.re[j] = c_re * x_re - c_im * x_im
+                    + d_re * y_re - d_im * y_im;
+                self.im[j] = c_re * x_im + c_im * x_re
+                    + d_re * y_im + d_im * y_re;
+            }
+            i = i + 1;
+        }
+        return true;
+    }
+
+    fn h(self, qubit: int) -> bool {
+        var s: float = 0.7071067811865476;
+        return self.apply(qubit, s, 0.0, s, 0.0, s, 0.0, -s, 0.0);
+    }
+
+    fn x(self, qubit: int) -> bool {
+        return self.apply(qubit, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0);
+    }
+
+    fn y(self, qubit: int) -> bool {
+        return self.apply(qubit, 0.0, 0.0, 0.0, -1.0, 0.0, 1.0, 0.0, 0.0);
+    }
+
+    fn z(self, qubit: int) -> bool {
+        return self.apply(qubit, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0);
+    }
+
+    fn s_gate(self, qubit: int) -> bool {
+        return self.apply(qubit, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0);
+    }
+
+    fn t_gate(self, qubit: int) -> bool {
+        var s: float = 0.7071067811865476;
+        return self.apply(qubit, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, s, s);
+    }
+
+    fn rx(self, qubit: int, theta: float) -> bool {
+        var c: float = math_cos(theta / 2.0);
+        var sn: float = math_sin(theta / 2.0);
+        return self.apply(qubit, c, 0.0, 0.0, -sn, 0.0, -sn, c, 0.0);
+    }
+
+    fn ry(self, qubit: int, theta: float) -> bool {
+        var c: float = math_cos(theta / 2.0);
+        var sn: float = math_sin(theta / 2.0);
+        return self.apply(qubit, c, 0.0, -sn, 0.0, sn, 0.0, c, 0.0);
+    }
+
+    fn rz(self, qubit: int, theta: float) -> bool {
+        var half: float = theta / 2.0;
+        var c: float = math_cos(half);
+        var sn: float = math_sin(half);
+        # diag(e^{-i*t/2}, e^{+i*t/2})
+        return self.apply(qubit, c, -sn, 0.0, 0.0, 0.0, 0.0, c, sn);
+    }
+
+    # --- two-qubit gates ----------------------------------------------
+
+    fn cnot(self, control: int, target: int) -> bool {
+        _quantum_check_qubit(self, control);
+        _quantum_check_qubit(self, target);
+        if control == target {
+            raise ValueError("cnot control and target must differ");
+        }
+        var cmask: int = 1 << control;
+        var tmask: int = 1 << target;
+        var i: int = 0;
+        while i < self.dimension() {
+            if (i & cmask) != 0 and (i & tmask) == 0 {
+                var j: int = i | tmask;
+                var tr: float = self.re[i];
+                var ti: float = self.im[i];
+                self.re[i] = self.re[j];
+                self.im[i] = self.im[j];
+                self.re[j] = tr;
+                self.im[j] = ti;
+            }
+            i = i + 1;
+        }
+        return true;
+    }
+
+    fn cz(self, control: int, target: int) -> bool {
+        _quantum_check_qubit(self, control);
+        _quantum_check_qubit(self, target);
+        if control == target {
+            raise ValueError("cz control and target must differ");
+        }
+        var both: int = (1 << control) | (1 << target);
+        var i: int = 0;
+        while i < self.dimension() {
+            if (i & both) == both {
+                self.re[i] = -self.re[i];
+                self.im[i] = -self.im[i];
+            }
+            i = i + 1;
+        }
+        return true;
+    }
+
+    fn swap(self, first: int, second: int) -> bool {
+        _quantum_check_qubit(self, first);
+        _quantum_check_qubit(self, second);
+        if first == second {
+            return true;
+        }
+        var fmask: int = 1 << first;
+        var smask: int = 1 << second;
+        var i: int = 0;
+        while i < self.dimension() {
+            var fbit: int = i & fmask;
+            var sbit: int = i & smask;
+            if (fbit == 0 && sbit != 0) || (fbit != 0 && sbit == 0) {
+                var j: int = i ^ fmask ^ smask;
+                if j > i {
+                    var tr: float = self.re[i];
+                    var ti: float = self.im[i];
+                    self.re[i] = self.re[j];
+                    self.im[i] = self.im[j];
+                    self.re[j] = tr;
+                    self.im[j] = ti;
+                }
+            }
+            i = i + 1;
+        }
+        return true;
+    }
+
+    # --- measurement ---------------------------------------------------
+
+    # Sample one basis index from |amplitude|^2 without collapsing.
+    fn sample(self) -> int {
+        var draw: float = random_float();
+        var cumulative: float = 0.0;
+        var i: int = 0;
+        while i < self.dimension() {
+            cumulative = cumulative + self.probability(i);
+            if draw < cumulative {
+                return i;
+            }
+            i = i + 1;
+        }
+        return self.dimension() - 1;
+    }
+
+    # Projectively measure one qubit, collapse the state onto the
+    # outcome, and return the measured bit (0 or 1).
+    fn measure(self, qubit: int) -> int {
+        _quantum_check_qubit(self, qubit);
+        var mask: int = 1 << qubit;
+        var p1: float = 0.0;
+        var i: int = 0;
+        while i < self.dimension() {
+            if (i & mask) != 0 {
+                p1 = p1 + self.probability(i);
+            }
+            i = i + 1;
+        }
+        var outcome: int = 0;
+        if random_float() < p1 {
+            outcome = 1;
+        }
+        var p_out: float = p1;
+        if outcome == 0 {
+            p_out = 1.0 - p1;
+        }
+        if p_out <= 0.0 {
+            raise RuntimeError("measurement outcome has zero probability");
+        }
+        var scale: float = 1.0 / sqrt(p_out);
+        i = 0;
+        while i < self.dimension() {
+            var bit: int = 0;
+            if (i & mask) != 0 {
+                bit = 1;
+            }
+            if bit == outcome {
+                self.re[i] = self.re[i] * scale;
+                self.im[i] = self.im[i] * scale;
+            } else {
+                self.re[i] = 0.0;
+                self.im[i] = 0.0;
+            }
+            i = i + 1;
+        }
+        return outcome;
+    }
+}
+
+fn _quantum_check_qubit(state: QuantumState, qubit: int) -> void {
+    if qubit < 0 or qubit >= state.n_qubits {
+        raise ValueError("qubit index out of range");
+    }
+}
+
+fn _quantum_check_index(state: QuantumState, index: int) -> void {
+    if index < 0 or index >= (1 << state.n_qubits) {
+        raise ValueError("basis index out of range");
+    }
+}
+
+# |00...0> on n qubits.
+fn zero_state(qubits: int) -> QuantumState {
+    return QuantumState(qubits);
+}
+
+# H on every qubit: the uniform superposition.
+fn superposition(qubits: int) -> QuantumState {
+    var state: QuantumState = QuantumState(qubits);
+    var q: int = 0;
+    while q < qubits {
+        state.h(q);
+        q = q + 1;
+    }
+    return state;
+}
+
+# (|00> + |11>) / sqrt(2) on qubit 0 (control) and qubit 1 (target).
+fn bell_state() -> QuantumState {
+    var state: QuantumState = QuantumState(2);
+    state.h(0);
+    state.cnot(0, 1);
+    return state;
+}
+
+# (|00...0> + |11...1>) / sqrt(2) on n qubits.
+fn ghz_state(qubits: int) -> QuantumState {
+    var state: QuantumState = QuantumState(qubits);
+    state.h(0);
+    var q: int = 1;
+    while q < qubits {
+        state.cnot(0, q);
+        q = q + 1;
+    }
+    return state;
+}

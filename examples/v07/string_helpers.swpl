@@ -1,0 +1,22 @@
+from strings import contains, starts_with, ends_with, find_bytes, split, join, replace
+
+fn main() -> int {
+    let text = "Header: value";
+    assert(contains(text, "value"));
+    assert(starts_with(text, "Header"));
+    assert(ends_with(text, "value"));
+    assert(!contains(text, "missing"));
+    assert(find_bytes(text, "value") == 8);
+    assert(starts_with(text, ""));
+    assert(ends_with(text, ""));
+    assert(find_bytes(text, "") == 0);
+    assert(find_bytes("café", "é") == 3);
+    let fields: List<str> = split("alpha::beta::", "::");
+    assert(len(fields) == 3);
+    assert(fields[0] == "alpha");
+    assert(fields[1] == "beta");
+    assert(fields[2] == "");
+    assert(join("-", fields) == "alpha-beta-");
+    assert(replace("one one", "one", "two") == "two two");
+    return 0;
+}

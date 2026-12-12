@@ -1,0 +1,15 @@
+# Benchmark: build 800KB string via join, checksum sampled chars.
+fn main() {
+    var parts: List<str> = [];
+    for i in range(200000) {
+        list_append(parts, "abcd");
+    }
+    var text: str = str_join("", parts);
+    var total: int = 0;
+    var i: int = 0;
+    while i < len(text) {
+        total += ord(text[i]);
+        i += 997;
+    }
+    print(int_to_str(len(text)) + ":" + int_to_str(total));
+}

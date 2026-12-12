@@ -1,0 +1,34 @@
+class Node {
+    var value: int;
+
+    fn get(self) -> int {
+        return self.value;
+    }
+}
+
+class Owner {
+    var value: any;
+
+    fn get(self) -> Node {
+        return self.value;
+    }
+}
+
+fn keep_alive(value: any) -> Node {
+    var index: int = 0;
+    while (index < 100000) {
+        let _transient = Node();
+        index += 1;
+    }
+    return value;
+}
+
+fn main() -> int {
+    let owner = Owner();
+    owner.value = Node();
+    let parameter_root: Node = keep_alive(owner.get());
+    let retained: Node = owner.get();
+    assert(parameter_root.get() == 0);
+    assert(retained.get() == 0);
+    return 0;
+}

@@ -1,0 +1,77 @@
+# HMAC, modeled on Python's `hmac` module and backed by the native C
+# HMAC (`crypto_hmac`) over the `hashlib` digest family. Messages and
+# keys are byte lists (`List<int>`), SWPL's `bytes` representation.
+#
+# Flat-namespace note: `new` also exists in the `hashlib` module;
+# import only one of them with `from`, or use qualified `hmac.new(...)`.
+
+fn _hmac_hex(data: List<int>) -> str {
+    var digits: List<str> = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"];
+    var out: str = "";
+    var i: int = 0;
+    while i < len(data) {
+        out = out + digits[data[i] // 16] + digits[data[i] % 16];
+        i += 1;
+    }
+    return out;
+}
+
+fn _hmac_copy_bytes(data: List<int>) -> List<int> {
+    var out: List<int> = [];
+    var i: int = 0;
+    while i < len(data) {
+        list_append(out, data[i]);
+        i += 1;
+    }
+    return out;
+}
+
+class HMAC {
+    var key_bytes: List<int>;
+    var msg_bytes: List<int>;
+    var algo_name: str;
+
+    fn __init__(self, key: List<int>, msg: List<int>, algo: str) {
+        self.key_bytes = _hmac_copy_bytes(key);
+        self.msg_bytes = _hmac_copy_bytes(msg);
+        self.algo_name = algo;
+    }
+
+    fn update(self, data: List<int>) {
+        var i: int = 0;
+        while i < len(data) {
+            list_append(self.msg_bytes, data[i]);
+            i += 1;
+        }
+    }
+
+    fn digest(self) -> List<int> {
+        return crypto_hmac(self.algo_name, self.key_bytes, self.msg_bytes);
+    }
+
+    fn hexdigest(self) -> str {
+        return _hmac_hex(self.digest());
+    }
+
+    fn copy(self) -> HMAC {
+        return HMAC(self.key_bytes, self.msg_bytes, self.algo_name);
+    }
+}
+
+fn new(key: List<int>, msg: List<int>, algo: str) -> HMAC {
+    return HMAC(key, msg, algo);
+}
+
+fn new_empty(key: List<int>, algo: str) -> HMAC {
+    return HMAC(key, [], algo);
+}
+
+# Python 3.7+ `hmac.digest(key, msg, digest)` one-shot helper.
+fn digest(key: List<int>, msg: List<int>, algo: str) -> List<int> {
+    return crypto_hmac(algo, key, msg);
+}
+
+# Constant-time comparison (Python `hmac.compare_digest`), in C.
+fn compare_digest(a: List<int>, b: List<int>) -> bool {
+    return crypto_compare_digest(a, b);
+}

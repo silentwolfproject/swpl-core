@@ -1,0 +1,204 @@
+# Basic statistics modeled on Python's `statistics` module, implemented in
+# SWPL over List<float>/List<int>. Empty inputs raise ValueError. stdev is
+# the sample standard deviation (n-1 denominator), pstdev the population
+# standard deviation (n denominator), matching Python.
+fn mean_float(values: List<float>) -> float {
+    if len(values) == 0 {
+        raise ValueError("mean requires at least one value");
+    }
+    var total: float = 0.0;
+    for value in values {
+        total += value;
+    }
+    return total / len(values);
+}
+
+fn mean_int(values: List<int>) -> float {
+    if len(values) == 0 {
+        raise ValueError("mean requires at least one value");
+    }
+    var total: float = 0.0;
+    for value in values {
+        total += value;
+    }
+    return total / len(values);
+}
+
+fn _statistics_sorted_float(values: List<float>) -> List<float> {
+    var result: List<float> = [];
+    for value in values {
+        list_append(result, value);
+    }
+    var i: int = 1;
+    while i < len(result) {
+        var held: float = result[i];
+        var j: int = i - 1;
+        while j >= 0 and result[j] > held {
+            result[j + 1] = result[j];
+            j -= 1;
+        }
+        result[j + 1] = held;
+        i += 1;
+    }
+    return result;
+}
+
+fn median_float(values: List<float>) -> float {
+    if len(values) == 0 {
+        raise ValueError("median requires at least one value");
+    }
+    var sorted: List<float> = _statistics_sorted_float(values);
+    var mid: int = len(sorted) // 2;
+    if len(sorted) % 2 == 1 {
+        return sorted[mid];
+    }
+    return (sorted[mid - 1] + sorted[mid]) / 2.0;
+}
+
+fn median_int(values: List<int>) -> float {
+    if len(values) == 0 {
+        raise ValueError("median requires at least one value");
+    }
+    var floats: List<float> = [];
+    for value in values {
+        list_append(floats, value);
+    }
+    return median_float(floats);
+}
+
+fn pvariance_float(values: List<float>) -> float {
+    if len(values) == 0 {
+        raise ValueError("pvariance requires at least one value");
+    }
+    var center: float = mean_float(values);
+    var total: float = 0.0;
+    for value in values {
+        var delta: float = value - center;
+        total += delta * delta;
+    }
+    return total / len(values);
+}
+
+fn variance_float(values: List<float>) -> float {
+    if len(values) < 2 {
+        raise ValueError("variance requires at least two values");
+    }
+    var center: float = mean_float(values);
+    var total: float = 0.0;
+    for value in values {
+        var delta: float = value - center;
+        total += delta * delta;
+    }
+    return total / (len(values) - 1);
+}
+
+fn pstdev_float(values: List<float>) -> float {
+    return sqrt(pvariance_float(values));
+}
+
+fn stdev_float(values: List<float>) -> float {
+    return sqrt(variance_float(values));
+}
+
+fn pvariance_int(values: List<int>) -> float {
+    var floats: List<float> = [];
+    for value in values {
+        list_append(floats, value);
+    }
+    return pvariance_float(floats);
+}
+
+fn variance_int(values: List<int>) -> float {
+    var floats: List<float> = [];
+    for value in values {
+        list_append(floats, value);
+    }
+    return variance_float(floats);
+}
+
+fn pstdev_int(values: List<int>) -> float {
+    return sqrt(pvariance_int(values));
+}
+
+fn stdev_int(values: List<int>) -> float {
+    return sqrt(variance_int(values));
+}
+
+fn minimum_float(values: List<float>) -> float {
+    if len(values) == 0 {
+        raise ValueError("minimum requires at least one value");
+    }
+    var result: float = values[0];
+    for value in values {
+        if value < result {
+            result = value;
+        }
+    }
+    return result;
+}
+
+fn maximum_float(values: List<float>) -> float {
+    if len(values) == 0 {
+        raise ValueError("maximum requires at least one value");
+    }
+    var result: float = values[0];
+    for value in values {
+        if value > result {
+            result = value;
+        }
+    }
+    return result;
+}
+
+fn minimum_int(values: List<int>) -> int {
+    if len(values) == 0 {
+        raise ValueError("minimum requires at least one value");
+    }
+    var result: int = values[0];
+    for value in values {
+        if value < result {
+            result = value;
+        }
+    }
+    return result;
+}
+
+fn maximum_int(values: List<int>) -> int {
+    if len(values) == 0 {
+        raise ValueError("maximum requires at least one value");
+    }
+    var result: int = values[0];
+    for value in values {
+        if value > result {
+            result = value;
+        }
+    }
+    return result;
+}
+
+# Python-name aliases: `statistics.mean`, `.median`, `.variance`,
+# `.pvariance`, `.stdev`, `.pstdev`. These take List<float>; a List<int>
+# argument is accepted and converted element-wise by the caller binding.
+fn mean(values: List<float>) -> float {
+    return mean_float(values);
+}
+
+fn median(values: List<float>) -> float {
+    return median_float(values);
+}
+
+fn variance(values: List<float>) -> float {
+    return variance_float(values);
+}
+
+fn pvariance(values: List<float>) -> float {
+    return pvariance_float(values);
+}
+
+fn stdev(values: List<float>) -> float {
+    return stdev_float(values);
+}
+
+fn pstdev(values: List<float>) -> float {
+    return pstdev_float(values);
+}

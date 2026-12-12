@@ -1,0 +1,18 @@
+from global_config import VERSION as RELEASE, request_count as count
+import global_config as config
+
+let STARTING_COUNT: int = config.request_count;
+
+fn main() -> int {
+    assert(RELEASE == config.VERSION);
+    assert(RELEASE == version_text());
+    assert(config.NEXT_VERSION == 8);
+    assert(STARTING_COUNT == 0);
+    assert(increment_requests() == 1);
+    assert(config.request_count == 1);
+    count += 1;
+    assert(config.request_count == 2);
+    assert(increment_requests() == 3);
+    assert(config.request_count == 3);
+    return 0;
+}

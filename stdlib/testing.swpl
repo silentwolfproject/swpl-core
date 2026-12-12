@@ -1,0 +1,16 @@
+# Small assertion helpers that remain ordinary SWPL functions.
+fn assert_true(condition: bool) {
+    assert(condition);
+}
+
+fn assert_false(condition: bool) {
+    assert(!condition);
+}
+
+fn assert_equal_int(actual: int, expected: int) {
+    assert(actual == expected);
+}
+
+fn assert_not_equal_int(actual: int, expected: int) {
+    assert(actual != expected);
+}

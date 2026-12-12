@@ -1,0 +1,268 @@
+# Logging, modeled on Python's `logging` module.
+#
+# Exact Python surface: level constants (NOTSET..CRITICAL),
+# getLogger(name), basicConfig(level), disable(level),
+# getLevelName(level_or_name), the Logger class with
+# debug/info/warning/error/critical/exception/log, setLevel,
+# getEffectiveLevel, isEnabledFor, and LogRecord.
+#
+# SWPL adaptations: there are no handler objects bound to files or
+# sockets, so every Logger keeps its records in memory (`records`),
+# and `basicConfig(level, echo=true)` additionally prints formatted
+# records -- the default CPython last-resort handler prints WARNING+
+# to stderr; SWPL prints to stdout. Formatter supports the standard
+# %(levelname)s / %(name)s / %(message)s substitutions.
+
+var NOTSET: int = 0;
+var DEBUG: int = 10;
+var INFO: int = 20;
+var WARNING: int = 30;
+var ERROR: int = 40;
+var CRITICAL: int = 50;
+
+var _logging_echo: bool = false;
+var _logging_disabled_level: int = 0;
+
+class LogRecord {
+    var name: str;
+    var levelno: int;
+    var levelname: str;
+    var message: str;
+
+    fn __init__(self, name: str, levelno: int, message: str) {
+        self.name = name;
+        self.levelno = levelno;
+        self.levelname = getLevelName(levelno);
+        self.message = message;
+    }
+
+    fn getMessage(self) -> str {
+        return self.message;
+    }
+
+    fn __str__(self) -> str {
+        return self.levelname + ":" + self.name + ":" + self.message;
+    }
+}
+
+class Formatter {
+    var fmt: str;
+
+    fn __init__(self, fmt: str = "%(levelname)s:%(name)s:%(message)s") {
+        self.fmt = fmt;
+    }
+
+    fn format(self, record: LogRecord) -> str {
+        var result: str = str_replace(self.fmt, "%(levelname)s", record.levelname);
+        result = str_replace(result, "%(levelno)s", int_to_str(record.levelno));
+        result = str_replace(result, "%(name)s", record.name);
+        result = str_replace(result, "%(message)s", record.message);
+        return result;
+    }
+}
+
+fn getLevelName(level: int) -> str {
+    if level == 0 {
+        return "NOTSET";
+    }
+    if level == 10 {
+        return "DEBUG";
+    }
+    if level == 20 {
+        return "INFO";
+    }
+    if level == 30 {
+        return "WARNING";
+    }
+    if level == 40 {
+        return "ERROR";
+    }
+    if level == 50 {
+        return "CRITICAL";
+    }
+    return "Level " + int_to_str(level);
+}
+
+fn getLevelName_str(name: str) -> int {
+    if name == "NOTSET" {
+        return 0;
+    }
+    if name == "DEBUG" {
+        return 10;
+    }
+    if name == "INFO" {
+        return 20;
+    }
+    if name == "WARNING" {
+        return 30;
+    }
+    if name == "WARN" {
+        return 30;
+    }
+    if name == "ERROR" {
+        return 40;
+    }
+    if name == "CRITICAL" {
+        return 50;
+    }
+    raise ValueError("unknown level name: " + name);
+}
+
+# Python's getLevelName is bidirectional; SWPL overloads by type via
+# the _str-suffixed twin above (documented convention). This alias
+# keeps the reverse direction one call away:
+fn level_number(name: str) -> int {
+    return getLevelName_str(name);
+}
+
+class Logger {
+    var name: str;
+    var level: int;
+    var parent_name: str;
+    var records: List<LogRecord>;
+    var formatter: Formatter;
+    var echo: bool;
+
+    fn __init__(self, name: str = "") {
+        if name == "" {
+            self.name = "root";
+        } else {
+            self.name = name;
+        }
+        self.level = 0;
+        self.parent_name = "root";
+        var empty_records: List<LogRecord> = [];
+        self.records = empty_records;
+        self.formatter = Formatter();
+        self.echo = false;
+    }
+
+    fn setLevel(self, level: int) {
+        self.level = level;
+    }
+
+    fn getLevel(self) -> int {
+        return self.level;
+    }
+
+    fn getEffectiveLevel(self) -> int {
+        if self.level != 0 {
+            return self.level;
+        }
+        if self.name == "root" {
+            return 30;
+        }
+        var parent_logger: Logger = getLogger(self.parent_name);
+        if parent_logger.level != 0 {
+            return parent_logger.level;
+        }
+        return 30;
+    }
+
+    fn isEnabledFor(self, level: int) -> bool {
+        if level < _logging_disabled_level {
+            return false;
+        }
+        return level >= self.getEffectiveLevel();
+    }
+
+    fn parentLogger(self) -> Logger {
+        return getLogger(self.parent_name);
+    }
+
+    fn _emit(self, level: int, message: str) {
+        if !self.isEnabledFor(level) {
+            return;
+        }
+        var record: LogRecord = LogRecord(self.name, level, message);
+        list_append(self.records, record);
+        if self.echo || _logging_echo {
+            print(self.formatter.format(record));
+        }
+    }
+
+    fn log(self, level: int, message: str) {
+        self._emit(level, message);
+    }
+
+    fn debug(self, message: str) {
+        self._emit(10, message);
+    }
+
+    fn info(self, message: str) {
+        self._emit(20, message);
+    }
+
+    fn warning(self, message: str) {
+        self._emit(30, message);
+    }
+
+    fn warn(self, message: str) {
+        self._emit(30, message);
+    }
+
+    fn error(self, message: str) {
+        self._emit(40, message);
+    }
+
+    fn exception(self, message: str) {
+        self._emit(40, message);
+    }
+
+    fn critical(self, message: str) {
+        self._emit(50, message);
+    }
+
+    fn record_count(self) -> int {
+        return len(self.records);
+    }
+
+    fn last_message(self) -> str {
+        if len(self.records) == 0 {
+            return "";
+        }
+        return self.records[len(self.records) - 1].message;
+    }
+
+    fn __str__(self) -> str {
+        return "<Logger " + self.name + " (level " + int_to_str(self.level) + ")>";
+    }
+}
+
+var _loggers: Map<str, Logger> = {};
+var root: Logger = Logger("root");
+
+fn getLogger(name: str = "") -> Logger {
+    if name == "" || name == "root" {
+        return root;
+    }
+    if map_contains_str(_loggers, name) {
+        return _loggers[name];
+    }
+    var created: Logger = Logger(name);
+    var dot: int = str_find(name, ".", 0, -1);
+    if dot > 0 {
+        var prefix: str = str_slice(name, 0, dot);
+        created.parent_name = prefix;
+        var parent_logger: Logger = getLogger(prefix);
+        if parent_logger.name != "root" {
+            created.parent_name = prefix;
+        }
+    }
+    _loggers[name] = created;
+    return created;
+}
+
+fn basicConfig(level: int = 30) {
+    root.level = level;
+    _logging_echo = false;
+}
+
+fn basicConfig_echo(level: int = 30, echo: bool = true) {
+    root.level = level;
+    _logging_echo = echo;
+}
+
+fn disable(level: int = 0) {
+    _logging_disabled_level = level;
+}

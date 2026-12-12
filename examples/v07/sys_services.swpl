@@ -1,0 +1,10 @@
+# Process metadata exposed by the generated native executable entry.
+fn main() -> int {
+    print(sys_argc());
+    print(sys_argv(0));
+    print(sys_platform());
+    let version = sys_version();
+    assert(len(version) > 0);
+    print(version);
+    return 0;
+}

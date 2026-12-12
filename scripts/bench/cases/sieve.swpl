@@ -1,0 +1,26 @@
+# Benchmark: naive prime sieve up to 2,000,000 (marking loops).
+fn main() {
+    var limit: int = 2000000;
+    var is_prime: List<int> = [];
+    for i in range(limit + 1) {
+        list_append(is_prime, 1);
+    }
+    is_prime[0] = 0;
+    is_prime[1] = 0;
+    var p: int = 2;
+    while p * p <= limit {
+        if is_prime[p] == 1 {
+            var m: int = p * p;
+            while m <= limit {
+                is_prime[m] = 0;
+                m += p;
+            }
+        }
+        p += 1;
+    }
+    var count: int = 0;
+    for i in range(limit + 1) {
+        count += is_prime[i];
+    }
+    print(count);
+}

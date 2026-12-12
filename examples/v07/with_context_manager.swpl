@@ -1,0 +1,146 @@
+# Python context-manager protocol via `with EXPR as name { ... }`:
+#   * `EXPR.__enter__()` runs first; its return value binds `name`
+#     (omit `as name` to call it for effect only).
+#   * `EXPR.__exit__(exc)` runs exactly once when the block is left by
+#     fallthrough, return, break, or continue (exc is None) or by an
+#     exception (exc is the caught exception). SWPL passes the single
+#     exception object instead of Python's (type, value, tb) triple.
+#   * Returning true from `__exit__` suppresses the exception;
+#     anything else re-raises it with its original type.
+#   * If `__enter__` itself raises, `__exit__` is not called.
+#   * Multiple items `with a as x, b as y {}` exit in reverse order.
+
+class Guard {
+    var name: str;
+    var log: List<str>;
+    var suppress: bool;
+    var enter_fails: bool;
+
+    fn __init__(self, name: str, suppress: bool, enter_fails: bool) {
+        self.name = name;
+        self.log = [];
+        self.suppress = suppress;
+        self.enter_fails = enter_fails;
+    }
+    fn __enter__(self) -> Guard {
+        if self.enter_fails == true {
+            raise ValueError("enter failed");
+        }
+        list_append(self.log, "enter:" + self.name);
+        return self;
+    }
+    fn __exit__(self, exc: any) -> bool {
+        if exc == None {
+            list_append(self.log, "exit-ok:" + self.name);
+        } else {
+            list_append(self.log, "exit-exc:" + self.name);
+        }
+        return self.suppress;
+    }
+    fn tag(self) -> str {
+        return "G:" + self.name;
+    }
+}
+
+fn early_return(g: Guard) -> int {
+    with g as bound {
+        assert(bound.tag() == "G:early");
+        return 7;
+    }
+    return 0;
+}
+
+fn main() {
+    # Normal fallthrough: enter, body, exit(None) exactly once.
+    var g1 = Guard("a", false, false);
+    with g1 as g {
+        assert(g.tag() == "G:a");
+    }
+    assert(len(g1.log) == 2);
+    assert(g1.log[0] == "enter:a");
+    assert(g1.log[1] == "exit-ok:a");
+
+    # Exception, __exit__ returns false: propagates with original type.
+    var g2 = Guard("b", false, false);
+    var escaped: bool = false;
+    try {
+        with g2 as g {
+            raise ValueError("boom");
+        }
+    } except ValueError as e {
+        print(e);
+        escaped = true;
+    }
+    assert(escaped == true);
+    assert(len(g2.log) == 2);
+    assert(g2.log[1] == "exit-exc:b");
+
+    # Exception, __exit__ returns true: suppressed.
+    var g3 = Guard("c", true, false);
+    with g3 as g {
+        raise ValueError("boom");
+    }
+    assert(len(g3.log) == 2);
+    assert(g3.log[1] == "exit-exc:c");
+
+    # No `as` name.
+    var g4 = Guard("d", false, false);
+    with g4 {
+        print("bare with body");
+    }
+    assert(len(g4.log) == 2);
+
+    # Multiple items enter left-to-right and exit in reverse order,
+    # so the inner guard exits before the outer one.
+    var g5 = Guard("outer", false, false);
+    var g6 = Guard("inner", false, false);
+    with g5 as a, g6 as b {
+        assert(a.tag() == "G:outer");
+        assert(b.tag() == "G:inner");
+    }
+    assert(len(g5.log) == 2);
+    assert(len(g6.log) == 2);
+    assert(g6.log[1] == "exit-ok:inner");
+    assert(g5.log[1] == "exit-ok:outer");
+
+    # __enter__ raising: __exit__ never runs, exception propagates.
+    var g7 = Guard("bad", false, true);
+    var enter_escaped: bool = false;
+    try {
+        with g7 as g {
+            print("never reached");
+        }
+    } except ValueError as e {
+        print(e);
+        enter_escaped = true;
+    }
+    assert(enter_escaped == true);
+    assert(len(g7.log) == 0);
+
+    # return inside the body still exits the context exactly once.
+    var g8 = Guard("early", false, false);
+    assert(early_return(g8) == 7);
+    assert(len(g8.log) == 2);
+    assert(g8.log[1] == "exit-ok:early");
+
+    # break/continue also exit (and re-enter next iteration).
+    var g9 = Guard("loop", false, false);
+    var count: int = 0;
+    var i: int = 0;
+    while i < 4 {
+        with g9 as g {
+            i = i + 1;
+            if i == 2 {
+                continue;
+            }
+            if i == 4 {
+                break;
+            }
+            count = count + 1;
+        }
+    }
+    assert(len(g9.log) == 8);
+    assert(count == 2);
+
+    print("with ok");
+}

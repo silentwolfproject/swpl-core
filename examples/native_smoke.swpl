@@ -1,0 +1,26 @@
+fn add(a: int, b: int) -> int {
+    return a + b;
+}
+
+fn main() -> int {
+    let answer = add(19, 23);
+    print("SWPL native compiler smoke test");
+    print(answer);
+    print(answer == 42);
+
+    var counter: int = 0;
+    while counter < 3 {
+        counter += 1;
+    }
+    print(counter);
+
+    var ratio: float = 1.5;
+    ratio += 2.25;
+    print(ratio);
+    print(sqrt(9.0));
+    print(floor(2.9));
+    print(ceil(2.1));
+    print(min(2.5, 1.5));
+    print(abs(-3.25));
+    return 0;
+}

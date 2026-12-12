@@ -1,0 +1,19 @@
+# Benchmark: write 200k lines to argv[1], read back, checksum lengths.
+import sys
+
+fn main() {
+    var path: str = sys.argv(1);
+    var lines: List<str> = [];
+    for i in range(200000) {
+        list_append(lines, "line-" + int_to_str(i) + "-value-" + int_to_str(i * 7 % 100000));
+    }
+    var body: str = str_join("\n", lines);
+    write_text(path, body);
+    var text: str = read_text(path);
+    var parts: List<str> = str_split(text, "\n");
+    var total: int = 0;
+    for part in parts {
+        total += len(part);
+    }
+    print(int_to_str(len(parts)) + ":" + int_to_str(total));
+}

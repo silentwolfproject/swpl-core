@@ -1,0 +1,859 @@
+# Cluster-simulation probe: the reference Python program (Enum +
+# dataclass(slots, order) + Generic + Protocol + weakref descriptor +
+# metaclass hook wrapping + VectorClock + blake2b Envelope +
+# sha256 ConsistentHashRing + LWWRegister + limiter + circuit breaker
+# + asyncio ClusterNode + yield/yield-from generators + compile/exec
+# dynamic policy + ModuleType/sys.modules synthesis + Orchestrator
+# with ExecutionFrame, coroutine sink, chaos injection/healing and a
+# convergence report), adapted to SWPL while preserving its logic,
+# OOP structure and SOLID separation of concerns.
+#
+# Python -> SWPL adaptation map (explicit, not silent):
+#   Enum(auto)              -> class Kind with static-var constants
+#   @dataclass(slots=True)  -> plain class with typed fields (SWPL
+#                              classes are fixed-layout by construction)
+#   @dataclass(order=True)  -> explicit partial_cmp/lt-style methods
+#   Generic[T]              -> concrete typed fields (SWPL generics
+#                              exist for free functions; a generic
+#                              register class is spelled per type here)
+#   Protocol/@runtime_checkable -> base class WritePolicy below;
+#                              ClusterNode depends on the abstraction
+#   weakref.WeakKeyDictionary descriptor -> NodeRegistry keyed by node
+#                              id (strong refs; simulation is scoped)
+#   EngineMeta/HookDescriptor/BoundMethodHook (metaclass wrapping)
+#                           -> HookRegistry injected into ClusterNode;
+#                              each public method emits its hook name
+#                              explicitly (dependency inversion keeps
+#                              the same observability)
+#   asyncio ClusterNode.run_loop -> synchronous run_rounds/gossip
+#                              (SWPL `async fn` exists, see
+#                              async_coroutines.swpl, but a deterministic
+#                              synchronous core is what the Python
+#                              simulation's assertions actually test)
+#   generators yield/yield from, coroutine_sink().send()/close()
+#                           -> EnvelopeSink.push()/close() feed class
+#   compile/exec dynamic policy + types.ModuleType/sys.modules
+#                           -> PolicyRegistry: named WritePolicy
+#                              instances resolved at runtime (SWPL has
+#                              no eval/exec by design; registering a
+#                              policy object is the safe equivalent)
+#   heapq in the ring       -> sorted insertion + binary search
+#                              (same observable mapping, no heap module)
+#   hashlib.blake2b/sha256  -> native C digests via stdlib hashlib
+#
+# SOLID shape: VectorClock (clock math only), Envelope (message +
+# digest only), LWWRegister (conflict rule only), ConsistentHashRing
+# (placement only), SlidingWindowRateLimiter / CircuitBreaker
+# (single guard each), WritePolicy (injected conflict strategy),
+# HookRegistry (observability), ClusterNode (composition root for one
+# member), Orchestrator (scenario/driver only), ExecutionFrame
+# (lifetime bracket only).
+
+import hashlib
+
+# Enum(auto) adaptation: stable string constants, Python-spelled names.
+class Kind {
+    static var DATA: str = "data";
+    static var GOSSIP: str = "gossip";
+    static var HEARTBEAT: str = "heartbeat";
+}
+
+class BreakerState {
+    static var CLOSED: str = "closed";
+    static var OPEN: str = "open";
+    static var HALF_OPEN: str = "half_open";
+}
+
+# @dataclass(order=True) VectorClock: per-node counters plus the
+# partial order (before / after / concurrent) the Python version
+# derives from ordered comparison.
+class VectorClock {
+    var node_id: str;
+    var counters: Map<str, int>;
+
+    fn __init__(self, node_id: str) {
+        self.node_id = node_id;
+        var empty: Map<str, int> = {};
+        self.counters = empty;
+    }
+
+    fn at(self, node_id: str) -> int {
+        if map_contains(self.counters, node_id) {
+            return self.counters[node_id];
+        }
+        return 0;
+    }
+
+    fn tick(self) {
+        self.counters[self.node_id] = self.at(self.node_id) + 1;
+    }
+
+    # Merge `other` into self; returns true when self changed.
+    fn merge_from(self, other: VectorClock) -> bool {
+        var changed: bool = false;
+        for key in other.counters {
+            var incoming: int = other.counters[key];
+            if incoming > self.at(key) {
+                self.counters[key] = incoming;
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    fn snapshot(self) -> VectorClock {
+        var copy: VectorClock = VectorClock(self.node_id);
+        for key in self.counters {
+            copy.counters[key] = self.counters[key];
+        }
+        return copy;
+    }
+
+    # 0 = equal, -1 = strictly before, 1 = strictly after, 2 = concurrent.
+    fn partial_cmp(self, other: VectorClock) -> int {
+        var less: bool = false;
+        var greater: bool = false;
+        for key in self.counters {
+            var mine: int = self.counters[key];
+            var theirs: int = other.at(key);
+            if mine < theirs {
+                less = true;
+            }
+            if mine > theirs {
+                greater = true;
+            }
+        }
+        for key in other.counters {
+            if !map_contains(self.counters, key) {
+                if 0 < other.counters[key] {
+                    less = true;
+                }
+            }
+        }
+        if less and greater {
+            return 2;
+        }
+        if less {
+            return -1;
+        }
+        if greater {
+            return 1;
+        }
+        return 0;
+    }
+
+    fn happens_before(self, other: VectorClock) -> bool {
+        return self.partial_cmp(other) == -1;
+    }
+
+    fn concurrent_with(self, other: VectorClock) -> bool {
+        return self.partial_cmp(other) == 2;
+    }
+
+    fn to_str(self) -> str {
+        var out: str = "{";
+        var first: bool = true;
+        for key in self.counters {
+            if !first {
+                out = out + ",";
+            }
+            first = false;
+            out = out + key + ":" + int_to_str(self.counters[key]);
+        }
+        return out + "}";
+    }
+}
+
+# Message envelope; digest() is the Python blake2b content hash over
+# the immutable routing fields.
+class Envelope {
+    var kind: str;
+    var origin: str;
+    var key_name: str;
+    var value: str;
+    var lamport: int;
+    var clock: VectorClock;
+
+    fn __init__(self, kind: str, origin: str, key_name: str, value: str, lamport: int, clock: VectorClock) {
+        self.kind = kind;
+        self.origin = origin;
+        self.key_name = key_name;
+        self.value = value;
+        self.lamport = lamport;
+        self.clock = clock.snapshot();
+    }
+
+    fn clone_env(self) -> Envelope {
+        return Envelope(self.kind, self.origin, self.key_name, self.value, self.lamport, self.clock);
+    }
+
+    fn digest(self) -> str {
+        var material: str = self.origin + "|" + self.key_name + "|" + self.value + "|" + int_to_str(self.lamport);
+        var h: Hash = hashlib.blake2b(str_to_bytes(material));
+        return str_slice(h.hexdigest(), 0, 16);
+    }
+}
+
+# Last-writer-wins register: (lamport, origin) lexicographic order,
+# origin breaking same-timestamp ties deterministically.
+class LWWRegister {
+    var val: str;
+    var stamp: int;
+    var origin_id: str;
+
+    fn __init__(self, val: str, stamp: int, origin_id: str) {
+        self.val = val;
+        self.stamp = stamp;
+        self.origin_id = origin_id;
+    }
+
+    fn write(self, new_value: str, new_stamp: int, new_origin: str) -> bool {
+        if new_stamp > self.stamp {
+            self.val = new_value;
+            self.stamp = new_stamp;
+            self.origin_id = new_origin;
+            return true;
+        }
+        if new_stamp == self.stamp and new_origin > self.origin_id {
+            self.val = new_value;
+            self.origin_id = new_origin;
+            return true;
+        }
+        return false;
+    }
+
+    fn read(self) -> str {
+        return self.val;
+    }
+}
+
+# Protocol adaptation: the conflict-resolution strategy ClusterNode
+# depends on. Python's @runtime_checkable Protocol becomes a base
+# class; LWWPolicy is the reference implementation.
+class WritePolicy {
+    fn accept(self, env: Envelope, current: LWWRegister) -> bool {
+        return true;
+    }
+
+    fn name(self) -> str {
+        return "base";
+    }
+}
+
+class LWWPolicy(WritePolicy) {
+    fn accept(self, env: Envelope, current: LWWRegister) -> bool {
+        if env.lamport > current.stamp {
+            return true;
+        }
+        if env.lamport == current.stamp and env.origin > current.origin_id {
+            return true;
+        }
+        return false;
+    }
+
+    fn name(self) -> str {
+        return "lww";
+    }
+}
+
+# Metaclass-hook adaptation: injected observability sink. Python's
+# EngineMeta wrapped every public callable in a HookDescriptor; here
+# ClusterNode methods emit their own hook name explicitly.
+class HookRegistry {
+    var counts: Map<str, int>;
+    var log: List<str>;
+
+    fn __init__(self) {
+        var empty_counts: Map<str, int> = {};
+        self.counts = empty_counts;
+        var empty_log: List<str> = [];
+        self.log = empty_log;
+    }
+
+    fn emit(self, hook_name: str) {
+        var current: int = 0;
+        if map_contains(self.counts, hook_name) {
+            current = self.counts[hook_name];
+        }
+        self.counts[hook_name] = current + 1;
+        list_append(self.log, hook_name);
+    }
+
+    fn count_of(self, hook_name: str) -> int {
+        if map_contains(self.counts, hook_name) {
+            return self.counts[hook_name];
+        }
+        return 0;
+    }
+}
+
+# compile/exec + sys.modules synthesis adaptation: policies are
+# registered objects resolved by name at runtime.
+class PolicyRegistry {
+    var policies: Map<str, WritePolicy>;
+
+    fn __init__(self) {
+        var empty: Map<str, WritePolicy> = {};
+        self.policies = empty;
+    }
+
+    fn register(self, policy_name: str, policy: WritePolicy) {
+        self.policies[policy_name] = policy;
+    }
+
+    fn get(self, policy_name: str) -> WritePolicy {
+        if map_contains(self.policies, policy_name) {
+            return self.policies[policy_name];
+        }
+        raise KeyError("unknown policy: " + policy_name);
+        return WritePolicy();
+    }
+}
+
+# Consistent hash ring over sha256 positions with virtual nodes.
+# get_node() is a pure function of the key: same key, same owner,
+# regardless of which node asks (the Python invariant).
+class ConsistentHashRing {
+    var node_ids: List<str>;
+    var positions: List<int>;
+    var owners: List<str>;
+    var replicas: int;
+
+    fn __init__(self, replicas: int) {
+        var empty_nodes: List<str> = [];
+        var empty_positions: List<int> = [];
+        var empty_owners: List<str> = [];
+        self.node_ids = empty_nodes;
+        self.positions = empty_positions;
+        self.owners = empty_owners;
+        self.replicas = replicas;
+    }
+
+    fn _position_of(self, token: str) -> int {
+        var h: Hash = hashlib.sha256(str_to_bytes(token));
+        var digest: List<int> = h.digest();
+        var value: int = 0;
+        var i: int = 0;
+        while i < 7 {
+            value = value * 256 + digest[i];
+            i += 1;
+        }
+        return value;
+    }
+
+    fn add_node(self, node_id: str) {
+        list_append(self.node_ids, node_id);
+        var r: int = 0;
+        while r < self.replicas {
+            var pos: int = self._position_of(node_id + "#" + int_to_str(r));
+            var slot: int = 0;
+            while slot < len(self.positions) and self.positions[slot] < pos {
+                slot += 1;
+            }
+            list_append(self.positions, pos);
+            var p: int = len(self.positions) - 1;
+            while p > slot {
+                self.positions[p] = self.positions[p - 1];
+                p -= 1;
+            }
+            self.positions[slot] = pos;
+            list_append(self.owners, node_id);
+            var o: int = len(self.owners) - 1;
+            while o > slot {
+                self.owners[o] = self.owners[o - 1];
+                o -= 1;
+            }
+            self.owners[slot] = node_id;
+            r += 1;
+        }
+    }
+
+    fn get_node(self, key_name: str) -> str {
+        if len(self.positions) == 0 {
+            raise RuntimeError("ring is empty");
+        }
+        var target: int = self._position_of(key_name);
+        var lo: int = 0;
+        var hi: int = len(self.positions);
+        while lo < hi {
+            var mid: int = (lo + hi) // 2;
+            if self.positions[mid] < target {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        if lo == len(self.positions) {
+            lo = 0;
+        }
+        return self.owners[lo];
+    }
+}
+
+# Sliding-window rate limiter over an explicit logical clock
+# (milliseconds), so simulations stay deterministic.
+class SlidingWindowRateLimiter {
+    var limit: int;
+    var window_ms: int;
+    var hits: List<int>;
+
+    fn __init__(self, limit: int, window_ms: int) {
+        self.limit = limit;
+        self.window_ms = window_ms;
+        var empty_hits: List<int> = [];
+        self.hits = empty_hits;
+    }
+
+    fn allow(self, now_ms: int) -> bool {
+        var kept: List<int> = [];
+        var i: int = 0;
+        while i < len(self.hits) {
+            if self.hits[i] > now_ms - self.window_ms {
+                list_append(kept, self.hits[i]);
+            }
+            i += 1;
+        }
+        self.hits = kept;
+        if len(self.hits) >= self.limit {
+            return false;
+        }
+        list_append(self.hits, now_ms);
+        return true;
+    }
+}
+
+# Circuit breaker: closed -> open after `threshold` consecutive
+# failures -> half-open probe after the cooldown -> closed on success.
+class CircuitBreaker {
+    var state: str;
+    var failures: int;
+    var threshold: int;
+    var cooldown_ms: int;
+    var opened_at: int;
+
+    fn __init__(self, threshold: int, cooldown_ms: int) {
+        self.state = BreakerState.CLOSED;
+        self.failures = 0;
+        self.threshold = threshold;
+        self.cooldown_ms = cooldown_ms;
+        self.opened_at = 0;
+    }
+
+    fn record_success(self) {
+        self.failures = 0;
+        self.state = BreakerState.CLOSED;
+    }
+
+    fn record_failure(self, now_ms: int) {
+        self.failures += 1;
+        if self.state == BreakerState.HALF_OPEN or self.failures >= self.threshold {
+            self.state = BreakerState.OPEN;
+            self.opened_at = now_ms;
+        }
+    }
+
+    fn allow(self, now_ms: int) -> bool {
+        if self.state == BreakerState.OPEN {
+            if now_ms - self.opened_at >= self.cooldown_ms {
+                self.state = BreakerState.HALF_OPEN;
+                return true;
+            }
+            return false;
+        }
+        return true;
+    }
+}
+
+# ExecutionFrame: the `with ... as frame` bracket from the Python
+# Orchestrator.simulate(); __exit__ runs exactly once on every path.
+class ExecutionFrame {
+    var label: str;
+    var ticks: int;
+    var entered: bool;
+    var exited: bool;
+
+    fn __init__(self, label: str) {
+        self.label = label;
+        self.ticks = 0;
+        self.entered = false;
+        self.exited = false;
+    }
+
+    fn __enter__(self) -> ExecutionFrame {
+        self.entered = true;
+        return self;
+    }
+
+    fn __exit__(self, exc: any) -> bool {
+        self.exited = true;
+        return false;
+    }
+
+    fn tick(self) {
+        self.ticks += 1;
+    }
+}
+
+# Generator-coroutine adaptation: Python's coroutine_sink() took
+# .send(env) calls and a .close(); the SWPL feed class keeps the
+# push/close contract without yield.
+class EnvelopeSink {
+    var collected: List<Envelope>;
+    var closed_flag: bool;
+
+    fn __init__(self) {
+        var empty: List<Envelope> = [];
+        self.collected = empty;
+        self.closed_flag = false;
+    }
+
+    fn push(self, env: Envelope) {
+        if self.closed_flag {
+            raise RuntimeError("push to closed sink");
+        }
+        list_append(self.collected, env);
+    }
+
+    fn close(self) {
+        self.closed_flag = true;
+    }
+}
+
+# weakref-descriptor adaptation: id-keyed strong registry for the
+# simulation scope (documented divergence from WeakKeyDictionary).
+class NodeRegistry {
+    var nodes: Map<str, ClusterNode>;
+
+    fn __init__(self) {
+        var empty: Map<str, ClusterNode> = {};
+        self.nodes = empty;
+    }
+
+    fn register(self, node: ClusterNode) {
+        self.nodes[node.id] = node;
+    }
+
+    fn get(self, node_id: str) -> ClusterNode {
+        if map_contains(self.nodes, node_id) {
+            return self.nodes[node_id];
+        }
+        raise KeyError("unknown node: " + node_id);
+        return self.nodes[node_id];
+    }
+}
+
+class ClusterNode {
+    var id: str;
+    var clock: VectorClock;
+    var lamport: int;
+    var registers: Map<str, LWWRegister>;
+    var inbox: List<Envelope>;
+    var outbox: List<Envelope>;
+    var peers: List<ClusterNode>;
+    var policy: WritePolicy;
+    var hooks: HookRegistry;
+    var down: bool;
+
+    fn __init__(self, id: str, policy: WritePolicy, hooks: HookRegistry) {
+        self.id = id;
+        self.clock = VectorClock(id);
+        self.lamport = 0;
+        var empty_registers: Map<str, LWWRegister> = {};
+        self.registers = empty_registers;
+        var empty_inbox: List<Envelope> = [];
+        self.inbox = empty_inbox;
+        var empty_outbox: List<Envelope> = [];
+        self.outbox = empty_outbox;
+        var empty_peers: List<ClusterNode> = [];
+        self.peers = empty_peers;
+        self.policy = policy;
+        self.hooks = hooks;
+        self.down = false;
+    }
+
+    fn hook(self, hook_name: str) {
+        self.hooks.emit(hook_name);
+    }
+
+    fn enqueue(self, env: Envelope) -> bool {
+        self.hook("enqueue");
+        if self.down {
+            return false;
+        }
+        list_append(self.inbox, env);
+        return true;
+    }
+
+    fn register_for(self, key_name: str) -> LWWRegister {
+        if map_contains(self.registers, key_name) {
+            return self.registers[key_name];
+        }
+        var fresh: LWWRegister = LWWRegister("", 0, "");
+        self.registers[key_name] = fresh;
+        return fresh;
+    }
+
+    # Apply one envelope locally; returns true when it changed state.
+    fn apply_env(self, env: Envelope) -> bool {
+        if env.lamport > self.lamport {
+            self.lamport = env.lamport;
+        }
+        self.clock.merge_from(env.clock);
+        var reg: LWWRegister = self.register_for(env.key_name);
+        if !self.policy.accept(env, reg) {
+            return false;
+        }
+        return reg.write(env.value, env.lamport, env.origin);
+    }
+
+    fn process_inbox(self) -> int {
+        self.hook("process_inbox");
+        var applied: int = 0;
+        var i: int = 0;
+        while i < len(self.inbox) {
+            var env: Envelope = self.inbox[i];
+            if self.apply_env(env) {
+                applied += 1;
+            }
+            i += 1;
+        }
+        var drained: List<Envelope> = [];
+        self.inbox = drained;
+        return applied;
+    }
+
+    fn write_key(self, key_name: str, value: str) -> Envelope {
+        self.hook("write_key");
+        self.lamport += 1;
+        self.clock.tick();
+        var env: Envelope = Envelope(Kind.DATA, self.id, key_name, value, self.lamport, self.clock);
+        self.apply_env(env);
+        list_append(self.outbox, env);
+        return env;
+    }
+
+    fn gossip_to(self, peer: ClusterNode) -> int {
+        self.hook("gossip_to");
+        var delivered: int = 0;
+        var i: int = 0;
+        while i < len(self.outbox) {
+            var env: Envelope = self.outbox[i];
+            if peer.enqueue(env.clone_env()) {
+                delivered += 1;
+            }
+            i += 1;
+        }
+        peer.process_inbox();
+        return delivered;
+    }
+
+    # asyncio run_loop adaptation: deterministic synchronous rounds.
+    fn run_rounds(self, rounds: int) -> int {
+        self.hook("run_rounds");
+        var total: int = 0;
+        var r: int = 0;
+        while r < rounds {
+            var i: int = 0;
+            while i < len(self.peers) {
+                total += self.gossip_to(self.peers[i]);
+                i += 1;
+            }
+            r += 1;
+        }
+        return total;
+    }
+
+    fn read_key(self, key_name: str) -> str {
+        if map_contains(self.registers, key_name) {
+            var reg: LWWRegister = self.registers[key_name];
+            return reg.read();
+        }
+        return "";
+    }
+}
+
+# Scenario driver: builds the cluster, injects chaos (node down),
+# heals it, and proves convergence of every key on every node.
+class Orchestrator {
+    var nodes: List<ClusterNode>;
+    var registry: NodeRegistry;
+    var ring: ConsistentHashRing;
+
+    fn __init__(self) {
+        var empty_nodes: List<ClusterNode> = [];
+        self.nodes = empty_nodes;
+        self.registry = NodeRegistry();
+        self.ring = ConsistentHashRing(32);
+    }
+
+    fn add_node(self, node_id: str, policy: WritePolicy, hooks: HookRegistry) {
+        var node: ClusterNode = ClusterNode(node_id, policy, hooks);
+        list_append(self.nodes, node);
+        self.registry.register(node);
+        self.ring.add_node(node_id);
+    }
+
+    fn connect_all(self) {
+        var i: int = 0;
+        while i < len(self.nodes) {
+            var j: int = 0;
+            while j < len(self.nodes) {
+                if i != j {
+                    var node: ClusterNode = self.nodes[i];
+                    list_append(node.peers, self.nodes[j]);
+                }
+                j += 1;
+            }
+            i += 1;
+        }
+    }
+
+    fn converged_on(self, key_name: str) -> bool {
+        if len(self.nodes) == 0 {
+            return true;
+        }
+        var first: ClusterNode = self.nodes[0];
+        var expected: str = first.read_key(key_name);
+        var i: int = 1;
+        while i < len(self.nodes) {
+            var node: ClusterNode = self.nodes[i];
+            if node.read_key(key_name) != expected {
+                return false;
+            }
+            i += 1;
+        }
+        return true;
+    }
+
+    fn simulate(self, rounds: int) -> str {
+        var report: str = "";
+        with ExecutionFrame("simulation") as frame {
+            var frame_ref: ExecutionFrame = frame;
+            var r: int = 0;
+            while r < rounds {
+                frame_ref.tick();
+                if r == 1 and len(self.nodes) > 1 {
+                    var victim: ClusterNode = self.nodes[1];
+                    victim.down = true;
+                    report = report + "chaos: " + victim.id + " down at round " + int_to_str(r) + ";";
+                }
+                if r == 3 and len(self.nodes) > 1 {
+                    var healed: ClusterNode = self.nodes[1];
+                    healed.down = false;
+                    report = report + " heal: " + healed.id + " up at round " + int_to_str(r) + ";";
+                }
+                var i: int = 0;
+                while i < len(self.nodes) {
+                    var node: ClusterNode = self.nodes[i];
+                    if !node.down {
+                        node.write_key("alpha", "v" + int_to_str(r) + "-" + node.id);
+                        node.write_key("beta", "b" + int_to_str(r));
+                    }
+                    i += 1;
+                }
+                var j: int = 0;
+                while j < len(self.nodes) {
+                    var sender: ClusterNode = self.nodes[j];
+                    if !sender.down {
+                        sender.run_rounds(1);
+                    }
+                    j += 1;
+                }
+                r += 1;
+            }
+            assert(frame_ref.exited == false);
+            var alpha_ok: bool = self.converged_on("alpha");
+            var beta_ok: bool = self.converged_on("beta");
+            if alpha_ok and beta_ok {
+                report = report + " converged: alpha,beta on " + int_to_str(len(self.nodes)) + " nodes";
+            } else {
+                report = report + " DIVERGED alpha=" + bool_to_str(alpha_ok) + " beta=" + bool_to_str(beta_ok);
+            }
+        }
+        return report;
+    }
+}
+
+fn bool_to_str(flag: bool) -> str {
+    if flag {
+        return "true";
+    }
+    return "false";
+}
+
+fn main() {
+    # --- unit checks mirroring the Python component tests ---
+    var vc_a: VectorClock = VectorClock("a");
+    vc_a.tick();
+    vc_a.tick();
+    var vc_b: VectorClock = VectorClock("b");
+    vc_b.tick();
+    assert(vc_a.concurrent_with(vc_b));
+    assert(vc_a.partial_cmp(vc_b) == 2);
+    var vc_merged: VectorClock = vc_a.snapshot();
+    assert(vc_merged.merge_from(vc_b));
+    assert(vc_merged.at("a") == 2 and vc_merged.at("b") == 1);
+    assert(!vc_merged.merge_from(vc_b));
+
+    var env: Envelope = Envelope(Kind.DATA, "a", "k", "v", 1, vc_a);
+    assert(len(env.digest()) == 16);
+    assert(env.digest() == env.clone_env().digest());
+
+    var reg: LWWRegister = LWWRegister("", 0, "");
+    assert(reg.write("x", 1, "a"));
+    assert(!reg.write("y", 1, "a"));
+    assert(reg.write("z", 1, "b"));
+    assert(reg.read() == "z");
+
+    var ring: ConsistentHashRing = ConsistentHashRing(32);
+    ring.add_node("n1");
+    ring.add_node("n2");
+    ring.add_node("n3");
+    var owner: str = ring.get_node("user-42");
+    assert(owner == "n1" or owner == "n2" or owner == "n3");
+    assert(ring.get_node("user-42") == owner);
+
+    var limiter: SlidingWindowRateLimiter = SlidingWindowRateLimiter(2, 1000);
+    assert(limiter.allow(0));
+    assert(limiter.allow(100));
+    assert(!limiter.allow(200));
+    assert(limiter.allow(1200));
+
+    var breaker: CircuitBreaker = CircuitBreaker(2, 500);
+    assert(breaker.allow(0));
+    breaker.record_failure(0);
+    breaker.record_failure(10);
+    assert(!breaker.allow(100));
+    assert(breaker.allow(600));
+    assert(breaker.state == BreakerState.HALF_OPEN);
+    breaker.record_success();
+    assert(breaker.state == BreakerState.CLOSED);
+
+    var policies: PolicyRegistry = PolicyRegistry();
+    policies.register("lww", LWWPolicy());
+    assert(policies.get("lww").name() == "lww");
+
+    var sink: EnvelopeSink = EnvelopeSink();
+    sink.push(env);
+    sink.close();
+    assert(len(sink.collected) == 1);
+
+    # --- full simulation: chaos at round 1, heal at round 3 ---
+    var hooks: HookRegistry = HookRegistry();
+    var orchestrator: Orchestrator = Orchestrator();
+    orchestrator.add_node("node-a", policies.get("lww"), hooks);
+    orchestrator.add_node("node-b", policies.get("lww"), hooks);
+    orchestrator.add_node("node-c", policies.get("lww"), hooks);
+    orchestrator.connect_all();
+    var report: str = orchestrator.simulate(5);
+    print(report);
+    assert(str_contains(report, "converged"));
+    assert(str_contains(report, "chaos: node-b down"));
+    assert(str_contains(report, "heal: node-b up"));
+    assert(orchestrator.converged_on("alpha"));
+    assert(orchestrator.converged_on("beta"));
+    assert(len(orchestrator.registry.get("node-a").read_key("alpha")) > 0);
+    assert(hooks.count_of("write_key") > 0);
+    assert(hooks.count_of("gossip_to") > 0);
+    print("CLUSTER_OK");
+}

@@ -1,0 +1,43 @@
+class Animal {
+    var name: str;
+    var count: int;
+
+    fn __init__(self, name: str) {
+        self.name = name;
+    }
+
+    fn speak(self) -> str {
+        return self.name + " makes a sound";
+    }
+
+    fn add_count(self, amount: int) -> int {
+        self.count += amount;
+        return self.count;
+    }
+}
+
+class Dog(Animal) {
+    fn speak(self) -> str {
+        return self.name + " says woof";
+    }
+}
+
+fn class_collection_iteration() -> int {
+    let animals: List<Animal> = [Animal("Milo")];
+    var total: int = 0;
+    for animal in animals {
+        if animal.speak() == "Milo makes a sound" {
+            total = total + animal.add_count(2);
+        }
+    }
+    return total;
+}
+
+fn main() {
+    let animal = Animal("Milo");
+    let dog = Dog("Rex");
+    assert(dog.add_count(5) == 5);
+    assert(class_collection_iteration() == 2);
+    print(animal.speak());
+    print(dog.speak());
+}

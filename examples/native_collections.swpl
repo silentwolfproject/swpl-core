@@ -1,0 +1,20 @@
+fn main() -> int {
+    var values: List<int> = [10, 20, 30];
+    values[1] = 25;
+
+    for value in values {
+        print(value);
+    }
+
+    for value in 3..=1 {
+        print(value);
+    }
+
+    var scores: Map<int, int> = {1: 100, 2: 200};
+    scores[2] = 250;
+    for key in scores {
+        print(scores[key]);
+    }
+
+    return 0;
+}

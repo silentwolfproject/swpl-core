@@ -1,0 +1,51 @@
+# Arithmetic, comparison, logical, bitwise, range, and assignment operators.
+fn main() {
+    let a: int = 12;
+    let b: int = 5;
+
+    let sum = a + b;
+    let difference = a - b;
+    let product = a * b;
+    let quotient = a / b;
+    let floor_quotient = a // b;
+    let remainder = a % b;
+    let power = a ** 2;
+
+    let equal = a == b;
+    let not_equal = a != b;
+    let less = a < b;
+    let less_equal = a <= b;
+    let greater = a > b;
+    let greater_equal = a >= b;
+
+    let logic = (a > 0) and (b > 0) or false;
+    let bits = (a & b) | (a ^ b);
+    let shifted = (a << 1) >> 1;
+    let sequence = 0..=10;
+
+    var mutable_value = 1.0;
+    mutable_value += 2;
+    mutable_value -= 1;
+    mutable_value *= 3;
+    mutable_value /= 2;
+    mutable_value %= 4;
+
+    print(sum);
+    print(difference);
+    print(product);
+    print(quotient);
+    print(floor_quotient);
+    print(remainder);
+    print(power);
+    print(equal);
+    print(not_equal);
+    print(less);
+    print(less_equal);
+    print(greater);
+    print(greater_equal);
+    print(logic);
+    print(bits);
+    print(shifted);
+    print(sequence);
+    print(mutable_value);
+}

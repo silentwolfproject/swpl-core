@@ -1,0 +1,12 @@
+fn main() {
+    var names: List<str> = ["Ada", "Grace", "Margaret"];
+    names[1] = "Hopper";
+    for name in names {
+        print(name);
+    }
+
+    var labels: Map<int, str> = {1: "one", 2: "two"};
+    labels[2] = "second";
+    print(labels[1]);
+    print(labels[2]);
+}

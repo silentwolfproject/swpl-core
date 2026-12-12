@@ -1,0 +1,2098 @@
+# tkinter foundation, modeled on Python's tkinter module. Widgets
+# form a real object tree with Python-compatible class/method names,
+# variables, geometry managers (pack/grid/place), bindings and an
+# event queue, and `render()` draws the tree as text (the same
+# approach the `rich` library takes). When the build links libtcl/
+# libtk and a display is reachable, every widget is also a genuine
+# native Tk window: native events fire SWPL callbacks through the
+# runtime bridge, and `Tk.mainloop()` runs the real Tk event loop
+# (blocking, like CPython) until quit()/window close. Without a
+# display (CI, servers) the module falls back to the deterministic
+# headless model: `mainloop()` drains the synthetic event queue and
+# `update()` processes queued events, driven by `event_generate()`.
+#
+# SWPL adaptations of Python facilities with no SWPL equivalent:
+#   * callbacks (`command=`, `bind()`) are Command objects (SWPL has
+#     no first-class functions); subclass Command and override
+#     execute(), mirroring selenium's Condition pattern.
+#   * widget options are stored as strings in an option map
+#     (`set_option`/`cget`); typed fields (Label.text, Button.text,
+#     ...) are the primary API, as in Python's attributes.
+#   * `Button(command=None)` is spelled with a no-op default
+#     `Command()`; `Checkbutton`/`Radiobutton` take their variable
+#     as a required positional (typed SWPL cannot compare objects
+#     with None), `Radiobutton(master, variable, text, value)`.
+#   * `bindtags` and multi-event sequences are not in this
+#     foundation; the synthetic queue is FIFO. `after()` timers are
+#     real Tcl timers natively and deterministic root-queued timers
+#     headless.
+#
+# Constants (Python tkinter module attributes):
+var END: str = "end";
+var X: str = "x";
+var Y: str = "y";
+var BOTH: str = "both";
+var LEFT: str = "left";
+var RIGHT: str = "right";
+var TOP: str = "top";
+var BOTTOM: str = "bottom";
+var CENTER: str = "center";
+var NORMAL: str = "normal";
+var DISABLED: str = "disabled";
+var ACTIVE: str = "active";
+var HORIZONTAL: str = "horizontal";
+var VERTICAL: str = "vertical";
+var RAISED: str = "raised";
+var SUNKEN: str = "sunken";
+var GROOVE: str = "groove";
+var RIDGE: str = "ridge";
+var SOLID: str = "solid";
+var FLAT: str = "flat";
+var EW: str = "ew";
+var NS: str = "ns";
+var NSEW: str = "nsew";
+var W: str = "w";
+var E: str = "e";
+var N: str = "n";
+var S: str = "s";
+var NE: str = "ne";
+var NW: str = "nw";
+var SE: str = "se";
+var SW: str = "sw";
+var INSIDE: str = "inside";
+var OUTSIDE: str = "outside";
+var CHAR: str = "char";
+var WORD: str = "word";
+var SINGLE: str = "single";
+var BROWSE: str = "browse";
+var MULTIPLE: str = "multiple";
+var EXTENDED: str = "extended";
+var COMMAND_KIND: str = "command";
+var CASCADE: str = "cascade";
+var CHECK_KIND: str = "check";
+var RADIO_KIND: str = "radio";
+var SEPARATOR_KIND: str = "separator";
+var INSERT: str = "insert";
+var CURRENT: str = "current";
+var SEL_FIRST: str = "sel.first";
+var SEL_LAST: str = "sel.last";
+var ALL: str = "all";
+
+var _tk_widget_counter: int = 0;
+var _tk_after_counter: int = 0;
+
+# Model kind -> Tcl widget creation command ("" = composite/model-only
+# widget with no direct Tcl counterpart; it stays headless-only rather
+# than crashing on an unknown Tcl command).
+fn _tk_native_command(kind: str) -> str {
+    if kind == "frame" or kind == "ctktabview" or kind == "ctksegmented" {
+        return "frame";
+    }
+    if kind == "label" {
+        return "label";
+    }
+    if kind == "button" {
+        return "button";
+    }
+    if kind == "entry" {
+        return "entry";
+    }
+    if kind == "text" or kind == "ctktextbox" {
+        return "text";
+    }
+    if kind == "checkbutton" {
+        return "checkbutton";
+    }
+    if kind == "radiobutton" {
+        return "radiobutton";
+    }
+    if kind == "scale" {
+        return "scale";
+    }
+    if kind == "listbox" {
+        return "listbox";
+    }
+    if kind == "canvas" {
+        return "canvas";
+    }
+    if kind == "menu" {
+        return "menu";
+    }
+    if kind == "menubutton" or kind == "ctkoptionmenu" {
+        return "menubutton";
+    }
+    if kind == "toplevel" {
+        return "toplevel";
+    }
+    if kind == "scrollbar" {
+        return "scrollbar";
+    }
+    if kind == "spinbox" {
+        return "spinbox";
+    }
+    if kind == "ctkprogress" {
+        return "ttk::progressbar";
+    }
+    if kind == "ctkcombobox" {
+        return "ttk::combobox";
+    }
+    return "";
+}
+
+fn _tk_indent(depth: int) -> str {
+    var out: str = "";
+    var i: int = 0;
+    while i < depth {
+        out = out + "  ";
+        i += 1;
+    }
+    return out;
+}
+
+fn _tk_parse_int_before(text: str, stop_at_x: bool) -> int {
+    var value: int = 0;
+    var seen: bool = false;
+    var i: int = 0;
+    while i < len(text) {
+        var c: str = text[i];
+        var code: int = ord(c);
+        if code >= 48 and code <= 57 {
+            value = value * 10 + (code - 48);
+            seen = true;
+        } else if stop_at_x and c == "x" {
+            break;
+        }
+        i += 1;
+    }
+    if seen {
+        return value;
+    }
+    return 0;
+}
+
+fn _tk_parse_int_after_x(text: str) -> int {
+    var past_x: bool = false;
+    var value: int = 0;
+    var i: int = 0;
+    while i < len(text) {
+        var c: str = text[i];
+        if c == "x" {
+            past_x = true;
+        } else if past_x {
+            var code: int = ord(c);
+            if code >= 48 and code <= 57 {
+                value = value * 10 + (code - 48);
+            } else {
+                break;
+            }
+        }
+        i += 1;
+    }
+    return value;
+}
+
+# Native backend probe: true once a real Tcl/Tk interpreter exists.
+# tk_init() is a one-shot lazy init in the runtime; on a display-less
+# host it returns false and every native path below stays inert.
+fn _tk_native_ready() -> bool {
+    if tk_available() {
+        return true;
+    }
+    return tk_init();
+}
+
+# One queued input event (Python tkinter.Event adaptation).
+class Event {
+    var widget_name: str;
+    var sequence: str;
+    var x: int;
+    var y: int;
+    var keysym: str;
+
+    fn __init__(self, widget_name: str, sequence: str, x: int, y: int, keysym: str) {
+        self.widget_name = widget_name;
+        self.sequence = sequence;
+        self.x = x;
+        self.y = y;
+        self.keysym = keysym;
+    }
+}
+
+# Callback adaptation: Python passes a callable; SWPL passes a
+# Command object. Subclass and override execute().
+class Command {
+    fn execute(self) {
+    }
+
+    fn execute_event(self, event: Event) {
+        self.execute();
+    }
+
+    # Native Tk bridge entry point (invoked from C with one int).
+    fn execute_native(self, arg: int) {
+        self.execute();
+    }
+}
+
+# Shared no-op command + fresh-variable factory, for use as
+# constructor defaults from other modules (direct construction of a
+# foreign class in a default argument fails at runtime).
+var no_op_command: Command = Command();
+
+fn shared_no_op_command() -> Command {
+    return no_op_command;
+}
+
+fn new_string_var() -> StringVar {
+    return StringVar();
+}
+
+# Variable classes (StringVar/IntVar/DoubleVar/BooleanVar). Traces are
+# Command objects fired (with no arguments) on every set(), mirroring
+# Python's trace_add("write", cb) observability.
+class StringVar {
+    var value: str;
+    var traces: List<Command>;
+
+    fn __init__(self, value: str = "") {
+        self.value = value;
+        var empty: List<Command> = [];
+        self.traces = empty;
+    }
+
+    fn get(self) -> str {
+        return self.value;
+    }
+
+    fn set(self, new_value: str) {
+        self.value = new_value;
+        var i: int = 0;
+        while i < len(self.traces) {
+            var trace: Command = self.traces[i];
+            trace.execute();
+            i += 1;
+        }
+    }
+
+    fn trace_add(self, trace: Command) {
+        list_append(self.traces, trace);
+    }
+}
+
+class IntVar {
+    var value: int;
+    var traces: List<Command>;
+
+    fn __init__(self, value: int = 0) {
+        self.value = value;
+        var empty: List<Command> = [];
+        self.traces = empty;
+    }
+
+    fn get(self) -> int {
+        return self.value;
+    }
+
+    fn set(self, new_value: int) {
+        self.value = new_value;
+        var i: int = 0;
+        while i < len(self.traces) {
+            var trace: Command = self.traces[i];
+            trace.execute();
+            i += 1;
+        }
+    }
+
+    fn trace_add(self, trace: Command) {
+        list_append(self.traces, trace);
+    }
+}
+
+class DoubleVar {
+    var value: float;
+    var traces: List<Command>;
+
+    fn __init__(self, value: float = 0.0) {
+        self.value = value;
+        var empty: List<Command> = [];
+        self.traces = empty;
+    }
+
+    fn get(self) -> float {
+        return self.value;
+    }
+
+    fn set(self, new_value: float) {
+        self.value = new_value;
+        var i: int = 0;
+        while i < len(self.traces) {
+            var trace: Command = self.traces[i];
+            trace.execute();
+            i += 1;
+        }
+    }
+
+    fn trace_add(self, trace: Command) {
+        list_append(self.traces, trace);
+    }
+}
+
+class BooleanVar {
+    var value: bool;
+    var traces: List<Command>;
+
+    fn __init__(self, value: bool = false) {
+        self.value = value;
+        var empty: List<Command> = [];
+        self.traces = empty;
+    }
+
+    fn get(self) -> bool {
+        return self.value;
+    }
+
+    fn set(self, new_value: bool) {
+        self.value = new_value;
+        var i: int = 0;
+        while i < len(self.traces) {
+            var trace: Command = self.traces[i];
+            trace.execute();
+            i += 1;
+        }
+    }
+
+    fn trace_add(self, trace: Command) {
+        list_append(self.traces, trace);
+    }
+}
+
+# Base widget (Python tkinter.Misc). Owns the tree wiring, option
+# map, geometry records, bindings and (on the root) the event queue.
+class Widget {
+    var kind: str;
+    var name: str;
+    var master: Widget;
+    var has_master: bool;
+    var children: List<Widget>;
+    var options: Map<str, str>;
+    var bindings: Map<str, Command>;
+    var geom_manager: str;
+    var geom_fill: str;
+    var geom_side: str;
+    var geom_expand: bool;
+    var geom_row: int;
+    var geom_column: int;
+    var geom_x: int;
+    var geom_y: int;
+    var state: str;
+    var event_queue: List<Event>;
+    var destroyed: bool;
+    var tk_path: str;
+    var native_created: bool;
+    var after_ids: List<str>;
+    var after_cmds: List<Command>;
+
+    fn __init__(self, master: Widget, kind: str) {
+        _tk_widget_counter += 1;
+        self.kind = kind;
+        self.name = kind + int_to_str(_tk_widget_counter);
+        self.master = master;
+        self.has_master = true;
+        var empty_children: List<Widget> = [];
+        self.children = empty_children;
+        var empty_options: Map<str, str> = {};
+        self.options = empty_options;
+        var empty_bindings: Map<str, Command> = {};
+        self.bindings = empty_bindings;
+        self.geom_manager = "";
+        self.geom_fill = "";
+        self.geom_side = "";
+        self.geom_expand = false;
+        self.geom_row = 0;
+        self.geom_column = 0;
+        self.geom_x = 0;
+        self.geom_y = 0;
+        self.state = NORMAL;
+        var empty_queue: List<Event> = [];
+        self.event_queue = empty_queue;
+        self.destroyed = false;
+        self.native_created = false;
+        var empty_after_ids: List<str> = [];
+        self.after_ids = empty_after_ids;
+        var empty_after_cmds: List<Command> = [];
+        self.after_cmds = empty_after_cmds;
+        if kind == "tk" {
+            self.tk_path = ".";
+        } else if master.tk_path == "." {
+            self.tk_path = "." + self.name;
+        } else {
+            self.tk_path = master.tk_path + "." + self.name;
+        }
+        if kind != "tk" {
+            list_append(master.children, self);
+        }
+        self._native_create();
+    }
+
+    # Create the genuine Tk widget (when a display is reachable) and
+    # register this object for native event dispatch. The Tcl widget
+    # command names match `kind` exactly (frame, label, button, ...).
+    fn _native_create(self) {
+        if !_tk_native_ready() {
+            return;
+        }
+        if self.kind == "tk" {
+            tk_register_widget(self.tk_path, id(self));
+            self.native_created = true;
+            return;
+        }
+        var cmd: str = _tk_native_command(self.kind);
+        if len(cmd) == 0 {
+            return;
+        }
+        tk_eval(cmd + " " + tk_quote(self.tk_path));
+        tk_register_widget(self.tk_path, id(self));
+        self.native_created = true;
+    }
+
+    fn _native_eval(self, script: str) -> str {
+        if self.native_created {
+            return tk_eval(script);
+        }
+        return "";
+    }
+
+    # Entry point for native events (__swpl_event in the runtime):
+    # rebuild the Python-style Event and dispatch like a synthetic one,
+    # except Button-1 on command widgets (the native -command already
+    # fired, exactly like CPython where the class binding handles it).
+    fn handle_native_event(self, sequence: str, x: int, y: int, keysym: str) {
+        var event: Event = Event(self.name, sequence, x, y, keysym);
+        if map_contains(self.bindings, sequence) {
+            var handler: Command = self.bindings[sequence];
+            handler.execute_event(event);
+        }
+        if sequence == "<Button-1>" {
+            if self.kind == "label" or self.kind == "frame" or self.kind == "canvas" or self.kind == "entry" or self.kind == "text" or self.kind == "listbox" or self.kind == "scale" or self.kind == "menu" {
+                self.invoke();
+            }
+        }
+        if sequence == "<Destroy>" and self.kind == "tk" {
+            var root: Widget = self.find_root();
+            root.quit_flag_native();
+        }
+    }
+
+    fn quit_flag_native(self) {
+    }
+
+    # Pull native state back into the model (subclasses override).
+    fn sync_native(self) {
+    }
+
+    fn sync_tree_native(self) {
+        if self.kind == "tk" and self.destroyed {
+            return;
+        }
+        # After destroy "." (quit/close) every child path is gone:
+        # mark dead widgets inert instead of querying dead Tcl paths.
+        if self.native_created and self.kind != "tk" {
+            if tk_eval("winfo exists " + tk_quote(self.tk_path)) != "1" {
+                self.native_created = false;
+            }
+        }
+        self.sync_native();
+        var i: int = 0;
+        while i < len(self.children) {
+            var child: Widget = self.children[i];
+            child.sync_tree_native();
+            i += 1;
+        }
+    }
+
+    fn find_root(self) -> Widget {
+        var current: Widget = self;
+        while current.has_master {
+            current = current.master;
+        }
+        return current;
+    }
+
+    fn set_option(self, option_name: str, value: str) {
+        self.options[option_name] = value;
+        if self.native_created and self.kind != "tk" {
+            var native_name: str = option_name;
+            if option_name == "bg" {
+                native_name = "background";
+            }
+            if option_name == "fg" {
+                native_name = "foreground";
+            }
+            if option_name == "bd" {
+                native_name = "borderwidth";
+            }
+            if option_name == "text" or option_name == "state" or option_name == "width" or option_name == "height" or option_name == "bg" or option_name == "fg" or option_name == "font" or option_name == "relief" or option_name == "show" or option_name == "anchor" or option_name == "justify" or option_name == "activebackground" or option_name == "selectcolor" or option_name == "troughcolor" or option_name == "background" or option_name == "foreground" or option_name == "borderwidth" or option_name == "bd" or option_name == "cursor" or option_name == "disabledforeground" or option_name == "orient" or option_name == "from" or option_name == "to" or option_name == "length" or option_name == "wraplength" {
+                tk_eval(tk_quote(self.tk_path) + " configure" + " -" + native_name + " " + tk_quote(value));
+            }
+        }
+    }
+
+    # Python configure()/config(): record an option (string form).
+    fn configure(self, option_name: str, value: str) {
+        self.set_option(option_name, value);
+    }
+
+    fn config(self, option_name: str, value: str) {
+        self.set_option(option_name, value);
+    }
+
+    # --- misc (Python tkinter.Misc) ---
+    fn focus_set(self) {
+        if self.native_created {
+            tk_eval("focus " + tk_quote(self.tk_path));
+        }
+    }
+
+    fn focus_get(self) -> str {
+        if self.native_created {
+            return tk_eval("focus");
+        }
+        return "";
+    }
+
+    fn lift(self) {
+        if self.native_created and self.kind != "tk" {
+            tk_eval("raise " + tk_quote(self.tk_path));
+        }
+    }
+
+    fn lower(self) {
+        if self.native_created and self.kind != "tk" {
+            tk_eval("lower " + tk_quote(self.tk_path));
+        }
+    }
+
+    fn winfo_exists(self) -> bool {
+        if self.native_created {
+            if self.kind == "tk" {
+                return tk_eval("winfo exists .") == "1";
+            }
+            return tk_eval("winfo exists " + tk_quote(self.tk_path)) == "1";
+        }
+        return !self.destroyed;
+    }
+
+    fn winfo_width(self) -> int {
+        if self.native_created and self.kind != "tk" {
+            return str_to_int(tk_eval("winfo width " + tk_quote(self.tk_path)));
+        }
+        return 0;
+    }
+
+    fn winfo_height(self) -> int {
+        if self.native_created and self.kind != "tk" {
+            return str_to_int(tk_eval("winfo height " + tk_quote(self.tk_path)));
+        }
+        return 0;
+    }
+
+    fn winfo_x(self) -> int {
+        if self.native_created and self.kind != "tk" {
+            return str_to_int(tk_eval("winfo x " + tk_quote(self.tk_path)));
+        }
+        return 0;
+    }
+
+    fn winfo_y(self) -> int {
+        if self.native_created and self.kind != "tk" {
+            return str_to_int(tk_eval("winfo y " + tk_quote(self.tk_path)));
+        }
+        return 0;
+    }
+
+    fn winfo_ismapped(self) -> bool {
+        if self.native_created and self.kind != "tk" {
+            return tk_eval("winfo ismapped " + tk_quote(self.tk_path)) == "1";
+        }
+        return !self.destroyed;
+    }
+
+    fn update_idletasks(self) -> int {
+        var handled: int = self.process_events();
+        if self.native_created and !self.destroyed {
+            tk_update();
+            self.sync_tree_native();
+        }
+        return handled;
+    }
+
+    # --- timers (Python Misc.after / after_idle / after_cancel) ---
+    # Native: Tcl `after` fires the registered SWPL callback during
+    # update()/mainloop(). Headless: timers are queued on the root and
+    # fired deterministically by update()/mainloop() (ms is recorded,
+    # firing order is scheduling order).
+    fn after(self, ms: int, command: Command) -> str {
+        var root: Widget = self.find_root();
+        if self.native_created {
+            var cmd_name: str = tk_register_callback(id(command), "execute_native", 0);
+            var tid: str = tk_eval("after " + int_to_str(ms) + " " + tk_quote(cmd_name));
+            return tid;
+        }
+        _tk_after_counter += 1;
+        var aid: str = "after#" + int_to_str(_tk_after_counter);
+        list_append(root.after_ids, aid);
+        list_append(root.after_cmds, command);
+        return aid;
+    }
+
+    fn after_idle(self, command: Command) -> str {
+        var root: Widget = self.find_root();
+        if self.native_created {
+            var cmd_name: str = tk_register_callback(id(command), "execute_native", 0);
+            var tid: str = tk_eval("after idle " + tk_quote(cmd_name));
+            return tid;
+        }
+        _tk_after_counter += 1;
+        var aid: str = "after#" + int_to_str(_tk_after_counter);
+        list_append(root.after_ids, aid);
+        list_append(root.after_cmds, command);
+        return aid;
+    }
+
+    fn after_cancel(self, aid: str) {
+        var root: Widget = self.find_root();
+        var kept_ids: List<str> = [];
+        var kept_cmds: List<Command> = [];
+        var i: int = 0;
+        while i < len(root.after_ids) {
+            if root.after_ids[i] != aid {
+                list_append(kept_ids, root.after_ids[i]);
+                list_append(kept_cmds, root.after_cmds[i]);
+            }
+            i += 1;
+        }
+        root.after_ids = kept_ids;
+        root.after_cmds = kept_cmds;
+        if self.native_created {
+            tk_eval("after cancel " + tk_quote(aid));
+        }
+    }
+
+    fn process_afters(self) -> int {
+        var root: Widget = self.find_root();
+        var fired: int = 0;
+        while len(root.after_cmds) > 0 {
+            var cmd: Command = root.after_cmds[0];
+            var rest_ids: List<str> = [];
+            var rest_cmds: List<Command> = [];
+            var i: int = 1;
+            while i < len(root.after_cmds) {
+                list_append(rest_ids, root.after_ids[i]);
+                list_append(rest_cmds, root.after_cmds[i]);
+                i += 1;
+            }
+            root.after_ids = rest_ids;
+            root.after_cmds = rest_cmds;
+            cmd.execute();
+            fired += 1;
+        }
+        return fired;
+    }
+
+    fn cget(self, option_name: str) -> str {
+        if map_contains(self.options, option_name) {
+            return self.options[option_name];
+        }
+        raise RuntimeError("unknown option: " + option_name);
+        return "";
+    }
+
+    fn get_option(self, option_name: str) -> str {
+        if map_contains(self.options, option_name) {
+            return self.options[option_name];
+        }
+        return "";
+    }
+
+    fn winfo_children(self) -> List<Widget> {
+        return self.children;
+    }
+
+    fn winfo_name(self) -> str {
+        return self.name;
+    }
+
+    fn winfo_class(self) -> str {
+        return self.kind;
+    }
+
+    fn find_by_name(self, target_name: str) -> Widget {
+        if self.name == target_name {
+            return self;
+        }
+        var i: int = 0;
+        while i < len(self.children) {
+            var child: Widget = self.children[i];
+            var found: Widget = child.find_by_name(target_name);
+            if found.name == target_name {
+                return found;
+            }
+            i += 1;
+        }
+        return self;
+    }
+
+    # --- geometry managers (recorded; render shows the choice) ---
+    fn pack(self, fill: str = "", side: str = "", expand: bool = false) {
+        self.geom_manager = "pack";
+        self.geom_fill = fill;
+        self.geom_side = side;
+        self.geom_expand = expand;
+        if self.native_created and self.kind != "tk" {
+            var script: str = "pack " + tk_quote(self.tk_path);
+            if len(fill) > 0 {
+                script = script + " -fill " + fill;
+            }
+            if len(side) > 0 {
+                script = script + " -side " + side;
+            }
+            if expand {
+                script = script + " -expand 1";
+            }
+            tk_eval(script);
+        }
+    }
+
+    fn grid(self, row: int = 0, column: int = 0) {
+        self.geom_manager = "grid";
+        self.geom_row = row;
+        self.geom_column = column;
+        if self.native_created and self.kind != "tk" {
+            tk_eval("grid " + tk_quote(self.tk_path) + " -row " + int_to_str(row) + " -column " + int_to_str(column));
+        }
+    }
+
+    fn place(self, x: int = 0, y: int = 0) {
+        self.geom_manager = "place";
+        self.geom_x = x;
+        self.geom_y = y;
+        if self.native_created and self.kind != "tk" {
+            tk_eval("place " + tk_quote(self.tk_path) + " -x " + int_to_str(x) + " -y " + int_to_str(y));
+        }
+    }
+
+    fn pack_forget(self) {
+        if self.geom_manager == "pack" {
+            self.geom_manager = "";
+            if self.native_created {
+                tk_eval("pack forget " + tk_quote(self.tk_path));
+            }
+        }
+    }
+
+    fn grid_forget(self) {
+        if self.geom_manager == "grid" {
+            self.geom_manager = "";
+            if self.native_created {
+                tk_eval("grid forget " + tk_quote(self.tk_path));
+            }
+        }
+    }
+
+    fn place_forget(self) {
+        if self.geom_manager == "place" {
+            self.geom_manager = "";
+            if self.native_created {
+                tk_eval("place forget " + tk_quote(self.tk_path));
+            }
+        }
+    }
+
+    # --- bindings and the event queue ---
+    fn bind(self, sequence: str, command: Command) {
+        self.bindings[sequence] = command;
+        if self.native_created {
+            var script: str = "bind " + tk_quote(self.tk_path) + " " + tk_quote(sequence) + " {__swpl_event " + tk_quote(self.tk_path) + " " + tk_quote(sequence) + " %x %y %K}";
+            tk_eval(script);
+        }
+    }
+
+    fn unbind(self, sequence: str) {
+        map_remove(self.bindings, sequence);
+        if self.native_created {
+            tk_eval("bind " + tk_quote(self.tk_path) + " " + tk_quote(sequence) + " {}");
+        }
+    }
+
+    fn event_generate(self, sequence: str, x: int = 0, y: int = 0, keysym: str = "") {
+        var root: Widget = self.find_root();
+        var event: Event = Event(self.name, sequence, x, y, keysym);
+        list_append(root.event_queue, event);
+    }
+
+    fn invoke(self) {
+    }
+
+    fn dispatch_event(self, event: Event) {
+        if map_contains(self.bindings, event.sequence) {
+            var handler: Command = self.bindings[event.sequence];
+            handler.execute_event(event);
+        }
+        if event.sequence == "<Button-1>" {
+            self.invoke();
+        }
+    }
+
+    # Process every queued event FIFO; returns the count handled.
+    fn process_events(self) -> int {
+        var root: Widget = self.find_root();
+        var handled: int = 0;
+        while len(root.event_queue) > 0 {
+            var event: Event = root.event_queue[0];
+            var rest: List<Event> = [];
+            var i: int = 1;
+            while i < len(root.event_queue) {
+                list_append(rest, root.event_queue[i]);
+                i += 1;
+            }
+            root.event_queue = rest;
+            var target: Widget = root.find_by_name(event.widget_name);
+            target.dispatch_event(event);
+            handled += 1;
+        }
+        handled += root.process_afters();
+        return handled;
+    }
+
+    fn destroy(self) {
+        if self.native_created and self.kind != "tk" {
+            tk_eval("destroy " + tk_quote(self.tk_path));
+            tk_unregister_widget(self.tk_path);
+            self.native_created = false;
+        }
+        self.destroyed = true;
+        if self.has_master {
+            var kept: List<Widget> = [];
+            var i: int = 0;
+            while i < len(self.master.children) {
+                var sibling: Widget = self.master.children[i];
+                if sibling.name != self.name {
+                    list_append(kept, sibling);
+                }
+                i += 1;
+            }
+            self.master.children = kept;
+        }
+    }
+
+    # Text rendering of this widget (subclasses override partially
+    # via describe()).
+    fn describe(self) -> str {
+        return self.kind + " " + self.name;
+    }
+
+    fn geom_suffix(self) -> str {
+        if self.geom_manager == "pack" {
+            var suffix: str = " pack";
+            if len(self.geom_fill) > 0 {
+                suffix = suffix + "(fill=" + self.geom_fill + ")";
+            }
+            if len(self.geom_side) > 0 {
+                suffix = suffix + "(side=" + self.geom_side + ")";
+            }
+            return suffix;
+        }
+        if self.geom_manager == "grid" {
+            return " grid(" + int_to_str(self.geom_row) + "," + int_to_str(self.geom_column) + ")";
+        }
+        if self.geom_manager == "place" {
+            return " place(" + int_to_str(self.geom_x) + "," + int_to_str(self.geom_y) + ")";
+        }
+        return "";
+    }
+
+    fn render_tree(self, depth: int) -> str {
+        var out: str = _tk_indent(depth) + self.describe() + self.geom_suffix();
+        var i: int = 0;
+        while i < len(self.children) {
+            var child: Widget = self.children[i];
+            out = out + "\n" + child.render_tree(depth + 1);
+            i += 1;
+        }
+        return out;
+    }
+
+    fn render(self) -> str {
+        return self.render_tree(0);
+    }
+}
+
+# Top-level window (Python tkinter.Tk).
+class Tk(Widget) {
+    var title_text: str;
+    var width_px: int;
+    var height_px: int;
+    var resizable_w: bool;
+    var resizable_h: bool;
+    var quit_flag: bool;
+
+    fn __init__(self) {
+        super.__init__(self, "tk");
+        self.has_master = false;
+        self.name = ".";
+        self.title_text = "";
+        self.width_px = 200;
+        self.height_px = 200;
+        self.resizable_w = true;
+        self.resizable_h = true;
+        self.quit_flag = false;
+        if self.native_created {
+            tk_eval("wm protocol . WM_DELETE_WINDOW {__swpl_event . <Destroy> 0 0 {}}");
+        }
+    }
+
+    fn native_available(self) -> bool {
+        return tk_available();
+    }
+
+    fn quit_flag_native(self) {
+        self.quit_flag = true;
+        self.destroyed = true;
+        tk_eval("destroy .");
+    }
+
+    fn title(self, text: str = "") -> str {
+        if len(text) > 0 {
+            self.title_text = text;
+            if self.native_created {
+                tk_eval("wm title . " + tk_quote(text));
+            }
+        }
+        return self.title_text;
+    }
+
+    fn set_title(self, text: str) {
+        self.title_text = text;
+        if self.native_created {
+            tk_eval("wm title . " + tk_quote(text));
+        }
+    }
+
+    fn iconify(self) {
+        if self.native_created {
+            tk_eval("wm iconify .");
+        }
+    }
+
+    fn deiconify(self) {
+        if self.native_created {
+            tk_eval("wm deiconify .");
+        }
+    }
+
+    fn withdraw(self) {
+        if self.native_created {
+            tk_eval("wm withdraw .");
+        }
+    }
+
+    fn get_title(self) -> str {
+        return self.title_text;
+    }
+
+    fn geometry(self, spec: str = "") -> str {
+        if len(spec) > 0 {
+            self.width_px = _tk_parse_int_before(spec, true);
+            self.height_px = _tk_parse_int_after_x(spec);
+            if self.native_created {
+                tk_eval("wm geometry . " + spec);
+            }
+        }
+        return int_to_str(self.width_px) + "x" + int_to_str(self.height_px);
+    }
+
+    fn resizable(self, width_flag: bool = true, height_flag: bool = true) {
+        self.resizable_w = width_flag;
+        self.resizable_h = height_flag;
+        if self.native_created {
+            var w: int = 0;
+            var h: int = 0;
+            if width_flag {
+                w = 1;
+            }
+            if height_flag {
+                h = 1;
+            }
+            tk_eval("wm resizable . " + int_to_str(w) + " " + int_to_str(h));
+        }
+    }
+
+    fn describe(self) -> str {
+        return "Tk \"" + self.title_text + "\" " + int_to_str(self.width_px) + "x" + int_to_str(self.height_px);
+    }
+
+    # Drain the synthetic queue first (handlers may enqueue more).
+    # With a native window, then run the real Tk event loop: it
+    # blocks until quit() destroys the window or the user closes it,
+    # exactly like CPython. Headless, it simply returns the count.
+    fn mainloop(self) -> int {
+        self.quit_flag = false;
+        var handled: int = 0;
+        while (len(self.event_queue) > 0 or len(self.after_cmds) > 0) and !self.quit_flag {
+            while len(self.event_queue) > 0 and !self.quit_flag {
+                handled += self.process_one();
+            }
+            if !self.quit_flag {
+                handled += self.process_afters();
+            }
+        }
+        if self.native_created and !self.quit_flag {
+            tk_mainloop();
+            if !self.destroyed {
+                self.sync_tree_native();
+            }
+        }
+        return handled;
+    }
+
+    fn process_one(self) -> int {
+        var event: Event = self.event_queue[0];
+        var rest: List<Event> = [];
+        var i: int = 1;
+        while i < len(self.event_queue) {
+            list_append(rest, self.event_queue[i]);
+            i += 1;
+        }
+        self.event_queue = rest;
+        var target: Widget = self.find_by_name(event.widget_name);
+        target.dispatch_event(event);
+        return 1;
+    }
+
+    fn update(self) -> int {
+        var handled: int = self.process_events();
+        if self.native_created and !self.destroyed {
+            tk_update();
+            self.sync_tree_native();
+        }
+        return handled;
+    }
+
+    fn quit(self) {
+        self.quit_flag = true;
+        self.destroyed = true;
+        var drained: List<Event> = [];
+        self.event_queue = drained;
+        if self.native_created {
+            tk_eval("destroy .");
+        }
+    }
+}
+
+class Frame(Widget) {
+    var border_width: int;
+
+    fn __init__(self, master: Widget, border_width: int = 0) {
+        super.__init__(master, "frame");
+        self.border_width = border_width;
+    }
+
+    fn describe(self) -> str {
+        return "Frame";
+    }
+}
+
+class Label(Widget) {
+    var text: str;
+
+    fn __init__(self, master: Widget, text: str = "") {
+        super.__init__(master, "label");
+        self.text = text;
+        self.set_option("text", text);
+    }
+
+    fn set_text(self, text: str) {
+        self.text = text;
+        self.set_option("text", text);
+    }
+
+    fn sync_native(self) {
+        if self.native_created {
+            var shown: str = tk_eval(tk_quote(self.tk_path) + " cget -text");
+            if shown != self.text {
+                tk_eval(tk_quote(self.tk_path) + " configure" + " -text " + tk_quote(self.text));
+            }
+        }
+    }
+
+    fn describe(self) -> str {
+        return "Label \"" + self.text + "\"";
+    }
+}
+
+class Button(Widget) {
+    var text: str;
+    var command: Command;
+
+    fn __init__(self, master: Widget, text: str = "", command: Command = Command()) {
+        super.__init__(master, "button");
+        self.text = text;
+        self.command = command;
+        self.set_option("text", text);
+        if self.native_created {
+            var cmd_name: str = tk_register_callback(id(command), "execute_native", 0);
+            tk_eval(tk_quote(self.tk_path) + " configure" + " -command " + tk_quote(cmd_name));
+        }
+    }
+
+    fn invoke(self) {
+        var cmd: Command = self.command;
+        cmd.execute();
+    }
+
+    fn set_text(self, text: str) {
+        self.text = text;
+        self.set_option("text", text);
+    }
+
+    fn sync_native(self) {
+        if self.native_created {
+            var shown: str = tk_eval(tk_quote(self.tk_path) + " cget -text");
+            if shown != self.text {
+                tk_eval(tk_quote(self.tk_path) + " configure" + " -text " + tk_quote(self.text));
+            }
+        }
+    }
+
+    fn describe(self) -> str {
+        return "Button \"" + self.text + "\"";
+    }
+}
+
+class Entry(Widget) {
+    var content: str;
+    var show: str;
+    var sel_first: int;
+    var sel_last: int;
+    var cursor: int;
+
+    fn __init__(self, master: Widget, show: str = "") {
+        super.__init__(master, "entry");
+        self.content = "";
+        self.show = show;
+        self.sel_first = -1;
+        self.sel_last = -1;
+        self.cursor = 0;
+        if len(show) > 0 {
+            self.set_option("show", show);
+        }
+    }
+
+    fn get(self) -> str {
+        return self.content;
+    }
+
+    # index -1 means END (Python's END), matching tkinter spelling.
+    fn insert(self, index: int, text: str) {
+        var at: int = index;
+        if at < 0 or at > len(self.content) {
+            at = len(self.content);
+        }
+        var out: str = "";
+        var i: int = 0;
+        while i < at {
+            out = out + self.content[i];
+            i += 1;
+        }
+        out = out + text;
+        var j: int = at;
+        while j < len(self.content) {
+            out = out + self.content[j];
+            j += 1;
+        }
+        self.content = out;
+        if self.native_created {
+            tk_eval(tk_quote(self.tk_path) + " insert " + int_to_str(at) + " " + tk_quote(text));
+        }
+    }
+
+    fn sync_native(self) {
+        if self.native_created {
+            self.content = tk_eval(tk_quote(self.tk_path) + " get");
+        }
+    }
+
+    fn insert_end(self, text: str) {
+        self.insert(-1, text);
+    }
+
+    fn delete(self, first: int, last: int = -1) {
+        var stop: int = last;
+        if stop < 0 {
+            stop = len(self.content);
+        }
+        var out: str = "";
+        var i: int = 0;
+        while i < len(self.content) {
+            if i < first or i >= stop {
+                out = out + self.content[i];
+            }
+            i += 1;
+        }
+        self.content = out;
+        if self.native_created {
+            tk_eval(tk_quote(self.tk_path) + " delete " + int_to_str(first) + " " + int_to_str(stop));
+        }
+    }
+
+    fn icursor(self, index: int) {
+        self.cursor = index;
+        if self.native_created {
+            tk_eval(tk_quote(self.tk_path) + " icursor " + int_to_str(index));
+        }
+    }
+
+    fn get_cursor(self) -> int {
+        return self.cursor;
+    }
+
+    fn select_range(self, first: int, last: int) {
+        self.sel_first = first;
+        self.sel_last = last;
+        if self.native_created {
+            tk_eval(tk_quote(self.tk_path) + " selection range " + int_to_str(first) + " " + int_to_str(last));
+        }
+    }
+
+    fn selection_get(self) -> str {
+        if self.sel_first < 0 {
+            return "";
+        }
+        var out: str = "";
+        var i: int = self.sel_first;
+        while i < self.sel_last and i < len(self.content) {
+            out = out + self.content[i];
+            i += 1;
+        }
+        return out;
+    }
+
+    fn selection_clear(self) {
+        self.sel_first = -1;
+        self.sel_last = -1;
+        if self.native_created {
+            tk_eval(tk_quote(self.tk_path) + " selection clear");
+        }
+    }
+
+    fn describe(self) -> str {
+        if len(self.show) > 0 {
+            var masked: str = "";
+            var i: int = 0;
+            while i < len(self.content) {
+                masked = masked + self.show;
+                i += 1;
+            }
+            return "Entry \"" + masked + "\"";
+        }
+        return "Entry \"" + self.content + "\"";
+    }
+}
+
+class Text(Widget) {
+    var content: str;
+
+    fn __init__(self, master: Widget) {
+        super.__init__(master, "text");
+        self.content = "";
+    }
+
+    fn insert_end(self, text: str) {
+        self.content = self.content + text;
+        if self.native_created {
+            tk_eval(tk_quote(self.tk_path) + " insert end " + tk_quote(text));
+        }
+    }
+
+    fn sync_native(self) {
+        if self.native_created {
+            self.content = tk_eval(tk_quote(self.tk_path) + " get 1.0 end-1c");
+        }
+    }
+
+    fn get_text(self) -> str {
+        return self.content;
+    }
+
+    # Character-range substring (Python Text.get(index1, index2) with
+    # SWPL flat character indices instead of "line.char" strings).
+    fn get_at(self, first: int, last: int) -> str {
+        var out: str = "";
+        var i: int = first;
+        while i < last and i < len(self.content) {
+            if i >= 0 {
+                out = out + self.content[i];
+            }
+            i += 1;
+        }
+        return out;
+    }
+
+    fn delete(self, first: int, last: int = -1) {
+        var stop: int = last;
+        if stop < 0 {
+            stop = len(self.content);
+        }
+        var out: str = "";
+        var i: int = 0;
+        while i < len(self.content) {
+            if i < first or i >= stop {
+                out = out + self.content[i];
+            }
+            i += 1;
+        }
+        self.content = out;
+        if self.native_created {
+            tk_eval(tk_quote(self.tk_path) + " delete 1.0+" + int_to_str(first) + "c 1.0+" + int_to_str(stop) + "c");
+        }
+    }
+
+    fn insert_at(self, index: int, text: str) {
+        var at: int = index;
+        if at < 0 or at > len(self.content) {
+            at = len(self.content);
+        }
+        var out: str = "";
+        var i: int = 0;
+        while i < at {
+            out = out + self.content[i];
+            i += 1;
+        }
+        out = out + text;
+        var j: int = at;
+        while j < len(self.content) {
+            out = out + self.content[j];
+            j += 1;
+        }
+        self.content = out;
+        if self.native_created {
+            tk_eval(tk_quote(self.tk_path) + " insert 1.0+" + int_to_str(at) + "c " + tk_quote(text));
+        }
+    }
+
+    fn describe(self) -> str {
+        return "Text \"" + self.content + "\"";
+    }
+}
+
+class Checkbutton(Widget) {
+    var text: str;
+    var variable: BooleanVar;
+    var on_value: bool;
+    var off_value: bool;
+    var tcl_var: str;
+
+    fn __init__(self, master: Widget, variable: BooleanVar, text: str = "", on_value: bool = true, off_value: bool = false) {
+        super.__init__(master, "checkbutton");
+        self.text = text;
+        self.variable = variable;
+        self.on_value = on_value;
+        self.off_value = off_value;
+        self.tcl_var = "::swpl_" + self.name;
+        self.set_option("text", text);
+        if self.native_created {
+            var initial: int = 0;
+            var v0: BooleanVar = variable;
+            if v0.get() == on_value {
+                initial = 1;
+            }
+            tk_eval("set " + tk_quote(self.tcl_var) + " " + int_to_str(initial));
+            var cmd_name: str = tk_register_callback(id(self), "native_toggled", 0);
+            tk_eval(tk_quote(self.tk_path) + " configure" + " -variable " + tk_quote(self.tcl_var) + " -onvalue 1 -offvalue 0 -command " + tk_quote(cmd_name));
+        }
+    }
+
+    fn _native_sync_var(self) {
+        if self.native_created {
+            var v: BooleanVar = self.variable;
+            var val: int = 0;
+            if v.get() == self.on_value {
+                val = 1;
+            }
+            tk_eval("set " + tk_quote(self.tcl_var) + " " + int_to_str(val));
+        }
+    }
+
+    fn native_toggled(self, arg: int) {
+        self.toggle();
+    }
+
+    fn sync_native(self) {
+        self._native_sync_var();
+    }
+
+    fn select(self) {
+        var v: BooleanVar = self.variable;
+        v.set(self.on_value);
+        self._native_sync_var();
+    }
+
+    fn deselect(self) {
+        var v: BooleanVar = self.variable;
+        v.set(self.off_value);
+        self._native_sync_var();
+    }
+
+    fn toggle(self) {
+        var v: BooleanVar = self.variable;
+        v.set(!v.get());
+        self._native_sync_var();
+    }
+
+    fn invoke(self) {
+        self.toggle();
+    }
+
+    fn describe(self) -> str {
+        var mark: str = " ";
+        var v: BooleanVar = self.variable;
+        if v.get() == self.on_value {
+            mark = "x";
+        }
+        return "Checkbutton [" + mark + "] \"" + self.text + "\"";
+    }
+}
+
+class Radiobutton(Widget) {
+    var text: str;
+    var variable: StringVar;
+    var value: str;
+    var tcl_var: str;
+
+    fn __init__(self, master: Widget, variable: StringVar, text: str = "", value: str = "") {
+        super.__init__(master, "radiobutton");
+        self.text = text;
+        self.variable = variable;
+        self.value = value;
+        self.tcl_var = "::swpl_" + self.name;
+        self.set_option("text", text);
+        if self.native_created {
+            var v0: StringVar = variable;
+            tk_eval("set " + tk_quote(self.tcl_var) + " " + tk_quote(v0.get()));
+            var cmd_name: str = tk_register_callback(id(self), "native_selected", 0);
+            tk_eval(tk_quote(self.tk_path) + " configure" + " -variable " + tk_quote(self.tcl_var) + " -value " + tk_quote(value) + " -command " + tk_quote(cmd_name));
+        }
+    }
+
+    fn native_selected(self, arg: int) {
+        self.select();
+    }
+
+    fn sync_native(self) {
+        if self.native_created {
+            var v: StringVar = self.variable;
+            tk_eval("set " + tk_quote(self.tcl_var) + " " + tk_quote(v.get()));
+        }
+    }
+
+    fn select(self) {
+        var v: StringVar = self.variable;
+        v.set(self.value);
+        if self.native_created {
+            tk_eval("set " + tk_quote(self.tcl_var) + " " + tk_quote(self.value));
+        }
+    }
+
+    fn invoke(self) {
+        self.select();
+    }
+
+    fn describe(self) -> str {
+        var mark: str = " ";
+        var v: StringVar = self.variable;
+        if v.get() == self.value {
+            mark = "*";
+        }
+        return "Radiobutton (" + mark + ") \"" + self.text + "\"";
+    }
+}
+
+class Scale(Widget) {
+    var min_value: float;
+    var max_value: float;
+    var current: float;
+
+    fn __init__(self, master: Widget, min_value: float = 0.0, max_value: float = 100.0) {
+        super.__init__(master, "scale");
+        self.min_value = min_value;
+        self.max_value = max_value;
+        self.current = min_value;
+        if self.native_created {
+            tk_eval(tk_quote(self.tk_path) + " configure" + " -from " + float_to_str(min_value) + " -to " + float_to_str(max_value));
+        }
+    }
+
+    fn sync_native(self) {
+        if self.native_created {
+            self.current = str_to_float(tk_eval(tk_quote(self.tk_path) + " get"));
+        }
+    }
+
+    fn set(self, new_value: float) {
+        if new_value < self.min_value {
+            self.current = self.min_value;
+        } else if new_value > self.max_value {
+            self.current = self.max_value;
+        } else {
+            self.current = new_value;
+        }
+        if self.native_created {
+            tk_eval(tk_quote(self.tk_path) + " set " + float_to_str(self.current));
+        }
+    }
+
+    fn get(self) -> float {
+        return self.current;
+    }
+
+    fn describe(self) -> str {
+        return "Scale " + float_to_str(self.current);
+    }
+}
+
+class Listbox(Widget) {
+    var items: List<str>;
+    var selected: int;
+
+    fn __init__(self, master: Widget) {
+        super.__init__(master, "listbox");
+        var empty: List<str> = [];
+        self.items = empty;
+        self.selected = -1;
+    }
+
+    fn insert_end(self, text: str) {
+        list_append(self.items, text);
+        if self.native_created {
+            tk_eval(tk_quote(self.tk_path) + " insert end " + tk_quote(text));
+        }
+    }
+
+    fn sync_native(self) {
+        if self.native_created {
+            var count: int = str_to_int(tk_eval(tk_quote(self.tk_path) + " size"));
+            var rebuilt: List<str> = [];
+            var i: int = 0;
+            while i < count {
+                list_append(rebuilt, tk_eval(tk_quote(self.tk_path) + " get " + int_to_str(i)));
+                i += 1;
+            }
+            self.items = rebuilt;
+        }
+    }
+
+    fn size(self) -> int {
+        return len(self.items);
+    }
+
+    fn get(self, index: int) -> str {
+        if index >= 0 and index < len(self.items) {
+            return self.items[index];
+        }
+        return "";
+    }
+
+    fn selection_set(self, index: int) {
+        self.selected = index;
+        if self.native_created {
+            tk_eval(tk_quote(self.tk_path) + " selection set " + int_to_str(index));
+        }
+    }
+
+    fn selection_clear(self) {
+        self.selected = -1;
+        if self.native_created {
+            tk_eval(tk_quote(self.tk_path) + " selection clear");
+        }
+    }
+
+    fn curselection(self) -> int {
+        return self.selected;
+    }
+
+    fn delete(self, index: int) {
+        var kept: List<str> = [];
+        var i: int = 0;
+        while i < len(self.items) {
+            if i != index {
+                list_append(kept, self.items[i]);
+            }
+            i += 1;
+        }
+        self.items = kept;
+        if self.selected == index {
+            self.selected = -1;
+        }
+        if self.native_created {
+            tk_eval(tk_quote(self.tk_path) + " delete " + int_to_str(index));
+        }
+    }
+
+    fn activate(self, index: int) {
+        if self.native_created {
+            tk_eval(tk_quote(self.tk_path) + " activate " + int_to_str(index));
+        }
+    }
+
+    fn describe(self) -> str {
+        var out: str = "Listbox[";
+        var i: int = 0;
+        while i < len(self.items) {
+            if i > 0 {
+                out = out + ", ";
+            }
+            if i == self.selected {
+                out = out + "*" + self.items[i];
+            } else {
+                out = out + self.items[i];
+            }
+            i += 1;
+        }
+        return out + "]";
+    }
+}
+
+# Canvas: drawing items are recorded as spec strings; ids are
+# sequential per canvas, exactly like Python's item ids.
+class Canvas(Widget) {
+    var width_px: int;
+    var height_px: int;
+    var specs: List<str>;
+    var ids: List<int>;
+    var next_id: int;
+
+    fn __init__(self, master: Widget, width_px: int = 200, height_px: int = 200) {
+        super.__init__(master, "canvas");
+        self.width_px = width_px;
+        self.height_px = height_px;
+        var empty_specs: List<str> = [];
+        self.specs = empty_specs;
+        var empty_ids: List<int> = [];
+        self.ids = empty_ids;
+        self.next_id = 1;
+        if self.native_created {
+            tk_eval(tk_quote(self.tk_path) + " configure" + " -width " + int_to_str(width_px) + " -height " + int_to_str(height_px));
+        }
+    }
+
+    fn _add_spec(self, spec: str) -> int {
+        var item_id: int = self.next_id;
+        self.next_id += 1;
+        list_append(self.ids, item_id);
+        list_append(self.specs, spec);
+        return item_id;
+    }
+
+    fn create_rectangle(self, x1: int, y1: int, x2: int, y2: int, fill: str = "") -> int {
+        var spec: str = "rectangle " + int_to_str(x1) + " " + int_to_str(y1) + " " + int_to_str(x2) + " " + int_to_str(y2);
+        if len(fill) > 0 {
+            spec = spec + " fill=" + fill;
+        }
+        var rect_id: int = self._add_spec(spec);
+        if self.native_created {
+            var cmd: str = tk_quote(self.tk_path) + " create rectangle " + int_to_str(x1) + " " + int_to_str(y1) + " " + int_to_str(x2) + " " + int_to_str(y2);
+            if len(fill) > 0 {
+                cmd = cmd + " -fill " + tk_quote(fill);
+            }
+            tk_eval(cmd);
+        }
+        return rect_id;
+    }
+
+    fn create_oval(self, x1: int, y1: int, x2: int, y2: int, fill: str = "") -> int {
+        var spec: str = "oval " + int_to_str(x1) + " " + int_to_str(y1) + " " + int_to_str(x2) + " " + int_to_str(y2);
+        if len(fill) > 0 {
+            spec = spec + " fill=" + fill;
+        }
+        var oval_id: int = self._add_spec(spec);
+        if self.native_created {
+            var cmd: str = tk_quote(self.tk_path) + " create oval " + int_to_str(x1) + " " + int_to_str(y1) + " " + int_to_str(x2) + " " + int_to_str(y2);
+            if len(fill) > 0 {
+                cmd = cmd + " -fill " + tk_quote(fill);
+            }
+            tk_eval(cmd);
+        }
+        return oval_id;
+    }
+
+    fn create_line(self, points: List<int>) -> int {
+        var spec: str = "line";
+        var i: int = 0;
+        while i < len(points) {
+            spec = spec + " " + int_to_str(points[i]);
+            i += 1;
+        }
+        var line_id: int = self._add_spec(spec);
+        if self.native_created {
+            var cmd: str = tk_quote(self.tk_path) + " create line";
+            var j: int = 0;
+            while j < len(points) {
+                cmd = cmd + " " + int_to_str(points[j]);
+                j += 1;
+            }
+            tk_eval(cmd);
+        }
+        return line_id;
+    }
+
+    fn create_text(self, x: int, y: int, text: str) -> int {
+        var text_id: int = self._add_spec("text " + int_to_str(x) + " " + int_to_str(y) + " \"" + text + "\"");
+        if self.native_created {
+            tk_eval(tk_quote(self.tk_path) + " create text " + int_to_str(x) + " " + int_to_str(y) + " -text " + tk_quote(text));
+        }
+        return text_id;
+    }
+
+    fn coords(self, item_id: int) -> str {
+        var i: int = 0;
+        while i < len(self.ids) {
+            if self.ids[i] == item_id {
+                return self.specs[i];
+            }
+            i += 1;
+        }
+        return "";
+    }
+
+    fn itemconfigure(self, item_id: int, option_name: str, value: str) {
+        var i: int = 0;
+        while i < len(self.ids) {
+            if self.ids[i] == item_id {
+                self.specs[i] = self.specs[i] + " " + option_name + "=" + value;
+            }
+            i += 1;
+        }
+        if self.native_created {
+            tk_eval(tk_quote(self.tk_path) + " itemconfigure " + int_to_str(item_id) + " -" + option_name + " " + tk_quote(value));
+        }
+    }
+
+    fn delete(self, item_id: int) {
+        var kept_specs: List<str> = [];
+        var kept_ids: List<int> = [];
+        var i: int = 0;
+        while i < len(self.ids) {
+            if self.ids[i] != item_id {
+                list_append(kept_ids, self.ids[i]);
+                list_append(kept_specs, self.specs[i]);
+            }
+            i += 1;
+        }
+        self.ids = kept_ids;
+        self.specs = kept_specs;
+        if self.native_created {
+            tk_eval(tk_quote(self.tk_path) + " delete " + int_to_str(item_id));
+        }
+    }
+
+    fn describe(self) -> str {
+        var out: str = "Canvas " + int_to_str(self.width_px) + "x" + int_to_str(self.height_px) + " {";
+        var i: int = 0;
+        while i < len(self.specs) {
+            if i > 0 {
+                out = out + "; ";
+            }
+            out = out + self.specs[i];
+            i += 1;
+        }
+        return out + "}";
+    }
+}
+
+class Menu(Widget) {
+    var labels: List<str>;
+    var commands: List<Command>;
+
+    fn __init__(self, master: Widget) {
+        super.__init__(master, "menu");
+        var empty_labels: List<str> = [];
+        self.labels = empty_labels;
+        var empty_commands: List<Command> = [];
+        self.commands = empty_commands;
+        if self.native_created and master.kind == "tk" {
+            tk_eval(tk_quote(master.tk_path) + " configure" + " -menu " + tk_quote(self.tk_path));
+        }
+    }
+
+    fn add_separator(self) {
+        list_append(self.labels, "---");
+        list_append(self.commands, Command());
+        if self.native_created {
+            tk_eval(tk_quote(self.tk_path) + " add separator");
+        }
+    }
+
+    fn add_cascade(self, label: str, submenu: Menu) {
+        list_append(self.labels, label);
+        list_append(self.commands, Command());
+        if self.native_created {
+            tk_eval(tk_quote(self.tk_path) + " add cascade -label " + tk_quote(label) + " -menu " + tk_quote(submenu.tk_path));
+        }
+    }
+
+    fn add_command(self, label: str, command: Command) {
+        list_append(self.labels, label);
+        list_append(self.commands, command);
+        if self.native_created {
+            var cmd_name: str = tk_register_callback(id(command), "execute_native", 0);
+            tk_eval(tk_quote(self.tk_path) + " add command -label " + tk_quote(label) + " -command " + tk_quote(cmd_name));
+        }
+    }
+
+    fn invoke_item(self, index: int) {
+        if index >= 0 and index < len(self.commands) {
+            var cmd: Command = self.commands[index];
+            cmd.execute();
+        }
+    }
+
+    fn describe(self) -> str {
+        var out: str = "Menu[";
+        var i: int = 0;
+        while i < len(self.labels) {
+            if i > 0 {
+                out = out + ", ";
+            }
+            out = out + self.labels[i];
+            i += 1;
+        }
+        return out + "]";
+    }
+}
+
+# Secondary top-level window (Python tkinter.Toplevel): children
+# parented to it get Tcl paths nested under its toplevel path.
+class Toplevel(Widget) {
+    var title_text: str;
+    var width_px: int;
+    var height_px: int;
+    var resizable_w: bool;
+    var resizable_h: bool;
+
+    fn __init__(self, master: Widget) {
+        super.__init__(master, "toplevel");
+        self.title_text = "";
+        self.width_px = 200;
+        self.height_px = 200;
+        self.resizable_w = true;
+        self.resizable_h = true;
+    }
+
+    fn title(self, text: str = "") -> str {
+        if len(text) > 0 {
+            self.title_text = text;
+            if self.native_created {
+                tk_eval("wm title " + tk_quote(self.tk_path) + " " + tk_quote(text));
+            }
+        }
+        return self.title_text;
+    }
+
+    fn set_title(self, text: str) {
+        self.title_text = text;
+        if self.native_created {
+            tk_eval("wm title " + tk_quote(self.tk_path) + " " + tk_quote(text));
+        }
+    }
+
+    fn geometry(self, spec: str = "") -> str {
+        if len(spec) > 0 {
+            self.width_px = _tk_parse_int_before(spec, true);
+            self.height_px = _tk_parse_int_after_x(spec);
+            if self.native_created {
+                tk_eval("wm geometry " + tk_quote(self.tk_path) + " " + spec);
+            }
+        }
+        return int_to_str(self.width_px) + "x" + int_to_str(self.height_px);
+    }
+
+    fn resizable(self, width_flag: bool = true, height_flag: bool = true) {
+        self.resizable_w = width_flag;
+        self.resizable_h = height_flag;
+        if self.native_created {
+            var w: int = 0;
+            var h: int = 0;
+            if width_flag {
+                w = 1;
+            }
+            if height_flag {
+                h = 1;
+            }
+            tk_eval("wm resizable " + tk_quote(self.tk_path) + " " + int_to_str(w) + " " + int_to_str(h));
+        }
+    }
+
+    fn iconify(self) {
+        if self.native_created {
+            tk_eval("wm iconify " + tk_quote(self.tk_path));
+        }
+    }
+
+    fn deiconify(self) {
+        if self.native_created {
+            tk_eval("wm deiconify " + tk_quote(self.tk_path));
+        }
+    }
+
+    fn describe(self) -> str {
+        return "Toplevel \"" + self.title_text + "\" " + int_to_str(self.width_px) + "x" + int_to_str(self.height_px);
+    }
+}
+
+# Scrollbar (Python tkinter.Scrollbar): orient is "vertical" (default,
+# like Python) or "horizontal".
+class Scrollbar(Widget) {
+    var orient: str;
+    var first_v: float;
+    var last_v: float;
+
+    fn __init__(self, master: Widget, orient: str = "vertical") {
+        super.__init__(master, "scrollbar");
+        self.orient = orient;
+        self.first_v = 0.0;
+        self.last_v = 1.0;
+        if self.native_created {
+            tk_eval(tk_quote(self.tk_path) + " configure" + " -orient " + tk_quote(orient));
+        }
+    }
+
+    fn set(self, first: float, last: float) {
+        self.first_v = first;
+        self.last_v = last;
+        if self.native_created {
+            tk_eval(tk_quote(self.tk_path) + " set " + float_to_str(first) + " " + float_to_str(last));
+        }
+    }
+
+    fn get(self) -> str {
+        if self.native_created {
+            return tk_eval(tk_quote(self.tk_path) + " get");
+        }
+        return float_to_str(self.first_v) + " " + float_to_str(self.last_v);
+    }
+
+    fn describe(self) -> str {
+        return "Scrollbar " + self.orient + " " + float_to_str(self.first_v) + " " + float_to_str(self.last_v);
+    }
+}
+
+# Spinbox over a value list (Python tkinter.Spinbox(database/values
+# spelling): Spinbox(master, values, variable). The variable is a
+# StringVar, like Python's textvariable.
+class Spinbox(Widget) {
+    var values: List<str>;
+    var variable: StringVar;
+    var current: str;
+    var value_index: int;
+    var tcl_var: str;
+
+    fn __init__(self, master: Widget, values: List<str>, variable: StringVar = new_string_var()) {
+        super.__init__(master, "spinbox");
+        self.values = values;
+        self.variable = variable;
+        self.current = "";
+        self.value_index = -1;
+        self.tcl_var = "::swpl_" + self.name;
+        if len(values) > 0 {
+            self.current = values[0];
+            self.value_index = 0;
+            var v: StringVar = variable;
+            v.set(values[0]);
+        }
+        if self.native_created {
+            var list_script: str = tk_quote(self.tk_path) + " configure" + " -textvariable " + tk_quote(self.tcl_var) + " -values [list";
+            var i: int = 0;
+            while i < len(values) {
+                list_script = list_script + " " + tk_quote(values[i]);
+                i += 1;
+            }
+            list_script = list_script + "]";
+            tk_eval(list_script);
+            var v2: StringVar = variable;
+            tk_eval("set " + tk_quote(self.tcl_var) + " " + tk_quote(v2.get()));
+        }
+    }
+
+    fn sync_native(self) {
+        if self.native_created {
+            self.current = tk_eval("set " + tk_quote(self.tcl_var));
+            var v: StringVar = self.variable;
+            v.set(self.current);
+        }
+    }
+
+    fn get(self) -> str {
+        var v: StringVar = self.variable;
+        return v.get();
+    }
+
+    fn set(self, value: str) {
+        var i: int = 0;
+        while i < len(self.values) {
+            if self.values[i] == value {
+                self.value_index = i;
+                self.current = value;
+                var v: StringVar = self.variable;
+                v.set(value);
+                if self.native_created {
+                    tk_eval("set " + tk_quote(self.tcl_var) + " " + tk_quote(value));
+                }
+                return;
+            }
+            i += 1;
+        }
+        raise ValueError("spinbox value not in values: " + value);
+    }
+
+    fn invoke(self) {
+        if len(self.values) == 0 {
+            return;
+        }
+        var next_index: int = self.value_index + 1;
+        if next_index >= len(self.values) {
+            next_index = 0;
+        }
+        self.set(self.values[next_index]);
+    }
+
+    fn describe(self) -> str {
+        var out: str = "Spinbox[";
+        var i: int = 0;
+        while i < len(self.values) {
+            if i > 0 {
+                out = out + ", ";
+            }
+            out = out + self.values[i];
+            i += 1;
+        }
+        return out + "] current=\"" + self.get() + "\"";
+    }
+}
+
+# Convenience factories mirroring the Python spellings most programs
+# use first: Tk(), StringVar(), and a named label/button/entry.
+fn create_root() -> Tk {
+    return Tk();
+}
+
+fn make_label(master: Widget, text: str) -> Label {
+    var label: Label = Label(master, text);
+    label.pack();
+    return label;
+}
+
+fn make_button(master: Widget, text: str, command: Command) -> Button {
+    var button: Button = Button(master, text, command);
+    button.pack();
+    return button;
+}

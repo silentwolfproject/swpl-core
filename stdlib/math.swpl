@@ -1,0 +1,197 @@
+# SWPL-level math API over the native numeric runtime.
+# Modeled on Python's `math` module. The native backend selects integer or
+# floating-point implementations by type. Trig/log functions take floats.
+fn abs(value: int) -> int {
+    return abs(value);
+}
+
+fn abs_float(value: float) -> float {
+    if value < 0.0 {
+        return -value;
+    }
+    return value;
+}
+
+fn sqrt(value: float) -> float {
+    return sqrt(value);
+}
+
+fn floor(value: float) -> int {
+    return floor(value);
+}
+
+fn ceil(value: float) -> int {
+    return ceil(value);
+}
+
+fn min(a: float, b: float) -> float {
+    return min(a, b);
+}
+
+fn max(a: float, b: float) -> float {
+    return max(a, b);
+}
+
+fn min_int(a: int, b: int) -> int {
+    if a < b {
+        return a;
+    }
+    return b;
+}
+
+fn max_int(a: int, b: int) -> int {
+    if a > b {
+        return a;
+    }
+    return b;
+}
+
+fn pi() -> float {
+    return 3.141592653589793;
+}
+
+fn e() -> float {
+    return 2.718281828459045;
+}
+
+fn tau() -> float {
+    return 6.283185307179586;
+}
+
+fn sin(value: float) -> float {
+    return math_sin(value);
+}
+
+fn cos(value: float) -> float {
+    return math_cos(value);
+}
+
+fn tan(value: float) -> float {
+    return math_tan(value);
+}
+
+fn asin(value: float) -> float {
+    return math_asin(value);
+}
+
+fn acos(value: float) -> float {
+    return math_acos(value);
+}
+
+fn atan(value: float) -> float {
+    return math_atan(value);
+}
+
+fn atan2(y: float, x: float) -> float {
+    return math_atan2(y, x);
+}
+
+fn sinh(value: float) -> float {
+    return math_sinh(value);
+}
+
+fn cosh(value: float) -> float {
+    return math_cosh(value);
+}
+
+fn tanh(value: float) -> float {
+    return math_tanh(value);
+}
+
+fn exp(value: float) -> float {
+    return math_exp(value);
+}
+
+fn log(value: float) -> float {
+    return math_log(value);
+}
+
+fn log10(value: float) -> float {
+    return math_log10(value);
+}
+
+fn log2(value: float) -> float {
+    return math_log2(value);
+}
+
+fn pow(base: float, exponent: float) -> float {
+    return math_pow(base, exponent);
+}
+
+fn pow_int(base: int, exponent: int) -> int {
+    if exponent < 0 {
+        raise ValueError("pow_int exponent must be non-negative");
+    }
+    var result: int = 1;
+    var i: int = 0;
+    while i < exponent {
+        result = result * base;
+        i += 1;
+    }
+    return result;
+}
+
+fn hypot(x: float, y: float) -> float {
+    return sqrt(x * x + y * y);
+}
+
+fn degrees(radians: float) -> float {
+    return radians * 180.0 / pi();
+}
+
+fn radians(degrees: float) -> float {
+    return degrees * pi() / 180.0;
+}
+
+fn gcd(a: int, b: int) -> int {
+    var x: int = abs(a);
+    var y: int = abs(b);
+    while y != 0 {
+        var rest: int = x % y;
+        x = y;
+        y = rest;
+    }
+    return x;
+}
+
+fn lcm(a: int, b: int) -> int {
+    if a == 0 or b == 0 {
+        return 0;
+    }
+    return abs(a * b) // gcd(a, b);
+}
+
+fn factorial(n: int) -> int {
+    if n < 0 {
+        raise ValueError("factorial argument must be non-negative");
+    }
+    var result: int = 1;
+    var i: int = 2;
+    while i <= n {
+        result = result * i;
+        i += 1;
+    }
+    return result;
+}
+
+fn is_nan(value: float) -> bool {
+    return value != value;
+}
+
+fn is_inf(value: float) -> bool {
+    var overflow: float = math_exp(1000.0);
+    return value == overflow or value == -overflow;
+}
+
+# Python-name aliases: `math.isnan`, `math.isinf`, `math.fabs`.
+fn isnan(value: float) -> bool {
+    return is_nan(value);
+}
+
+fn isinf(value: float) -> bool {
+    return is_inf(value);
+}
+
+fn fabs(value: float) -> float {
+    return abs_float(value);
+}

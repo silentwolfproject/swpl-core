@@ -1,0 +1,13 @@
+# Regression: the RHS must not run when the LHS decides the result.
+fn side_effect() -> bool {
+    print(777);
+    return true;
+}
+
+fn main() -> int {
+    let a: bool = false and side_effect();
+    let b: bool = true or side_effect();
+    if a { print(1); }
+    if b { print(2); }
+    return 0;
+}

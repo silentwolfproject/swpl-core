@@ -1,0 +1,13 @@
+let BASE_VERSION: int = 7;
+let VERSION: str = "0.7.0";
+let NEXT_VERSION: int = BASE_VERSION + 1;
+var request_count: int = 0;
+
+fn increment_requests() -> int {
+    request_count += 1;
+    return request_count;
+}
+
+fn version_text() -> str {
+    return VERSION;
+}

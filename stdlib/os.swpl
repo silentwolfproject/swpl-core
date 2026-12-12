@@ -1,0 +1,303 @@
+# Process environment and operating-system operations.
+# Python-exact platform constants (this build targets POSIX; the
+# Windows spellings are noted for the conditional-expression idiom
+# `"cls" if os.name == "nt" else "clear"`).
+var name: str = "posix";
+var sep: str = "/";
+var pathsep: str = ":";
+var curdir: str = ".";
+var pardir: str = "..";
+var linesep: str = "\n";
+var devnull: str = "/dev/null";
+
+fn get_env(name: str) -> str {
+    return env_get(name);
+}
+
+# Python-name aliases: `os.getenv(key, default)` / `os.putenv` /
+# `os.unsetenv`. Unlike Python (default None), SWPL's typed `str`
+# environment returns "" when the variable is absent and no default
+# is given — use `env_exists` to distinguish absent from empty.
+fn getenv(name: str, default: str = "") -> str {
+    if env_present(name) {
+        return env_get(name);
+    }
+    return default;
+}
+
+fn set_env(name: str, value: str) -> bool {
+    return env_set(name, value);
+}
+
+fn putenv(name: str, value: str) -> bool {
+    return env_set(name, value);
+}
+
+fn unsetenv(name: str) -> bool {
+    return env_unset(name);
+}
+
+fn getcwd() -> str {
+    return os_getcwd();
+}
+
+fn getpid() -> int {
+    return os_getpid();
+}
+
+fn mkdir(path: str) -> bool {
+    return os_mkdir(path);
+}
+
+fn chdir(path: str) -> bool {
+    return os_chdir(path);
+}
+
+fn rmdir(path: str) -> bool {
+    return os_rmdir(path);
+}
+
+fn rename(old_path: str, new_path: str) -> bool {
+    return os_rename(old_path, new_path);
+}
+
+# Note: there is deliberately no `replace` here (Python's os.replace):
+# `rename` already overwrites the destination atomically on POSIX, and the
+# name `replace` belongs to `strings.replace` in the flat module namespace.
+
+fn listdir(path: str) -> List<str> {
+    return os_listdir(path);
+}
+
+fn separator() -> str {
+    return "/";
+}
+
+fn _os_slice(text: str, start: int, stop: int) -> str {
+    var result: str = "";
+    var i: int = start;
+    while i < stop {
+        result += text[i];
+        i += 1;
+    }
+    return result;
+}
+
+fn path_join(left: str, right: str) -> str {
+    if right == "" {
+        return left;
+    }
+    if str_starts_with(right, "/") {
+        return right;
+    }
+    if left == "" {
+        return right;
+    }
+    if str_ends_with(left, "/") {
+        return left + right;
+    }
+    return left + "/" + right;
+}
+
+fn basename(raw: str) -> str {
+    var end: int = len(raw);
+    while end > 1 && raw[end - 1] == "/" {
+        end -= 1;
+    }
+    var found: int = -1;
+    var i: int = 0;
+    while i < end {
+        if raw[i] == "/" {
+            found = i;
+        }
+        i += 1;
+    }
+    return _os_slice(raw, found + 1, end);
+}
+
+fn dirname(raw: str) -> str {
+    var end: int = len(raw);
+    while end > 1 && raw[end - 1] == "/" {
+        end -= 1;
+    }
+    var found: int = -1;
+    var i: int = 0;
+    while i < end {
+        if raw[i] == "/" {
+            found = i;
+        }
+        i += 1;
+    }
+    if found < 0 {
+        return "";
+    }
+    if found == 0 {
+        return "/";
+    }
+    return _os_slice(raw, 0, found);
+}
+
+fn path_exists(path: str) -> bool {
+    return file_exists(path);
+}
+
+fn remove_path(path: str) -> bool {
+    return remove_file(path);
+}
+
+fn is_file(path: str) -> bool {
+    if !file_exists(path) {
+        return false;
+    }
+    return !is_dir(path);
+}
+
+fn makedirs(path: str) -> bool {
+    if path == "" {
+        return false;
+    }
+    if is_dir(path) {
+        return true;
+    }
+    var parts: List<str> = str_split(path, "/");
+    var current: str = "";
+    var absolute: bool = str_starts_with(path, "/");
+    var i: int = 0;
+    while i < len(parts) {
+        var part: str = parts[i];
+        if part != "" {
+            if absolute && current == "" {
+                current = "/" + part;
+            } else if current == "" {
+                current = part;
+            } else if current == "/" {
+                current = "/" + part;
+            } else {
+                current = current + "/" + part;
+            }
+            if !is_dir(current) {
+                if file_exists(current) {
+                    return false;
+                }
+                if !os_mkdir(current) {
+                    return false;
+                }
+            }
+        }
+        i += 1;
+    }
+    return is_dir(path);
+}
+
+fn env_exists(name: str) -> bool {
+    return env_present(name);
+}
+
+fn unset_env(name: str) -> bool {
+    return env_unset(name);
+}
+
+# Safe getenv with a fallback: `get_env` alone returns an invalid string
+# id when the variable is absent, so prefer this (or guard with
+# `env_exists`) when the variable may not be set.
+fn get_env_or(name: str, fallback: str) -> str {
+    if env_present(name) {
+        return env_get(name);
+    }
+    return fallback;
+}
+
+fn system(command: str) -> int {
+    return os_system(command);
+}
+
+# Run a shell command and capture everything it writes to stdout.
+# Read the exit code immediately after the call with `popen_exit()`
+# (the runtime is single-threaded, so no other capture can interleave).
+# Use `subprocess.run_capture` for a packaged result object.
+fn popen(command: str) -> str {
+    return os_popen(command);
+}
+
+fn popen_exit() -> int {
+    return os_popen_exit();
+}
+
+fn abspath(raw: str) -> str {
+    if str_starts_with(raw, "/") {
+        return raw;
+    }
+    if raw == "" {
+        return getcwd();
+    }
+    return path_join(getcwd(), raw);
+}
+
+fn expanduser(raw: str) -> str {
+    if raw == "~" {
+        return get_env_or("HOME", "~");
+    }
+    if str_starts_with(raw, "~/") {
+        return path_join(get_env_or("HOME", "~"), _os_slice(raw, 2, len(raw)));
+    }
+    return raw;
+}
+
+fn _os_walk_into(root: str, acc: List<str>) -> void {
+    var names: List<str> = listdir(root);
+    var i: int = 0;
+    while i < len(names) {
+        var child: str = path_join(root, names[i]);
+        list_append(acc, child);
+        if is_dir(child) {
+            _os_walk_into(child, acc);
+        }
+        i += 1;
+    }
+}
+
+# Every entry under `root` (files and directories, depth-first, sorted
+# per directory by `listdir`); `root` itself is not included.
+fn walk_files(root: str) -> List<str> {
+    var acc: List<str> = [];
+    if is_dir(root) {
+        _os_walk_into(root, acc);
+    }
+    return acc;
+}
+
+fn rmtree(root: str) -> bool {
+    if !is_dir(root) {
+        return remove_path(root);
+    }
+    var names: List<str> = listdir(root);
+    var i: int = 0;
+    while i < len(names) {
+        var child: str = path_join(root, names[i]);
+        if is_dir(child) {
+            if !rmtree(child) {
+                return false;
+            }
+        } else if !remove_path(child) {
+            return false;
+        }
+        i += 1;
+    }
+    return rmdir(root);
+}
+
+fn extension(raw: str) -> str {
+    var name: str = basename(raw);
+    var dot: int = -1;
+    var i: int = 0;
+    while i < len(name) {
+        if name[i] == "." {
+            dot = i;
+        }
+        i += 1;
+    }
+    if dot < 0 {
+        return "";
+    }
+    return _os_slice(name, dot, len(name));
+}

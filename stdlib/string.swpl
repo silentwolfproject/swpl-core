@@ -1,0 +1,222 @@
+# Character constants modeled on Python's `string` module, plus capwords.
+var ascii_lowercase: str = "abcdefghijklmnopqrstuvwxyz";
+var ascii_uppercase: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+var ascii_letters: str = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+var digits: str = "0123456789";
+var hexdigits: str = "0123456789abcdefABCDEF";
+var octdigits: str = "01234567";
+var whitespace: str = " \t\n\r\f\v";
+var punctuation: str = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~";
+var printable: str = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~ \t\n\r\f\v";
+
+fn _string_upper_char(ch: str) -> str {
+    if ch == "a" {
+        return "A";
+    }
+    if ch == "b" {
+        return "B";
+    }
+    if ch == "c" {
+        return "C";
+    }
+    if ch == "d" {
+        return "D";
+    }
+    if ch == "e" {
+        return "E";
+    }
+    if ch == "f" {
+        return "F";
+    }
+    if ch == "g" {
+        return "G";
+    }
+    if ch == "h" {
+        return "H";
+    }
+    if ch == "i" {
+        return "I";
+    }
+    if ch == "j" {
+        return "J";
+    }
+    if ch == "k" {
+        return "K";
+    }
+    if ch == "l" {
+        return "L";
+    }
+    if ch == "m" {
+        return "M";
+    }
+    if ch == "n" {
+        return "N";
+    }
+    if ch == "o" {
+        return "O";
+    }
+    if ch == "p" {
+        return "P";
+    }
+    if ch == "q" {
+        return "Q";
+    }
+    if ch == "r" {
+        return "R";
+    }
+    if ch == "s" {
+        return "S";
+    }
+    if ch == "t" {
+        return "T";
+    }
+    if ch == "u" {
+        return "U";
+    }
+    if ch == "v" {
+        return "V";
+    }
+    if ch == "w" {
+        return "W";
+    }
+    if ch == "x" {
+        return "X";
+    }
+    if ch == "y" {
+        return "Y";
+    }
+    if ch == "z" {
+        return "Z";
+    }
+    return ch;
+}
+
+fn _string_lower_char(ch: str) -> str {
+    if ch == "A" {
+        return "a";
+    }
+    if ch == "B" {
+        return "b";
+    }
+    if ch == "C" {
+        return "c";
+    }
+    if ch == "D" {
+        return "d";
+    }
+    if ch == "E" {
+        return "e";
+    }
+    if ch == "F" {
+        return "f";
+    }
+    if ch == "G" {
+        return "g";
+    }
+    if ch == "H" {
+        return "h";
+    }
+    if ch == "I" {
+        return "i";
+    }
+    if ch == "J" {
+        return "j";
+    }
+    if ch == "K" {
+        return "k";
+    }
+    if ch == "L" {
+        return "l";
+    }
+    if ch == "M" {
+        return "m";
+    }
+    if ch == "N" {
+        return "n";
+    }
+    if ch == "O" {
+        return "o";
+    }
+    if ch == "P" {
+        return "p";
+    }
+    if ch == "Q" {
+        return "q";
+    }
+    if ch == "R" {
+        return "r";
+    }
+    if ch == "S" {
+        return "s";
+    }
+    if ch == "T" {
+        return "t";
+    }
+    if ch == "U" {
+        return "u";
+    }
+    if ch == "V" {
+        return "v";
+    }
+    if ch == "W" {
+        return "w";
+    }
+    if ch == "X" {
+        return "x";
+    }
+    if ch == "Y" {
+        return "y";
+    }
+    if ch == "Z" {
+        return "z";
+    }
+    return ch;
+}
+
+fn upper(text: str) -> str {
+    var result: str = "";
+    var i: int = 0;
+    while i < len(text) {
+        result += _string_upper_char(text[i]);
+        i += 1;
+    }
+    return result;
+}
+
+fn lower(text: str) -> str {
+    var result: str = "";
+    var i: int = 0;
+    while i < len(text) {
+        result += _string_lower_char(text[i]);
+        i += 1;
+    }
+    return result;
+}
+
+fn capwords(text: str) -> str {
+    var words: List<str> = str_split(text, " ");
+    var kept: List<str> = [];
+    var i: int = 0;
+    while i < len(words) {
+        if len(words[i]) > 0 {
+            list_append(kept, words[i]);
+        }
+        i += 1;
+    }
+    var result: str = "";
+    var j: int = 0;
+    while j < len(kept) {
+        if j > 0 {
+            result += " ";
+        }
+        var word: str = kept[j];
+        result += _string_upper_char(word[0]);
+        var k: int = 1;
+        while k < len(word) {
+            result += _string_lower_char(word[k]);
+            k += 1;
+        }
+        j += 1;
+    }
+    return result;
+}

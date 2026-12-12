@@ -1,0 +1,271 @@
+# Date and time values modeled on Python's `datetime` module.
+# A DateTime is a broken-down local (or UTC, when built from UTC parts)
+# timestamp: year, month (1-12), day, hour, minute, second, plus the
+# computed weekday (Monday=0) and day-of-year (1-366). Formatting via
+# strftime supports %Y %m %d %H %M %S %y %j %a %A %b %B %p %I %%.
+fn _datetime_pad(value: int, width: int) -> str {
+    var text: str = int_to_str(value);
+    while len(text) < width {
+        text = "0" + text;
+    }
+    return text;
+}
+
+fn _datetime_weekday_short(weekday: int) -> str {
+    if weekday == 0 {
+        return "Mon";
+    }
+    if weekday == 1 {
+        return "Tue";
+    }
+    if weekday == 2 {
+        return "Wed";
+    }
+    if weekday == 3 {
+        return "Thu";
+    }
+    if weekday == 4 {
+        return "Fri";
+    }
+    if weekday == 5 {
+        return "Sat";
+    }
+    return "Sun";
+}
+
+fn _datetime_weekday_long(weekday: int) -> str {
+    if weekday == 0 {
+        return "Monday";
+    }
+    if weekday == 1 {
+        return "Tuesday";
+    }
+    if weekday == 2 {
+        return "Wednesday";
+    }
+    if weekday == 3 {
+        return "Thursday";
+    }
+    if weekday == 4 {
+        return "Friday";
+    }
+    if weekday == 5 {
+        return "Saturday";
+    }
+    return "Sunday";
+}
+
+fn _datetime_month_short(month: int) -> str {
+    if month == 1 {
+        return "Jan";
+    }
+    if month == 2 {
+        return "Feb";
+    }
+    if month == 3 {
+        return "Mar";
+    }
+    if month == 4 {
+        return "Apr";
+    }
+    if month == 5 {
+        return "May";
+    }
+    if month == 6 {
+        return "Jun";
+    }
+    if month == 7 {
+        return "Jul";
+    }
+    if month == 8 {
+        return "Aug";
+    }
+    if month == 9 {
+        return "Sep";
+    }
+    if month == 10 {
+        return "Oct";
+    }
+    if month == 11 {
+        return "Nov";
+    }
+    return "Dec";
+}
+
+fn _datetime_month_long(month: int) -> str {
+    if month == 1 {
+        return "January";
+    }
+    if month == 2 {
+        return "February";
+    }
+    if month == 3 {
+        return "March";
+    }
+    if month == 4 {
+        return "April";
+    }
+    if month == 5 {
+        return "May";
+    }
+    if month == 6 {
+        return "June";
+    }
+    if month == 7 {
+        return "July";
+    }
+    if month == 8 {
+        return "August";
+    }
+    if month == 9 {
+        return "September";
+    }
+    if month == 10 {
+        return "October";
+    }
+    if month == 11 {
+        return "November";
+    }
+    return "December";
+}
+
+class DateTime {
+    var year: int;
+    var month: int;
+    var day: int;
+    var hour: int;
+    var minute: int;
+    var second: int;
+    var weekday: int;
+    var yearday: int;
+
+    fn __init__(self, year: int, month: int, day: int, hour: int, minute: int, second: int, weekday: int, yearday: int) {
+        self.year = year;
+        self.month = month;
+        self.day = day;
+        self.hour = hour;
+        self.minute = minute;
+        self.second = second;
+        self.weekday = weekday;
+        self.yearday = yearday;
+    }
+
+    fn timestamp(self) -> int {
+        return time_mktime(self.year, self.month, self.day, self.hour, self.minute, self.second);
+    }
+
+    fn date_str(self) -> str {
+        return _datetime_pad(self.year, 4) + "-" + _datetime_pad(self.month, 2) + "-" + _datetime_pad(self.day, 2);
+    }
+
+    fn time_str(self) -> str {
+        return _datetime_pad(self.hour, 2) + ":" + _datetime_pad(self.minute, 2) + ":" + _datetime_pad(self.second, 2);
+    }
+
+    fn iso(self) -> str {
+        return self.date_str() + "T" + self.time_str();
+    }
+
+    fn strftime(self, fmt: str) -> str {
+        var result: str = "";
+        var hour12: int = self.hour % 12;
+        if hour12 == 0 {
+            hour12 = 12;
+        }
+        var i: int = 0;
+        while i < len(fmt) {
+            var ch: str = fmt[i];
+            if ch == "%" and i + 1 < len(fmt) {
+                var code: str = fmt[i + 1];
+                if code == "Y" {
+                    result += _datetime_pad(self.year, 4);
+                } else if code == "y" {
+                    result += _datetime_pad(self.year % 100, 2);
+                } else if code == "m" {
+                    result += _datetime_pad(self.month, 2);
+                } else if code == "d" {
+                    result += _datetime_pad(self.day, 2);
+                } else if code == "H" {
+                    result += _datetime_pad(self.hour, 2);
+                } else if code == "I" {
+                    result += _datetime_pad(hour12, 2);
+                } else if code == "M" {
+                    result += _datetime_pad(self.minute, 2);
+                } else if code == "S" {
+                    result += _datetime_pad(self.second, 2);
+                } else if code == "j" {
+                    result += _datetime_pad(self.yearday, 3);
+                } else if code == "a" {
+                    result += _datetime_weekday_short(self.weekday);
+                } else if code == "A" {
+                    result += _datetime_weekday_long(self.weekday);
+                } else if code == "b" {
+                    result += _datetime_month_short(self.month);
+                } else if code == "B" {
+                    result += _datetime_month_long(self.month);
+                } else if code == "p" {
+                    if self.hour < 12 {
+                        result += "AM";
+                    } else {
+                        result += "PM";
+                    }
+                } else if code == "%" {
+                    result += "%";
+                } else {
+                    result += "%" + code;
+                }
+                i += 2;
+            } else {
+                result += ch;
+                i += 1;
+            }
+        }
+        return result;
+    }
+}
+
+fn _datetime_from_parts(parts: List<int>) -> DateTime {
+    return DateTime(parts[0], parts[1], parts[2], parts[3], parts[4], parts[5], parts[6], parts[7]);
+}
+
+fn datetime_from_timestamp(epoch_seconds: int) -> DateTime {
+    return _datetime_from_parts(time_local_parts(epoch_seconds));
+}
+
+fn datetime_utcfrom_timestamp(epoch_seconds: int) -> DateTime {
+    return _datetime_from_parts(time_gmtime_parts(epoch_seconds));
+}
+
+fn datetime_now() -> DateTime {
+    var epoch: int = floor(time_unix_s());
+    return _datetime_from_parts(time_local_parts(epoch));
+}
+
+fn datetime_utcnow() -> DateTime {
+    var epoch: int = floor(time_unix_s());
+    return _datetime_from_parts(time_gmtime_parts(epoch));
+}
+
+# Python-name aliases mirroring the `datetime` class constructors:
+# `datetime.now()`, `datetime.utcnow()`, `datetime.fromtimestamp(ts)`,
+# `datetime.utcfromtimestamp(ts)`.
+fn now() -> DateTime {
+    return datetime_now();
+}
+
+fn utcnow() -> DateTime {
+    return datetime_utcnow();
+}
+
+fn fromtimestamp(epoch_seconds: int) -> DateTime {
+    return datetime_from_timestamp(epoch_seconds);
+}
+
+fn utcfromtimestamp(epoch_seconds: int) -> DateTime {
+    return datetime_utcfrom_timestamp(epoch_seconds);
+}
+
+fn make_datetime(year: int, month: int, day: int, hour: int, minute: int, second: int) -> DateTime {
+    var epoch: int = time_mktime(year, month, day, hour, minute, second);
+    return _datetime_from_parts(time_local_parts(epoch));
+}

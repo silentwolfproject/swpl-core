@@ -1,0 +1,420 @@
+# Stdlib foundations probe: Python-exact modules added for
+# production readiness -- bisect, heapq, fractions, decimal,
+# itertools, functools, queue, logging, csv, textwrap, enum, copy,
+# array, unittest -- plus the runtime __str__/__repr__ dispatch
+# rules (str falls back to __repr__; repr does not fall back to
+# __str__; print uses str). Prints FOUNDATIONS_OK.
+from itertools import accumulate, chain, compress, cycle, dropwhile, takewhile, islice, islice_range, permutations, combinations, combinations_with_replacement, product, batched, count, repeat, IntPredicate
+from functools import reduce_int, partial, lru_cache, cache, FuncIntOp, LruCache
+from queue import Queue, StrQueue, LifoQueue, PriorityQueue, SimpleQueue, Empty, Full
+from logging import getLogger, basicConfig, disable, getLevelName, Logger, DEBUG, INFO, WARNING
+from csv import reader, reader_with_delimiter, writer, DictReader, DictWriter, sniff
+from textwrap import wrap, fill, dedent, indent, shorten
+from enum import Enum, IntEnum, Flag, auto, make_enum
+from copy import copy, deepcopy, copy_int_list, deepcopy_int_list, copy_map_str_int
+from fs import copy as fs_copy
+from array import IntArray, FloatArray, array_int, array_float
+from unittest import TestCase, TestResult, run_all, run_all_result
+
+from bisect import bisect_left, bisect_right, bisect, insort, insort_left
+from heapq import heapify, heappush, heappop, heapreplace, heappushpop, nlargest, nsmallest
+from fractions import Fraction
+from decimal import Decimal, decimal_from_int
+
+class LessThan(IntPredicate) {
+    var limit: int;
+    fn __init__(self, limit: int) {
+        self.limit = limit;
+    }
+    fn test(self, value: int) -> bool {
+        return value < self.limit;
+    }
+}
+
+class SumOp(FuncIntOp) {
+    fn apply(self, a: int, b: int) -> int {
+        return a + b;
+    }
+}
+
+class MyCase(TestCase) {
+    fn run(self) {
+        self.assertEqual(2 + 2, 4);
+        self.assertTrue(len("abc") == 3);
+        self.assertEqual_str("hey", "hey");
+        self.assertIn_int(2, [1, 2, 3]);
+    }
+}
+
+class BadCase(TestCase) {
+    fn run(self) {
+        self.assertEqual(1, 2);
+    }
+}
+
+
+
+class SDStrOnly {
+    fn __str__(self) -> str {
+        return "STR_ONLY";
+    }
+}
+class SDReprOnly {
+    fn __repr__(self) -> str {
+        return "REPR_ONLY";
+    }
+}
+class SDBoth {
+    fn __str__(self) -> str {
+        return "STR_BOTH";
+    }
+    fn __repr__(self) -> str {
+        return "REPR_BOTH";
+    }
+}
+class SDBoom {
+    fn __str__(self) -> str {
+        raise ValueError("boom-str");
+    }
+}
+fn check_str_dispatch() {
+    var a: SDStrOnly = SDStrOnly();
+    var b: SDReprOnly = SDReprOnly();
+    var c: SDBoth = SDBoth();
+    assert(str(a) == "STR_ONLY");
+    assert(str(b) == "REPR_ONLY");
+    assert(str(c) == "STR_BOTH");
+    assert(str_starts_with(repr(a), "<SDStrOnly object at"));
+    assert(repr(b) == "REPR_ONLY");
+    assert(repr(c) == "REPR_BOTH");
+    print(a);
+    print(b);
+    print(c);
+    print([a, b, c]);
+    var caught: bool = false;
+    try {
+        var s: str = str(SDBoom());
+        print(s);
+    } except ValueError {
+        caught = true;
+    }
+    assert(caught);
+    assert(str(a) == "STR_ONLY");
+    print("STR_DISPATCH_OK");
+}
+
+fn eq_ints(a: List<int>, b: List<int>) -> bool {
+    if len(a) != len(b) { return false; }
+    var i: int = 0;
+    while i < len(a) {
+        if a[i] != b[i] { return false; }
+        i += 1;
+    }
+    return true;
+}
+fn eq_strs(a: List<str>, b: List<str>) -> bool {
+    if len(a) != len(b) { return false; }
+    var i: int = 0;
+    while i < len(a) {
+        if a[i] != b[i] { return false; }
+        i += 1;
+    }
+    return true;
+}
+fn eq_nested_ints(a: List<List<int> >, b: List<List<int> >) -> bool {
+    if len(a) != len(b) { return false; }
+    var i: int = 0;
+    while i < len(a) {
+        if !eq_ints(a[i], b[i]) { return false; }
+        i += 1;
+    }
+    return true;
+}
+fn eq_nested_strs(a: List<List<str> >, b: List<List<str> >) -> bool {
+    if len(a) != len(b) { return false; }
+    var i: int = 0;
+    while i < len(a) {
+        if !eq_strs(a[i], b[i]) { return false; }
+        i += 1;
+    }
+    return true;
+}
+
+fn main() {
+    var xs: List<int> = [10, 20, 30, 40];
+    assert(bisect_left(xs, 25) == 2);
+    assert(bisect_left(xs, 20) == 1);
+    assert(bisect_right(xs, 20) == 2);
+    assert(bisect(xs, 20) == 2);
+    insort(xs, 25);
+    assert(len(xs) == 5 and xs[2] == 25);
+    insort_left(xs, 25);
+    assert(len(xs) == 6 and xs[2] == 25 and xs[3] == 25);
+    print("BISECT_OK");
+
+    var heap: List<int> = [5, 1, 9, 3];
+    heapify(heap);
+    assert(heap[0] == 1);
+    heappush(heap, 0);
+    assert(heappop(heap) == 0);
+    assert(heappop(heap) == 1);
+    assert(heapreplace(heap, 2) == 3);
+    assert(heappushpop(heap, 100) == 2);
+    assert(heappop(heap) == 5);
+    var vals: List<int> = [4, 1, 7, 3];
+    var small: List<int> = nsmallest(2, vals);
+    assert(small[0] == 1 and small[1] == 3);
+    var large: List<int> = nlargest(2, vals);
+    assert(large[0] == 7 and large[1] == 4);
+    assert(len(vals) == 4 and vals[0] == 4);
+    print("HEAP_OK");
+
+    var f: Fraction = Fraction(6, 8);
+    assert(f.numerator == 3 and f.denominator == 4);
+    assert(str(f) == "3/4");
+    assert(f.add(Fraction(1, 4)).eq(Fraction(1, 1)));
+    assert(Fraction(1, 3).add(Fraction(1, 6)).eq(Fraction(1, 2)));
+    assert(Fraction(2, 3).mul(Fraction(3, 4)).eq(Fraction(1, 2)));
+    assert(Fraction(1, 2).sub(Fraction(1, 3)).eq(Fraction(1, 6)));
+    assert(Fraction(1, 2).div(Fraction(3, 4)).eq(Fraction(2, 3)));
+    assert(Fraction(-3, -4).eq(Fraction(3, 4)));
+    assert(Fraction(3, -4).numerator == -3);
+    assert(Fraction(1, 3).lt(Fraction(1, 2)));
+    assert(Fraction(22, 7).limit_denominator(10).eq(Fraction(22, 7)));
+    assert(Fraction(355, 113).limit_denominator(10).eq(Fraction(22, 7)));
+    assert(Fraction(2, 1).__str__() == "2");
+    print("FRACTION_OK");
+
+    var p: Decimal = Decimal("19.99");
+    assert(p.mul(Decimal("3")).__str__() == "59.97");
+    assert(Decimal("0.1").add(Decimal("0.2")).__str__() == "0.3");
+    assert(Decimal("1.20").__str__() == "1.2");
+    assert(Decimal("-0.5").add(Decimal("0.5")).is_zero());
+    assert(Decimal("1E2").__str__() == "100");
+    assert(Decimal("10").div(Decimal("4")).__str__() == "2.5");
+    assert(Decimal("1").div(Decimal("3")).lt(Decimal("0.34")));
+    assert(Decimal("2.5").quantize(Decimal("1")).__str__() == "2");
+    assert(Decimal("3.5").quantize(Decimal("1")).__str__() == "4");
+    assert(Decimal("2.675").quantize(Decimal("0.01")).__str__() == "2.68");
+    assert(decimal_from_int(15).add(Decimal("0.5")).__str__() == "15.5");
+    assert(Decimal("-1.5").int_value() == -1);
+    assert(Decimal("7.50").gt(Decimal("7.5")) == false);
+    assert(repr(Fraction(3, 4)) == "Fraction(3, 4)");
+    assert(repr(Decimal("1.5")) == "Decimal('1.5')");
+    print(Fraction(3, 4));
+    print("x", Fraction(1, 2));
+    print("DECIMAL_OK");
+    check_str_dispatch();
+    # itertools
+    assert(eq_ints(count(0, 2, 4), [0, 2, 4, 6]));
+    assert(eq_ints(cycle([1, 2], 3), [1, 2, 1, 2, 1, 2]));
+    assert(eq_ints(repeat(7, 3), [7, 7, 7]));
+    assert(eq_ints(accumulate([1, 2, 3, 4]), [1, 3, 6, 10]));
+    assert(eq_ints(chain([[1, 2], [3], []]), [1, 2, 3]));
+    assert(eq_ints(compress([10, 20, 30], [true, false, true]), [10, 30]));
+    var lt3: IntPredicate = LessThan(3);
+    assert(eq_ints(dropwhile(lt3, [1, 2, 3, 1]), [3, 1]));
+    assert(eq_ints(takewhile(lt3, [1, 2, 3, 1]), [1, 2]));
+    assert(eq_ints(islice([10, 20, 30, 40], 2), [10, 20]));
+    assert(eq_ints(islice_range([10, 20, 30, 40, 50], 1, 5, 2), [20, 40]));
+    assert(len(permutations([1, 2, 3], 3)) == 6);
+    assert(eq_nested_ints(permutations([1, 2], 2), [[1, 2], [2, 1]]));
+    assert(eq_nested_ints(combinations([1, 2, 3, 4], 2), [[1, 2], [1, 3], [1, 4], [2, 3], [2, 4], [3, 4]]));
+    assert(len(combinations_with_replacement([1, 2], 3)) == 4);
+    assert(eq_nested_ints(product([[1, 2], [3, 4]]), [[1, 3], [1, 4], [2, 3], [2, 4]]));
+    assert(eq_nested_ints(batched([1, 2, 3, 4, 5], 2), [[1, 2], [3, 4], [5]]));
+    print("ITERTOOLS_OK");
+
+    # functools
+    var sumop: FuncIntOp = SumOp();
+    assert(reduce_int(sumop, [1, 2, 3, 4]) == 10);
+    assert(partial(sumop, 100).apply(5) == 105);
+    var lc: LruCache = lru_cache(2);
+    lc.put(1, 10);
+    lc.put(2, 20);
+    assert(lc.get(1, -1) == 10);
+    lc.put(3, 30);
+    assert(!lc.contains(2));
+    assert(lc.contains(1));
+    var ub: LruCache = cache();
+    ub.put(9, 99);
+    assert(ub.get(9, 0) == 99);
+    print("FUNCTOOLS_OK");
+
+    # queue
+    var q: Queue = Queue(2);
+    q.put(1);
+    q.put(2);
+    assert(q.full());
+    var full_caught: bool = false;
+    try {
+        q.put_nowait(3);
+    } except Full {
+        full_caught = true;
+    }
+    assert(full_caught);
+    assert(q.get() == 1);
+    assert(q.get() == 2);
+    assert(q.empty());
+    var empty_caught: bool = false;
+    try {
+        var _x: int = q.get_nowait();
+        print(_x);
+    } except Empty {
+        empty_caught = true;
+    }
+    assert(empty_caught);
+    q.task_done();
+    q.task_done();
+    q.put(9);
+    assert(!q.join());
+    assert(q.get() == 9);
+    q.task_done();
+    assert(q.join());
+    var sq: StrQueue = StrQueue();
+    sq.put("a");
+    assert(sq.get() == "a");
+    var lifo: LifoQueue = LifoQueue();
+    lifo.put(1);
+    lifo.put(2);
+    assert(lifo.get() == 2);
+    var pq: PriorityQueue = PriorityQueue();
+    pq.put_pair(5, 50);
+    pq.put_pair(1, 10);
+    pq.put_pair(3, 30);
+    assert(pq.get() == 10);
+    assert(pq.get() == 30);
+    assert(pq.get() == 50);
+    var simple: SimpleQueue = SimpleQueue();
+    simple.put(7);
+    assert(simple.get() == 7);
+    print("QUEUE_OK");
+
+    # logging
+    assert(getLevelName(20) == "INFO");
+    assert(DEBUG == 10 and INFO == 20 and WARNING == 30);
+    basicConfig(20);
+    var log: Logger = getLogger("app");
+    log.debug("hidden");
+    assert(log.record_count() == 0);
+    log.info("hello");
+    assert(log.record_count() == 1);
+    assert(log.last_message() == "hello");
+    assert(log.isEnabledFor(20));
+    assert(!log.isEnabledFor(10));
+    assert(getLogger("app").record_count() == 1);
+    disable(0);
+    print("LOGGING_OK");
+
+    # csv
+    var rows: List<List<str> > = reader("a,b,c\n1,2,3\n");
+    assert(len(rows) == 2 and rows[1][2] == "3");
+    assert(eq_nested_strs(rows, [["a", "b", "c"], ["1", "2", "3"]]));
+    var quoted: List<List<str> > = reader("name,note\n\"doe, john\",\"say \"\"hi\"\"\"\n");
+    assert(quoted[1][0] == "doe, john");
+    assert(quoted[1][1] == "say \"hi\"");
+    var rendered: str = writer([["a", "b"], ["1", "2"]]);
+    assert(rendered == "a,b\r\n1,2\r\n");
+    var semi: List<List<str> > = reader_with_delimiter("a;b\n1;2\n", ";");
+    assert(semi[0][1] == "b");
+    var dr: DictReader = DictReader("name,age\nmax,5\n");
+    assert(dr.fieldnames[0] == "name");
+    assert(dr.get(0, "age") == "5");
+    var dw: DictWriter = DictWriter(["name", "age"]);
+    dw.writeheader();
+    var rec: Map<str, str> = {"name": "max", "age": "5"};
+    dw.writerow(rec);
+    assert(dw.getvalue() == "name,age\r\nmax,5\r\n");
+    assert(sniff("a;b;c\n1;2;3\n") == ";");
+    print("CSV_OK");
+
+    # textwrap
+    assert(eq_strs(wrap("the quick brown fox jumps", 10), ["the quick", "brown fox", "jumps"]));
+    assert(fill("the quick brown fox", 10) == "the quick\nbrown fox");
+    assert(dedent("  hello\n    world") == "hello\n  world");
+    assert(indent("a\nb", "> ") == "> a\n> b");
+    assert(shorten("hello world this is long", 9) == "[...]");
+    assert(shorten("hello world this is long", 20) == "hello world [...]");
+    print("TEXTWRAP_OK");
+
+    # enum
+    var color: Enum = Enum("Color", ["RED", "GREEN", "BLUE"]);
+    assert(color.value_of("RED") == 1);
+    assert(color.value_of("BLUE") == 3);
+    assert(color.member("GREEN").int_value() == 2);
+    assert(color.name_at(3) == "BLUE");
+    assert(str(color.member("RED")) == "Color.RED");
+    assert(repr(color.member("RED")) == "<Color.RED: 1>");
+    var custom: Enum = make_enum("E", ["A", "B", "C"], [auto(), 10, auto()]);
+    assert(custom.value_of("A") == 1);
+    assert(custom.value_of("B") == 10);
+    assert(custom.value_of("C") == 11);
+    var flags: Flag = Flag("Perm", ["READ", "WRITE", "EXEC"]);
+    assert(flags.combine(["READ", "EXEC"]) == 5);
+    assert(eq_strs(flags.decompose(5), ["READ", "EXEC"]));
+    var ie: IntEnum = IntEnum("N", ["ONE", "TWO"]);
+    assert(ie.value_of("TWO") == 2);
+    print("ENUM_OK");
+
+    # copy (+ fs.copy overload by arity/types)
+    var orig: List<int> = [1, 2, 3];
+    var copied: List<int> = copy_int_list(orig);
+    list_append(copied, 4);
+    assert(len(orig) == 3 and len(copied) == 4);
+    var nested: List<List<int> > = [[1], [2]];
+    var deep: List<List<int> > = deepcopy_int_list(nested);
+    list_append(deep[0], 99);
+    assert(len(nested[0]) == 1);
+    var m1: Map<str, int> = {"a": 1};
+    var m2: Map<str, int> = copy_map_str_int(m1);
+    assert(m2["a"] == 1);
+    var any_list: List<any> = [1, "x", true];
+    var any_copy: any = copy(any_list);
+    var any_copy_list: List<any> = any_copy;
+    assert(len(any_copy_list) == 3);
+    var any_deep: any = deepcopy(any_list);
+    var any_deep_list: List<any> = any_deep;
+    assert(len(any_deep_list) == 3);
+    assert(write_text("/tmp/swpl_foundations_src.txt", "payload-data"));
+    assert(fs_copy("/tmp/swpl_foundations_src.txt", "/tmp/swpl_foundations_dst.txt"));
+    assert(read_text("/tmp/swpl_foundations_dst.txt") == "payload-data");
+    print("COPY_OK");
+
+    # array
+    var ia: IntArray = array_int("l", [1, 2, 3]);
+    ia.append(4);
+    assert(eq_ints(ia.tolist(), [1, 2, 3, 4]));
+    assert(ia.get(-1) == 4);
+    ia.set(0, 10);
+    assert(ia.get(0) == 10);
+    assert(ia.pop() == 4);
+    assert(ia.index(2) == 1);
+    assert(ia.count(3) == 1);
+    assert(ia.typecode == "l");
+    assert(ia.size() == 3);
+    var overflow_caught: bool = false;
+    try {
+        var ba: IntArray = array_int("B", [300]);
+        print(ba.size());
+    } except OverflowError {
+        overflow_caught = true;
+    }
+    assert(overflow_caught);
+    var fa: FloatArray = array_float("d", [1.5, 2.5]);
+    fa.append(3.5);
+    assert(fa.get(2) == 3.5);
+    assert(fa.itemsize() == 8);
+    print("ARRAY_OK");
+
+    # unittest
+    var case1: TestCase = MyCase("mine");
+    var code: int = run_all([case1]);
+    assert(code == 0);
+    assert(case1.checks == 4);
+    var bad_result: TestResult = run_all_result([BadCase("bad")]);
+    assert(!bad_result.wasSuccessful());
+    assert(bad_result.cases_failed == 1);
+    print("UNITTEST_OK");
+
+    print("FOUNDATIONS_OK");
+}

@@ -1,0 +1,98 @@
+# Quantum statevector simulator smoke: |0>, X/H gates, Bell and GHZ
+# correlations, probabilities, sampling, and projective measurement.
+import quantum
+
+fn close(a: float, b: float) -> bool {
+    var diff: float = a - b;
+    if diff < 0.0 {
+        diff = -diff;
+    }
+    return diff < 0.000000001;
+}
+
+fn main() {
+    var zero: QuantumState = quantum.zero_state(2);
+    assert(zero.qubit_count() == 2);
+    assert(zero.dimension() == 4);
+    assert(close(zero.probability(0), 1.0));
+    assert(close(zero.probability(3), 0.0));
+    assert(zero.is_normalized());
+
+    var flipped: QuantumState = quantum.zero_state(2);
+    flipped.x(0);
+    assert(close(flipped.probability(1), 1.0));
+
+    var bell: QuantumState = quantum.bell_state();
+    assert(close(bell.probability(0), 0.5));
+    assert(close(bell.probability(1), 0.0));
+    assert(close(bell.probability(2), 0.0));
+    assert(close(bell.probability(3), 0.5));
+    assert(bell.is_normalized());
+
+    var ghz: QuantumState = quantum.ghz_state(3);
+    assert(close(ghz.probability(0), 0.5));
+    assert(close(ghz.probability(7), 0.5));
+    assert(close(ghz.probability(1), 0.0));
+
+    var uniform: QuantumState = quantum.superposition(3);
+    var i: int = 0;
+    while i < 8 {
+        assert(close(uniform.probability(i), 0.125));
+        i += 1;
+    }
+
+    # H followed by H is the identity on |0>, up to rounding.
+    var roundtrip: QuantumState = quantum.zero_state(1);
+    roundtrip.h(0);
+    roundtrip.h(0);
+    assert(close(roundtrip.probability(0), 1.0));
+
+    # Y then Z rotates |0> to a -i phase on |1>: probability still 1.
+    var phased: QuantumState = quantum.zero_state(1);
+    phased.y(0);
+    phased.z(0);
+    assert(close(phased.probability(1), 1.0));
+    assert(close(phased.amplitude_im(1), -1.0));
+    # S multiplies the |1> amplitude by i: (-i)(i) = +1, now purely real.
+    phased.s_gate(0);
+    assert(close(phased.amplitude_re(1), 1.0));
+    assert(close(phased.amplitude_im(1), 0.0));
+
+    # Rotations: Ry(pi) flips |0> to |1>.
+    var rotated: QuantumState = quantum.zero_state(1);
+    rotated.ry(0, 3.141592653589793);
+    assert(close(rotated.probability(1), 1.0));
+
+    # SWAP moves the excitation from qubit 0 to qubit 1.
+    var swapped: QuantumState = quantum.zero_state(2);
+    swapped.x(0);
+    swapped.swap(0, 1);
+    assert(close(swapped.probability(2), 1.0));
+
+    # Sampling a computational-basis state is deterministic.
+    var basis: QuantumState = quantum.zero_state(2);
+    basis.x(1);
+    assert(basis.sample() == 2);
+    assert(basis.measure(1) == 1);
+    assert(close(basis.probability(2), 1.0));
+    assert(basis.is_normalized());
+
+    # Measuring one Bell qubit collapses the partner to the same bit.
+    var measured: QuantumState = quantum.bell_state();
+    var bit: int = measured.measure(0);
+    if bit == 0 {
+        assert(close(measured.probability(0), 1.0));
+    } else {
+        assert(close(measured.probability(3), 1.0));
+    }
+
+    var bad_qubit: int = 0;
+    try {
+        zero.h(7);
+    } except ValueError {
+        bad_qubit = 1;
+    }
+    assert(bad_qubit == 1);
+
+    print("QUANTUM_STATEVECTOR_OK");
+}

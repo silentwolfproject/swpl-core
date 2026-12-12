@@ -1,0 +1,7 @@
+let FIRST: int = SECOND;
+let SECOND: int = 2;
+
+fn main() -> int {
+    print(999);
+    return 0;
+}

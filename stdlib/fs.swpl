@@ -1,0 +1,21 @@
+# Filesystem convenience API. Primitive operations are implemented in the
+# portable native runtime; policy and composition stay in SWPL source.
+fn exists(path: str) -> bool {
+    return file_exists(path);
+}
+
+fn is_directory(path: str) -> bool {
+    return is_dir(path);
+}
+
+fn size(path: str) -> int {
+    return file_size(path);
+}
+
+fn copy(source: str, target: str) -> bool {
+    return copy_file(source, target);
+}
+
+fn remove(path: str) -> bool {
+    return remove_file(path);
+}

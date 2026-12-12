@@ -1,0 +1,286 @@
+# Functools, modeled on Python's `functools` module.
+#
+# SWPL has no first-class functions, so Python callables are spelled
+# as operation objects: subclass FuncIntOp / FuncStrOp / FuncFloatOp
+# and override apply(a, b) (the same pattern as tkinter.Command).
+# The int domain carries the exact Python names (`reduce`); other
+# domains use the `_str`/`_float` suffixed convention.
+#
+#     class Sum(FuncIntOp) { fn apply(self, a: int, b: int) -> int { ... } }
+#     reduce(Sum(), [1, 2, 3])   -> 6
+#
+# `partial`, `lru_cache` and `cache` cannot wrap a function value in
+# SWPL; they return bounded operation/cache objects instead:
+# `partial(op, bound)` pre-binds the first argument of a binary op,
+# and `LruCache` is the explicit bounded int->int cache object a
+# decorated function would recurse into. `update_wrapper`/`wraps`
+# operate on metadata maps (Map<str, str>), SWPL's spelling of the
+# __name__/__doc__/__dict__ attribute bundle.
+
+class FuncIntOp {
+    fn apply(self, a: int, b: int) -> int {
+        return a;
+    }
+}
+
+class FuncStrOp {
+    fn apply(self, a: str, b: str) -> str {
+        return a;
+    }
+}
+
+class FuncFloatOp {
+    fn apply(self, a: float, b: float) -> float {
+        return a;
+    }
+}
+
+# --- reduce (Python: functools.reduce) ---
+
+fn reduce(op: FuncIntOp, values: List<int>) -> int {
+    if len(values) == 0 {
+        raise TypeError("reduce() of empty iterable with no initial value");
+    }
+    var total: int = values[0];
+    var i: int = 1;
+    while i < len(values) {
+        total = op.apply(total, values[i]);
+        i += 1;
+    }
+    return total;
+}
+
+fn reduce_int(op: FuncIntOp, values: List<int>) -> int {
+    return reduce(op, values);
+}
+
+fn reduce_int_init(op: FuncIntOp, values: List<int>, initial: int) -> int {
+    var total: int = initial;
+    var i: int = 0;
+    while i < len(values) {
+        total = op.apply(total, values[i]);
+        i += 1;
+    }
+    return total;
+}
+
+fn reduce_str(op: FuncStrOp, values: List<str>) -> str {
+    if len(values) == 0 {
+        raise TypeError("reduce() of empty iterable with no initial value");
+    }
+    var total: str = values[0];
+    var i: int = 1;
+    while i < len(values) {
+        total = op.apply(total, values[i]);
+        i += 1;
+    }
+    return total;
+}
+
+fn reduce_str_init(op: FuncStrOp, values: List<str>, initial: str) -> str {
+    var total: str = initial;
+    var i: int = 0;
+    while i < len(values) {
+        total = op.apply(total, values[i]);
+        i += 1;
+    }
+    return total;
+}
+
+fn reduce_float(op: FuncFloatOp, values: List<float>) -> float {
+    if len(values) == 0 {
+        raise TypeError("reduce() of empty iterable with no initial value");
+    }
+    var total: float = values[0];
+    var i: int = 1;
+    while i < len(values) {
+        total = op.apply(total, values[i]);
+        i += 1;
+    }
+    return total;
+}
+
+fn reduce_float_init(op: FuncFloatOp, values: List<float>, initial: float) -> float {
+    var total: float = initial;
+    var i: int = 0;
+    while i < len(values) {
+        total = op.apply(total, values[i]);
+        i += 1;
+    }
+    return total;
+}
+
+# --- partial: pre-bind the first argument of a binary op ---
+
+class PartialIntOp {
+    var op: FuncIntOp;
+    var bound: int;
+
+    fn __init__(self, op: FuncIntOp, bound: int) {
+        self.op = op;
+        self.bound = bound;
+    }
+
+    fn apply(self, value: int) -> int {
+        return self.op.apply(self.bound, value);
+    }
+}
+
+class PartialStrOp {
+    var op: FuncStrOp;
+    var bound: str;
+
+    fn __init__(self, op: FuncStrOp, bound: str) {
+        self.op = op;
+        self.bound = bound;
+    }
+
+    fn apply(self, value: str) -> str {
+        return self.op.apply(self.bound, value);
+    }
+}
+
+fn partial(op: FuncIntOp, bound: int) -> PartialIntOp {
+    return PartialIntOp(op, bound);
+}
+
+fn partial_str(op: FuncStrOp, bound: str) -> PartialStrOp {
+    return PartialStrOp(op, bound);
+}
+
+# --- lru_cache / cache: explicit bounded int->int cache object ---
+#
+# Python: @lru_cache(maxsize=128) on a function. SWPL spelling:
+# hold one LruCache per memoized computation and consult it around
+# the recursive call:
+#
+#     var cache: LruCache = lru_cache(128);
+#     if cache.contains(x) { return cache.get(x, 0); }
+#     var r: int = compute(x); cache.put(x, r); return r;
+#
+# maxsize < 0 means unbounded (Python's None); maxsize == 0 stores
+# nothing, exactly like CPython.
+
+class LruCache {
+    var maxsize: int;
+    var entries: Map<int, int>;
+    var order: List<int>;
+    var hits: int;
+    var misses: int;
+
+    fn __init__(self, maxsize: int = 128) {
+        self.maxsize = maxsize;
+        var empty_entries: Map<int, int> = {};
+        self.entries = empty_entries;
+        var empty_order: List<int> = [];
+        self.order = empty_order;
+        self.hits = 0;
+        self.misses = 0;
+    }
+
+    fn _touch(self, key: int) {
+        var i: int = 0;
+        var found_at: int = -1;
+        while i < len(self.order) {
+            if self.order[i] == key {
+                found_at = i;
+            }
+            i += 1;
+        }
+        if found_at >= 0 {
+            var j: int = found_at;
+            while j + 1 < len(self.order) {
+                self.order[j] = self.order[j + 1];
+                j += 1;
+            }
+            list_pop(self.order);
+        }
+        list_append(self.order, key);
+    }
+
+    fn contains(self, key: int) -> bool {
+        return map_contains(self.entries, key);
+    }
+
+    fn get(self, key: int, default: int) -> int {
+        if map_contains(self.entries, key) {
+            self.hits += 1;
+            self._touch(key);
+            return self.entries[key];
+        }
+        self.misses += 1;
+        return default;
+    }
+
+    fn put(self, key: int, value: int) {
+        if self.maxsize == 0 {
+            return;
+        }
+        self.entries[key] = value;
+        self._touch(key);
+        if self.maxsize > 0 {
+            while len(self.order) > self.maxsize {
+                var victim: int = self.order[0];
+                var i: int = 0;
+                while i + 1 < len(self.order) {
+                    self.order[i] = self.order[i + 1];
+                    i += 1;
+                }
+                list_pop(self.order);
+                map_remove(self.entries, victim);
+            }
+        }
+    }
+
+    fn clear(self) {
+        var empty_entries: Map<int, int> = {};
+        self.entries = empty_entries;
+        var empty_order: List<int> = [];
+        self.order = empty_order;
+        self.hits = 0;
+        self.misses = 0;
+    }
+
+    fn size(self) -> int {
+        return len(self.entries);
+    }
+
+    fn currsize(self) -> int {
+        return len(self.entries);
+    }
+
+    fn keys(self) -> List<int> {
+        var result: List<int> = [];
+        var i: int = 0;
+        while i < len(self.order) {
+            list_append(result, self.order[i]);
+            i += 1;
+        }
+        return result;
+    }
+}
+
+fn lru_cache(maxsize: int = 128) -> LruCache {
+    return LruCache(maxsize);
+}
+
+fn cache() -> LruCache {
+    return LruCache(-1);
+}
+
+# --- update_wrapper / wraps over metadata maps ---
+
+fn update_wrapper(wrapper: Map<str, str>, wrapped: Map<str, str>) -> Map<str, str> {
+    var result: Map<str, str> = {};
+    for key in wrapped {
+        result[key] = wrapped[key];
+    }
+    for key in wrapper {
+        result[key] = wrapper[key];
+    }
+    return result;
+}
+
+fn wraps(wrapper: Map<str, str>, wrapped: Map<str, str>) -> Map<str, str> {
+    return update_wrapper(wrapper, wrapped);
+}

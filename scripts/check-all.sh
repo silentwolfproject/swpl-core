@@ -1,0 +1,202 @@
+#!/usr/bin/env bash
+# Run every supported validation command and capture ALL output in one shareable log.
+set +e
+FAILURES=0
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT" || exit 2
+mkdir -p logs
+# Third-party libraries live outside stdlib (see libraries/README.md);
+# put their installable roots on SWPL_PATH so examples can import them
+# from this checkout without installing into a prefix/venv.
+export SWPL_PATH="${SWPL_PATH:+$SWPL_PATH:}$ROOT/libraries/requests:$ROOT/libraries/rich:$ROOT/libraries/bs4:$ROOT/libraries/numpy:$ROOT/libraries/selenium:$ROOT/libraries/customtkinter"
+# Cranelift can exhaust rustc worker stack on Android/Termux ARM64; rustc requested 128 MiB after the 64 MiB retry in the latest Termux ARM64 log.
+export RUST_MIN_STACK="${RUST_MIN_STACK:-134217728}"
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-1}"
+export CARGO_PROFILE_DEV_DEBUG="${CARGO_PROFILE_DEV_DEBUG:-0}"
+LOG="$ROOT/logs/swpl_diagnostics.log"
+: > "$LOG"
+run(){
+  printf '\n\n===== COMMAND: ' | tee -a "$LOG"
+  printf '%q ' "$@" | tee -a "$LOG"
+  printf '\n===== START: %s =====\n' "$(date -Is 2>/dev/null || date)" | tee -a "$LOG"
+  "$@" >>"$LOG" 2>&1
+  rc=$?
+  printf '\n===== EXIT CODE: %s =====\n' "$rc" | tee -a "$LOG"
+  if [ "$rc" -ne 0 ]; then FAILURES=$((FAILURES+1)); fi
+  return 0
+}
+{
+  echo 'SWPL DIAGNOSTIC BUNDLE'
+  echo "Date: $(date -Is 2>/dev/null || date)"
+  echo "OS: $(uname -a 2>&1)"
+  echo "Working directory: $ROOT"
+  echo "Rust: $(rustc --version 2>&1)"
+  echo "Rust toolchain details: $(rustc -vV 2>&1 | tr '\n' ';')"
+  echo "Installed Rust targets: $(rustup target list --installed 2>&1 | tr '\n' ';')"
+  echo "Cranelift feature tree:"
+  echo "Cargo: $(cargo --version 2>&1)"
+  echo "C compiler: $(cc --version 2>&1 | head -n 1)"
+  echo "Linker: $(ld --version 2>&1 | head -n 1)"
+  echo "RUST_MIN_STACK: $RUST_MIN_STACK"
+  echo "CARGO_BUILD_JOBS: $CARGO_BUILD_JOBS"
+  echo "CARGO_PROFILE_DEV_DEBUG: $CARGO_PROFILE_DEV_DEBUG"
+} >> "$LOG" 2>&1
+run cargo tree -e features -i cranelift-codegen
+run cc -std=c11 -Wall -Wextra -Werror tests/runtime_abi_test.c crates/swpl/runtime/swpl_runtime.c -lm -o logs/runtime_abi_test
+if [ -x "$ROOT/logs/runtime_abi_test" ]; then run "$ROOT/logs/runtime_abi_test"; fi
+run cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer tests/runtime_abi_test.c crates/swpl/runtime/swpl_runtime.c -lm -o logs/runtime_abi_sanitized
+if [ -x "$ROOT/logs/runtime_abi_sanitized" ]; then run env ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 "$ROOT/logs/runtime_abi_sanitized"; fi
+run cargo fmt --all
+run cargo fmt --all -- --check
+run cargo check --workspace --all-targets
+run cargo test --workspace --all-targets
+run cargo build --workspace
+run cargo run --quiet -- version
+run cargo run --quiet -- check examples/hello.swpl
+run cargo run --quiet -- check examples/classes.swpl
+run cargo run --quiet -- check examples/native_classes_end_to_end.swpl
+run cargo run --quiet -- check examples/imports.swpl
+run cargo run --quiet -- check examples/operators.swpl
+run cargo run --quiet -- check examples/native_smoke.swpl
+run cargo run --quiet -- check examples/generic_smoke.swpl
+run cargo run --quiet -- check examples/native_loops.swpl
+run cargo run --quiet -- check examples/native_collections.swpl
+run cargo run --quiet -- check examples/native_generic_collections.swpl
+run cargo run --quiet -- check examples/stdlib_smoke.swpl
+run cargo run --quiet -- check examples/v07/stdlib_packages.swpl
+run cargo run --quiet -- check examples/v07/stdlib_exact_probe.swpl
+run cargo run --quiet -- check examples/v07/stdlib_foundations_probe.swpl
+run cargo run --quiet -- check examples/v07/crypto_probe.swpl
+run cargo run --quiet -- check examples/v07/cluster_simulation.swpl
+run cargo run --quiet -- check examples/v07/tkinter_probe.swpl
+if [ -f examples/v07/customtkinter_probe.swpl ]; then run cargo run --quiet -- check examples/v07/customtkinter_probe.swpl; fi
+if [ -f examples/v07/customtkinter_gui.swpl ]; then run cargo run --quiet -- check examples/v07/customtkinter_gui.swpl; fi
+run cargo run --quiet -- check examples/v07/selenium_probe.swpl
+run cargo run --quiet -- check examples/v07/collections_python_surface.swpl
+run cargo run --quiet -- check examples/v07/python_batch2.swpl
+run cargo run --quiet -- check examples/v07/requests_live.swpl
+run cargo run --quiet -- check examples/v07/subprocess_os.swpl
+run cargo run --quiet -- check examples/v07/asyncio_tasks.swpl
+run cargo run --quiet -- check examples/v07/async_coroutines.swpl
+run cargo run --quiet -- check examples/v07/quantum_statevector.swpl
+run cargo run --quiet -- check examples/v07/input_prompt.swpl
+run cargo run --quiet -- check examples/v07/websocket_probe.swpl
+run cargo run --quiet -- check examples/v07/rich_console.swpl
+run cargo run --quiet -- check examples/v07/bs4_soup.swpl
+run cargo run --quiet -- check examples/v07/requests_extended.swpl
+run cargo run --quiet -- check examples/pkg_demo/main.swpl
+run cargo run --quiet -- ast examples/native_smoke.swpl
+run cargo run --quiet -- build examples/native_smoke.swpl
+run cargo run --quiet -- build examples/generic_smoke.swpl
+run cargo run --quiet -- build examples/native_loops.swpl
+run cargo run --quiet -- build examples/native_collections.swpl
+run cargo run --quiet -- build examples/native_generic_collections.swpl
+run cargo run --quiet -- build examples/stdlib_smoke.swpl
+run cargo run --quiet -- build examples/v07/stdlib_io_smoke.swpl
+run cargo run --quiet -- build examples/v07/tcp_loopback.swpl
+run cargo run --quiet -- build examples/v07/network_binary.swpl
+run cargo run --quiet -- build examples/v07/http_client_smoke.swpl
+run cargo run --quiet -- build examples/v07/http_hv_probe.swpl
+run cargo run --quiet -- build examples/v07/stdlib_packages.swpl
+run cargo run --quiet -- build examples/v07/stdlib_exact_probe.swpl
+run cargo run --quiet -- build examples/v07/stdlib_foundations_probe.swpl
+run cargo run --quiet -- build examples/v07/crypto_probe.swpl
+run cargo run --quiet -- build examples/v07/cluster_simulation.swpl
+run cargo run --quiet -- build examples/v07/tkinter_probe.swpl
+if [ -f examples/v07/customtkinter_probe.swpl ]; then run cargo run --quiet -- build examples/v07/customtkinter_probe.swpl; fi
+if [ -f examples/v07/customtkinter_gui.swpl ]; then run cargo run --quiet -- build examples/v07/customtkinter_gui.swpl; fi
+run cargo run --quiet -- build examples/v07/selenium_probe.swpl
+run cargo run --quiet -- build examples/v07/collections_python_surface.swpl
+run cargo run --quiet -- build examples/v07/requests_live.swpl
+run cargo run --quiet -- build examples/v07/subprocess_os.swpl
+run cargo run --quiet -- build examples/v07/asyncio_tasks.swpl
+run cargo run --quiet -- build examples/v07/async_coroutines.swpl
+run cargo run --quiet -- build examples/v07/quantum_statevector.swpl
+run cargo run --quiet -- build examples/v07/input_prompt.swpl
+run cargo run --quiet -- build examples/v07/websocket_probe.swpl
+run cargo run --quiet -- build examples/v07/rich_console.swpl
+run cargo run --quiet -- build examples/v07/bs4_soup.swpl
+run cargo run --quiet -- build examples/v07/requests_extended.swpl
+run cargo run --quiet -- build examples/v07/typed_field_init.swpl
+run cargo run --quiet -- build examples/v07/typed_hir_direct.swpl
+run cargo run --quiet -- build examples/v07/typed_hir_exception.swpl
+run cargo run --quiet -- build examples/v07/typed_hir_try.swpl
+run cargo run --quiet -- build examples/v07/string_key_maps.swpl
+run cargo run --quiet -- build examples/v07/string_helpers.swpl
+run cargo run --quiet -- build examples/v07/global_imports.swpl
+run cargo run --quiet -- build examples/v07/global_init_error.swpl
+run cargo run --quiet -- build examples/v07/gc_dynamic_any.swpl
+run cargo run --quiet -- build examples/v07/sys_services.swpl
+run cargo run --quiet -- build examples/v07/input_eof.swpl
+run cargo run --quiet -- build examples/v07/string_equality.swpl
+run cargo run --quiet -- build examples/v07/exceptions.swpl
+run cargo run --quiet -- build examples/v07/finally_control_flow.swpl
+run cargo run --quiet -- build examples/v07/finally_exception.swpl
+run cargo run --quiet -- build examples/native_classes_end_to_end.swpl
+run cargo run --quiet -- build examples/native_classes_end_to_end.swpl --release
+if [ -x "$ROOT/examples/build/native_smoke" ]; then run "$ROOT/examples/build/native_smoke"; fi
+if [ -x "$ROOT/examples/build/generic_smoke" ]; then run "$ROOT/examples/build/generic_smoke"; fi
+if [ -x "$ROOT/examples/build/native_loops" ]; then run "$ROOT/examples/build/native_loops"; fi
+if [ -x "$ROOT/examples/build/native_collections" ]; then run "$ROOT/examples/build/native_collections"; fi
+if [ -x "$ROOT/examples/build/native_generic_collections" ]; then run "$ROOT/examples/build/native_generic_collections"; fi
+if [ -x "$ROOT/examples/build/stdlib_smoke" ]; then run "$ROOT/examples/build/stdlib_smoke"; fi
+if [ -x "$ROOT/examples/v07/build/stdlib_io_smoke" ]; then run "$ROOT/examples/v07/build/stdlib_io_smoke"; fi
+if [ -x "$ROOT/examples/v07/build/tcp_loopback" ]; then run "$ROOT/examples/v07/build/tcp_loopback"; fi
+if [ -x "$ROOT/examples/v07/build/network_binary" ]; then run "$ROOT/examples/v07/build/network_binary"; fi
+if [ -x "$ROOT/examples/v07/build/http_client_smoke" ]; then run bash scripts/test-http-smoke.sh examples/v07/build/http_client_smoke; fi
+if [ -x "$ROOT/examples/v07/build/http_hv_probe" ]; then run bash scripts/test-http-hv-smoke.sh examples/v07/build/http_hv_probe; fi
+if [ -x "$ROOT/examples/v07/build/stdlib_packages" ]; then run "$ROOT/examples/v07/build/stdlib_packages"; fi
+if [ -x "$ROOT/examples/v07/build/stdlib_exact_probe" ]; then run "$ROOT/examples/v07/build/stdlib_exact_probe"; fi
+if [ -x "$ROOT/examples/v07/build/stdlib_foundations_probe" ]; then run "$ROOT/examples/v07/build/stdlib_foundations_probe"; fi
+if [ -x "$ROOT/examples/v07/build/crypto_probe" ]; then run "$ROOT/examples/v07/build/crypto_probe"; fi
+if [ -x "$ROOT/examples/v07/build/cluster_simulation" ]; then run "$ROOT/examples/v07/build/cluster_simulation"; fi
+if [ -x "$ROOT/examples/v07/build/tkinter_probe" ]; then run "$ROOT/examples/v07/build/tkinter_probe"; fi
+if [ -x "$ROOT/examples/v07/build/customtkinter_probe" ]; then run "$ROOT/examples/v07/build/customtkinter_probe"; fi
+if [ -x "$ROOT/examples/v07/build/customtkinter_gui" ]; then run "$ROOT/examples/v07/build/customtkinter_gui"; fi
+if [ -x "$ROOT/examples/v07/build/selenium_probe" ]; then run "$ROOT/examples/v07/build/selenium_probe"; fi
+if [ -x "$ROOT/examples/v07/build/collections_python_surface" ]; then run "$ROOT/examples/v07/build/collections_python_surface"; fi
+if [ -x "$ROOT/examples/v07/build/websocket_probe" ]; then run bash scripts/test-websocket-smoke.sh examples/v07/build/websocket_probe; fi
+run cargo run --quiet -- run examples/v07/python_batch2.swpl
+if [ -x "$ROOT/examples/v07/build/requests_live" ]; then run bash scripts/test-requests-smoke.sh examples/v07/build/requests_live; fi
+if [ -x "$ROOT/examples/v07/build/requests_extended" ]; then run bash scripts/test-requests-extended-smoke.sh examples/v07/build/requests_extended; fi
+if [ -x "$ROOT/examples/v07/build/rich_console" ]; then run "$ROOT/examples/v07/build/rich_console"; fi
+if [ -x "$ROOT/examples/v07/build/bs4_soup" ]; then run "$ROOT/examples/v07/build/bs4_soup"; fi
+if [ -x "$ROOT/examples/v07/build/subprocess_os" ]; then run "$ROOT/examples/v07/build/subprocess_os"; fi
+if [ -x "$ROOT/examples/v07/build/asyncio_tasks" ]; then run "$ROOT/examples/v07/build/asyncio_tasks"; fi
+if [ -x "$ROOT/examples/v07/build/async_coroutines" ]; then run "$ROOT/examples/v07/build/async_coroutines"; fi
+if [ -x "$ROOT/examples/v07/build/quantum_statevector" ]; then run "$ROOT/examples/v07/build/quantum_statevector"; fi
+if [ -x "$ROOT/examples/v07/build/input_prompt" ]; then run bash -c 'printf "Ada\nsecond line\n" | "$1"' _ "$ROOT/examples/v07/build/input_prompt"; fi
+run bash -c 'cd examples/pkg_demo && cargo run --quiet --manifest-path ../../Cargo.toml run main.swpl'
+if command -v pkg-config >/dev/null 2>&1 && pkg-config --exists openssl && command -v openssl >/dev/null 2>&1; then
+  run cargo run --quiet -- build examples/v07/http_tls_smoke.swpl
+  run cargo run --quiet -- build examples/v07/http_tls_reject.swpl
+  if [ -x "$ROOT/examples/v07/build/http_tls_smoke" ]; then run bash scripts/test-tls-smoke.sh; fi
+fi
+if [ -x "$ROOT/examples/v07/build/typed_field_init" ]; then run "$ROOT/examples/v07/build/typed_field_init"; fi
+if [ -x "$ROOT/examples/v07/build/typed_hir_direct" ]; then run "$ROOT/examples/v07/build/typed_hir_direct"; fi
+if [ -x "$ROOT/examples/v07/build/typed_hir_try" ]; then
+  run bash -c 'output=$("$1" 2>&1) || exit $?; printf "%s\n" "$output" | grep -q "finally on return"' _ "$ROOT/examples/v07/build/typed_hir_try"
+fi
+if [ -x "$ROOT/examples/v07/build/typed_hir_exception" ]; then
+  run bash -c 'output=$("$1" 2>&1); status=$?; test "$status" -eq 1 && printf "%s\n" "$output" | grep -q ValueError && ! printf "%s\n" "$output" | grep -q 999' _ "$ROOT/examples/v07/build/typed_hir_exception"
+fi
+if [ -x "$ROOT/examples/v07/build/string_key_maps" ]; then run "$ROOT/examples/v07/build/string_key_maps"; fi
+if [ -x "$ROOT/examples/v07/build/string_helpers" ]; then run "$ROOT/examples/v07/build/string_helpers"; fi
+if [ -x "$ROOT/examples/v07/build/global_imports" ]; then run "$ROOT/examples/v07/build/global_imports"; fi
+if [ -x "$ROOT/examples/v07/build/global_init_error" ]; then
+  run bash -c 'output=$("$1" 2>&1); status=$?; test "$status" -eq 1 && printf "%s\n" "$output" | grep -q NameError && ! printf "%s\n" "$output" | grep -q 999' _ "$ROOT/examples/v07/build/global_init_error"
+fi
+if [ -x "$ROOT/examples/v07/build/gc_dynamic_any" ]; then run "$ROOT/examples/v07/build/gc_dynamic_any"; fi
+if [ -x "$ROOT/examples/v07/build/sys_services" ]; then run "$ROOT/examples/v07/build/sys_services"; fi
+if [ -x "$ROOT/examples/v07/build/input_eof" ]; then run bash -c '"$1" < /dev/null' _ "$ROOT/examples/v07/build/input_eof"; fi
+if [ -x "$ROOT/examples/v07/build/input_eof" ]; then run bash -c 'printf "\n" | "$1"' _ "$ROOT/examples/v07/build/input_eof"; fi
+if [ -x "$ROOT/examples/v07/build/string_equality" ]; then run "$ROOT/examples/v07/build/string_equality"; fi
+if [ -x "$ROOT/examples/v07/build/exceptions" ]; then run "$ROOT/examples/v07/build/exceptions"; fi
+if [ -x "$ROOT/examples/v07/build/finally_control_flow" ]; then run "$ROOT/examples/v07/build/finally_control_flow"; fi
+if [ -x "$ROOT/examples/v07/build/finally_exception" ]; then run "$ROOT/examples/v07/build/finally_exception"; fi
+if [ -x "$ROOT/examples/build/native_classes_end_to_end" ]; then run "$ROOT/examples/build/native_classes_end_to_end"; fi
+run bash scripts/test-package-manager.sh
+printf '\n===== DIAGNOSTIC RUN COMPLETE =====\n' | tee -a "$LOG"
+printf 'Log file: %s\n' "$LOG"
+if [ "$FAILURES" -ne 0 ]; then printf 'FAILED COMMANDS: %s\n' "$FAILURES" | tee -a "$LOG"; exit 1; fi
+printf 'ALL VALIDATION COMMANDS PASSED\n' | tee -a "$LOG"

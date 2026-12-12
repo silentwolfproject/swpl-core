@@ -1,0 +1,17 @@
+# Runtime services smoke example. Uses native OS and time primitives.
+from time import sleep
+
+fn main() -> int {
+    let started = time_monotonic_ns();
+    let wall = time_unix_ns();
+    let pid = os_getpid();
+    let cwd = os_getcwd();
+
+    print(started > 0);
+    print(wall > 0);
+    print(pid > 0);
+    print(len(cwd) > 0);
+    assert(sleep(0.001));
+    assert(time_monotonic_ns() >= started);
+    return 0;
+}

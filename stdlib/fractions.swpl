@@ -1,0 +1,209 @@
+# Fractions, modeled on Python's `fractions.Fraction`: exact rational
+# numbers kept normalized (greatest common divisor divided out,
+# denominator always positive). Python operators map to the named
+# methods below because SWPL classes have no operator overloading:
+#
+#     var f: Fraction = Fraction(6, 8);   # 3/4
+#     var g: Fraction = f.add(Fraction(1, 4));   # Python: f + 1/4
+#
+# Attributes match Python exactly: `numerator`, `denominator`.
+# `__str__` mirrors Python: "3/4", or "2" when the denominator is 1.
+# `limit_denominator` mirrors Python's Fraction.limit_denominator.
+
+fn _fraction_gcd(a: int, b: int) -> int {
+    var x: int = a;
+    var y: int = b;
+    if x < 0 {
+        x = -x;
+    }
+    if y < 0 {
+        y = -y;
+    }
+    var both_positive: bool = x > 0 or y > 0;
+    while both_positive and y != 0 {
+        var rem: int = x % y;
+        x = y;
+        y = rem;
+    }
+    if x == 0 {
+        return 1;
+    }
+    return x;
+}
+
+class Fraction {
+    var numerator: int;
+    var denominator: int;
+
+    fn __init__(self, numerator: int, denominator: int = 1) {
+        if denominator == 0 {
+            raise ZeroDivisionError("Fraction denominator must not be zero");
+        }
+        var num: int = numerator;
+        var den: int = denominator;
+        if den < 0 {
+            num = -num;
+            den = -den;
+        }
+        var common: int = _fraction_gcd(num, den);
+        self.numerator = num // common;
+        self.denominator = den // common;
+    }
+
+    fn add(self, other: Fraction) -> Fraction {
+        return Fraction(self.numerator * other.denominator + other.numerator * self.denominator, self.denominator * other.denominator);
+    }
+
+    fn sub(self, other: Fraction) -> Fraction {
+        return Fraction(self.numerator * other.denominator - other.numerator * self.denominator, self.denominator * other.denominator);
+    }
+
+    fn mul(self, other: Fraction) -> Fraction {
+        return Fraction(self.numerator * other.numerator, self.denominator * other.denominator);
+    }
+
+    fn div(self, other: Fraction) -> Fraction {
+        if other.numerator == 0 {
+            raise ZeroDivisionError("division by a zero Fraction");
+        }
+        return Fraction(self.numerator * other.denominator, self.denominator * other.numerator);
+    }
+
+    fn neg(self) -> Fraction {
+        return Fraction(-self.numerator, self.denominator);
+    }
+
+    fn abs(self) -> Fraction {
+        var num: int = self.numerator;
+        if num < 0 {
+            num = -num;
+        }
+        return Fraction(num, self.denominator);
+    }
+
+    fn pow_int(self, exponent: int) -> Fraction {
+        if exponent >= 0 {
+            var result_num: int = 1;
+            var result_den: int = 1;
+            var i: int = 0;
+            while i < exponent {
+                result_num = result_num * self.numerator;
+                result_den = result_den * self.denominator;
+                i += 1;
+            }
+            return Fraction(result_num, result_den);
+        }
+        if self.numerator == 0 {
+            raise ZeroDivisionError("zero Fraction to a negative power");
+        }
+        var pos_exp: int = -exponent;
+        var rnum: int = 1;
+        var rden: int = 1;
+        var j: int = 0;
+        while j < pos_exp {
+            rnum = rnum * self.numerator;
+            rden = rden * self.denominator;
+            j += 1;
+        }
+        return Fraction(rden, rnum);
+    }
+
+    # -1/0/1 comparison via cross-multiplication (denominators > 0).
+    fn compare(self, other: Fraction) -> int {
+        var left: int = self.numerator * other.denominator;
+        var right: int = other.numerator * self.denominator;
+        if left < right {
+            return -1;
+        }
+        if left > right {
+            return 1;
+        }
+        return 0;
+    }
+
+    fn eq(self, other: Fraction) -> bool {
+        return self.compare(other) == 0;
+    }
+
+    fn lt(self, other: Fraction) -> bool {
+        return self.compare(other) < 0;
+    }
+
+    fn le(self, other: Fraction) -> bool {
+        return self.compare(other) <= 0;
+    }
+
+    fn gt(self, other: Fraction) -> bool {
+        return self.compare(other) > 0;
+    }
+
+    fn ge(self, other: Fraction) -> bool {
+        return self.compare(other) >= 0;
+    }
+
+    fn is_integer(self) -> bool {
+        return self.denominator == 1;
+    }
+
+    fn float_value(self) -> float {
+        return float(self.numerator) / float(self.denominator);
+    }
+
+    # Python Fraction.limit_denominator(max_denominator=1000000):
+    # closest fraction with denominator <= max_denominator. A simple
+    # linear scan is exact for the ranges this foundation targets.
+    fn limit_denominator(self, max_denominator: int = 1000000) -> Fraction {
+        if self.denominator <= max_denominator {
+            return Fraction(self.numerator, self.denominator);
+        }
+        var best_num: int = 0;
+        var best_den: int = 1;
+        var den: int = 1;
+        while den <= max_denominator {
+            var approx_num: int = (self.numerator * den) // self.denominator;
+            var candidate: int = approx_num;
+            var ci: int = 0;
+            while ci < 2 {
+                var cand: Fraction = Fraction(candidate, den);
+                var cur_best: Fraction = Fraction(best_num, best_den);
+                var diff_cand: Fraction = cand.sub(self);
+                if diff_cand.numerator < 0 {
+                    diff_cand = diff_cand.neg();
+                }
+                var diff_best: Fraction = cur_best.sub(self);
+                if diff_best.numerator < 0 {
+                    diff_best = diff_best.neg();
+                }
+                if diff_cand.compare(diff_best) < 0 {
+                    best_num = cand.numerator;
+                    best_den = cand.denominator;
+                }
+                candidate += 1;
+                ci += 1;
+            }
+            den += 1;
+        }
+        return Fraction(best_num, best_den);
+    }
+
+    fn __str__(self) -> str {
+        if self.denominator == 1 {
+            return int_to_str(self.numerator);
+        }
+        return int_to_str(self.numerator) + "/" + int_to_str(self.denominator);
+    }
+
+    # Python: repr(Fraction(3, 4)) == "Fraction(3, 4)".
+    fn __repr__(self) -> str {
+        return "Fraction(" + int_to_str(self.numerator) + ", " + int_to_str(self.denominator) + ")";
+    }
+
+    fn describe(self) -> str {
+        return self.__str__();
+    }
+}
+
+fn fraction_from_float(value: float) -> Fraction {
+    var scaled: int = int(value * 1000000.0);
+    return Fraction(scaled, 1000000);
+}

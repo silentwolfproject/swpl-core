@@ -1,0 +1,249 @@
+# Unittest, modeled on Python's `unittest` module.
+#
+# CPython discovers TestCase subclasses and runs their test_*
+# methods; SWPL has no reflection or method discovery, so a test
+# case is a TestCase subclass overriding run(), and the runner is
+# explicit:
+#
+#     class Mine(TestCase) {
+#         fn run(self) {
+#             self.assertEqual(2 + 2, 4);
+#             self.assertTrue(len("abc") == 3);
+#         }
+#     }
+#     var code: int = run_all([Mine()]);
+#
+# Assertion semantics match CPython: a failed assertion raises
+# AssertionError immediately, aborting that case; the runner catches
+# it per case, records the failure message, continues with the next
+# case, and returns a process exit code (0 = all passed).
+#
+# Python entry point unittest.main() cannot be spelled here because
+# `main` is the SWPL program entry point itself; callers invoke
+# run_all(cases) from their own main and pass the result to exit().
+# assertRaises is a context manager in CPython; the SWPL spelling
+# checks a captured message: assertRaisesMessage(caught, expected).
+
+class TestCase {
+    var case_name: str;
+    var checks: int;
+    var failures: List<str>;
+
+    fn __init__(self, case_name: str = "") {
+        self.case_name = case_name;
+        self.checks = 0;
+        var empty_failures: List<str> = [];
+        self.failures = empty_failures;
+    }
+
+    fn run(self) {
+        # Subclasses override run() with their test body.
+    }
+
+    fn _fail(self, message: str) {
+        list_append(self.failures, message);
+        raise AssertionError(message);
+    }
+
+    fn assertEqual(self, actual: int, expected: int) {
+        self.checks += 1;
+        if actual != expected {
+            self._fail(int_to_str(actual) + " != " + int_to_str(expected));
+        }
+    }
+
+    fn assertEqual_str(self, actual: str, expected: str) {
+        self.checks += 1;
+        if actual != expected {
+            self._fail("\"" + actual + "\" != \"" + expected + "\"");
+        }
+    }
+
+    fn assertEqual_float(self, actual: float, expected: float) {
+        self.checks += 1;
+        if actual != expected {
+            self._fail(float_to_str(actual) + " != " + float_to_str(expected));
+        }
+    }
+
+    fn assertNotEqual(self, actual: int, expected: int) {
+        self.checks += 1;
+        if actual == expected {
+            self._fail(int_to_str(actual) + " == " + int_to_str(expected));
+        }
+    }
+
+    fn assertTrue(self, condition: bool) {
+        self.checks += 1;
+        if !condition {
+            self._fail("assertTrue failed");
+        }
+    }
+
+    fn assertFalse(self, condition: bool) {
+        self.checks += 1;
+        if condition {
+            self._fail("assertFalse failed");
+        }
+    }
+
+    fn assertIs(self, actual: int, expected: int) {
+        self.assertEqual(actual, expected);
+    }
+
+    fn assertIsNot(self, actual: int, expected: int) {
+        self.assertNotEqual(actual, expected);
+    }
+
+    fn assertGreater(self, actual: int, expected: int) {
+        self.checks += 1;
+        if !(actual > expected) {
+            self._fail(int_to_str(actual) + " not greater than " + int_to_str(expected));
+        }
+    }
+
+    fn assertLess(self, actual: int, expected: int) {
+        self.checks += 1;
+        if !(actual < expected) {
+            self._fail(int_to_str(actual) + " not less than " + int_to_str(expected));
+        }
+    }
+
+    fn assertGreaterEqual(self, actual: int, expected: int) {
+        self.checks += 1;
+        if !(actual >= expected) {
+            self._fail(int_to_str(actual) + " not >= " + int_to_str(expected));
+        }
+    }
+
+    fn assertLessEqual(self, actual: int, expected: int) {
+        self.checks += 1;
+        if !(actual <= expected) {
+            self._fail(int_to_str(actual) + " not <= " + int_to_str(expected));
+        }
+    }
+
+    fn assertIn_int(self, needle: int, haystack: List<int>) {
+        self.checks += 1;
+        var found: bool = false;
+        var i: int = 0;
+        while i < len(haystack) {
+            if haystack[i] == needle {
+                found = true;
+            }
+            i += 1;
+        }
+        if !found {
+            self._fail(int_to_str(needle) + " not in list");
+        }
+    }
+
+    fn assertIn_str(self, needle: str, haystack: str) {
+        self.checks += 1;
+        if !str_contains(haystack, needle) {
+            self._fail("\"" + needle + "\" not in \"" + haystack + "\"");
+        }
+    }
+
+    fn assertAlmostEqual_float(self, actual: float, expected: float, places: int = 7) {
+        self.checks += 1;
+        var diff: float = actual - expected;
+        if diff < 0.0 {
+            diff = -diff;
+        }
+        var tolerance: float = 0.0000001;
+        var p: int = 0;
+        while p < places {
+            tolerance *= 0.1;
+            p += 1;
+        }
+        if diff > tolerance {
+            self._fail(float_to_str(actual) + " != " + float_to_str(expected) + " within " + int_to_str(places) + " places");
+        }
+    }
+
+    fn assertAlmostEqual(self, actual: float, expected: float) {
+        self.assertAlmostEqual_float(actual, expected, 7);
+    }
+
+    fn assertRaisesMessage(self, caught_message: str, expected_message: str) {
+        self.checks += 1;
+        if caught_message != expected_message {
+            self._fail("exception message \"" + caught_message + "\" != \"" + expected_message + "\"");
+        }
+    }
+
+    fn assertRaisesCaught(self, caught: bool, expected_name: str) {
+        self.checks += 1;
+        if !caught {
+            self._fail("expected " + expected_name + " to be raised");
+        }
+    }
+
+    fn fail(self, message: str) {
+        self._fail(message);
+    }
+}
+
+class TestResult {
+    var total_checks: int;
+    var cases_run: int;
+    var cases_failed: int;
+    var failure_messages: List<str>;
+
+    fn __init__(self) {
+        self.total_checks = 0;
+        self.cases_run = 0;
+        self.cases_failed = 0;
+        var empty_messages: List<str> = [];
+        self.failure_messages = empty_messages;
+    }
+
+    fn wasSuccessful(self) -> bool {
+        return self.cases_failed == 0;
+    }
+
+    fn summary(self) -> str {
+        return "ran " + int_to_str(self.cases_run) + " case(s), " + int_to_str(self.total_checks) + " check(s), " + int_to_str(self.cases_failed) + " failure(s)";
+    }
+}
+
+fn _unittest_run_one(case_obj: TestCase, result: TestResult) {
+    result.cases_run += 1;
+    var before: int = case_obj.checks;
+    var failed: bool = false;
+    try {
+        case_obj.run();
+    } except AssertionError as err {
+        failed = true;
+        list_append(result.failure_messages, case_obj.case_name + ": " + str(err));
+    }
+    result.total_checks += case_obj.checks - before;
+    if failed {
+        result.cases_failed += 1;
+    }
+}
+
+fn run_all(cases: List<TestCase>) -> int {
+    var result: TestResult = TestResult();
+    var i: int = 0;
+    while i < len(cases) {
+        _unittest_run_one(cases[i], result);
+        i += 1;
+    }
+    print(result.summary());
+    if result.wasSuccessful() {
+        return 0;
+    }
+    return 1;
+}
+
+fn run_all_result(cases: List<TestCase>) -> TestResult {
+    var result: TestResult = TestResult();
+    var i: int = 0;
+    while i < len(cases) {
+        _unittest_run_one(cases[i], result);
+        i += 1;
+    }
+    return result;
+}

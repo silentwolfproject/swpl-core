@@ -1,0 +1,14 @@
+# Benchmark: regex findall over fixture text (argv[1]), sum lengths.
+import re
+import sys
+
+fn main() {
+    var path: str = sys.argv(1);
+    var text: str = read_text(path);
+    var hits: List<str> = re.findall("[0-9]+", text);
+    var total: int = 0;
+    for hit in hits {
+        total += len(hit);
+    }
+    print(int_to_str(len(hits)) + ":" + int_to_str(total));
+}

@@ -1,0 +1,55 @@
+# Process and runtime information.
+fn argc() -> int {
+    return sys_argc();
+}
+
+fn argv(index: int) -> str {
+    return sys_argv(index);
+}
+
+fn platform() -> str {
+    return sys_platform();
+}
+
+fn version() -> str {
+    # This value is injected by the native executable entry using the compiler package version.
+    return sys_version();
+}
+
+fn argv0() -> str {
+    if sys_argc() > 0 {
+        return sys_argv(0);
+    }
+    return "";
+}
+
+fn maxsize() -> int {
+    return 9223372036854775807;
+}
+
+fn byteorder() -> str {
+    return "little";
+}
+
+fn version_info() -> str {
+    return sys_version();
+}
+
+fn argv_list() -> List<str> {
+    var result: List<str> = [];
+    var i: int = 0;
+    while i < sys_argc() {
+        list_append(result, sys_argv(i));
+        i += 1;
+    }
+    return result;
+}
+
+fn exit_with(code: int) -> void {
+    sys_exit(code);
+}
+
+# Python-name alias: `sys.exit(code)`.
+fn exit(code: int) -> void {
+    sys_exit(code);
+}

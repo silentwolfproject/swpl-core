@@ -1,0 +1,211 @@
+# tkinter foundation smoke (stdlib/tkinter.swpl, SWPL-native and
+# headless): widget tree, variables, geometry recording, bindings,
+# the FIFO event queue behind mainloop()/update(), and text
+# rendering -- all offline, no X11/Tk linkage.
+from tkinter import Tk, Frame, Label, Button, Entry, Text, Checkbutton, Radiobutton, Scale, Listbox, Canvas, Menu, Toplevel, Scrollbar, Spinbox, Command, Event, StringVar, IntVar, BooleanVar, make_label, make_button
+
+class ClickCommand(Command) {
+    var count: int;
+
+    fn __init__(self) {
+        self.count = 0;
+    }
+
+    fn execute(self) {
+        self.count += 1;
+    }
+}
+
+class KeyCommand(Command) {
+    var last_keysym: str;
+    var hits: int;
+
+    fn __init__(self) {
+        self.last_keysym = "";
+        self.hits = 0;
+    }
+
+    fn execute_event(self, event: Event) {
+        self.last_keysym = event.keysym;
+        self.hits += 1;
+    }
+}
+
+class TimerCommand(Command) {
+    var fired: int;
+
+    fn __init__(self) {
+        self.fired = 0;
+    }
+
+    fn execute(self) {
+        self.fired += 1;
+    }
+}
+
+class TraceCommand(Command) {
+    var observed: str;
+    var source: StringVar;
+
+    fn __init__(self, source: StringVar) {
+        self.source = source;
+        self.observed = "";
+    }
+
+    fn execute(self) {
+        self.observed = self.source.get();
+    }
+}
+
+fn main() {
+    var root: Tk = Tk();
+    root.set_title("SWPL Demo");
+    assert(root.title() == "SWPL Demo");
+    assert(root.geometry("800x600") == "800x600");
+    assert(root.geometry() == "800x600");
+    root.resizable(false, true);
+    assert(!root.resizable_w and root.resizable_h);
+
+    var frame: Frame = Frame(root, 2);
+    frame.pack();
+    var label: Label = make_label(frame, "Hello, SWPL");
+    assert(label.text == "Hello, SWPL");
+    assert(label.geom_manager == "pack");
+
+    # Button command fires through the event queue (click) and invoke().
+    var clicks: ClickCommand = ClickCommand();
+    var button: Button = make_button(frame, "OK", clicks);
+    button.event_generate("<Button-1>");
+    if root.native_available() { assert(root.update() == 1); } else { assert(root.mainloop() == 1); }
+    assert(clicks.count == 1);
+    button.invoke();
+    assert(clicks.count == 2);
+
+    # Entry editing: insert/end/index, delete range, masked show.
+    var entry: Entry = Entry(frame);
+    entry.insert_end("swpl");
+    entry.insert(0, "hi ");
+    assert(entry.get() == "hi swpl");
+    entry.delete(0, 3);
+    assert(entry.get() == "swpl");
+    var secret: Entry = Entry(frame, "*");
+    secret.insert_end("pw");
+    assert(str_contains(secret.describe(), "\"**\""));
+
+    # Variables + traces.
+    var name_var: StringVar = StringVar("before");
+    var trace: TraceCommand = TraceCommand(name_var);
+    name_var.trace_add(trace);
+    var label2: Label = Label(frame, name_var.get());
+    assert(label2.text == "before");
+    name_var.set("after");
+    assert(trace.observed == "after");
+    var int_var: IntVar = IntVar(41);
+    int_var.set(int_var.get() + 1);
+    assert(int_var.get() == 42);
+
+    # Checkbutton toggling through its BooleanVar.
+    var agree: BooleanVar = BooleanVar(false);
+    var check: Checkbutton = Checkbutton(frame, agree, "Agree");
+    check.event_generate("<Button-1>");
+    assert(root.update() == 1);
+    assert(agree.get());
+    check.deselect();
+    assert(!agree.get());
+    check.invoke();
+    assert(agree.get());
+
+    # Radiobutton group sharing one StringVar.
+    var choice: StringVar = StringVar("");
+    var radio_a: Radiobutton = Radiobutton(frame, choice, "A", "a");
+    var radio_b: Radiobutton = Radiobutton(frame, choice, "B", "b");
+    radio_b.select();
+    assert(choice.get() == "b");
+    radio_a.invoke();
+    assert(choice.get() == "a");
+
+    # Bindings receive the Event (keysym/x/y), like Python.
+    var key_cmd: KeyCommand = KeyCommand();
+    entry.bind("<Key>", key_cmd);
+    entry.event_generate("<Key>", 3, 4, "a");
+    if root.native_available() { assert(root.update() == 1); } else { assert(root.mainloop() == 1); }
+    assert(key_cmd.last_keysym == "a");
+    assert(key_cmd.hits == 1);
+
+    # Scale clamping, Listbox selection, Text content.
+    var scale: Scale = Scale(frame, 0.0, 10.0);
+    scale.set(99.0);
+    assert(scale.get() == 10.0);
+    scale.set(4.0);
+    assert(scale.get() == 4.0);
+    var listbox: Listbox = Listbox(frame);
+    listbox.insert_end("one");
+    listbox.insert_end("two");
+    assert(listbox.size() == 2);
+    assert(listbox.get(1) == "two");
+    listbox.selection_set(0);
+    assert(listbox.curselection() == 0);
+    var text: Text = Text(frame);
+    text.insert_end("line1\nline2");
+    assert(text.get_text() == "line1\nline2");
+
+    # Canvas item ids, coords, itemconfigure, delete.
+    var canvas: Canvas = Canvas(root, 200, 100);
+    canvas.place(10, 20);
+    var rect_id: int = canvas.create_rectangle(1, 2, 30, 40, "red");
+    var oval_id: int = canvas.create_oval(5, 5, 9, 9);
+    assert(rect_id == 1 and oval_id == 2);
+    assert(str_contains(canvas.coords(rect_id), "rectangle 1 2 30 40 fill=red"));
+    canvas.itemconfigure(rect_id, "width", "3");
+    assert(str_contains(canvas.coords(rect_id), "width=3"));
+    canvas.delete(oval_id);
+    assert(canvas.coords(oval_id) == "");
+
+    # Menu dispatch.
+    var menu_clicks: ClickCommand = ClickCommand();
+    var menu: Menu = Menu(root);
+    menu.add_command("Open", menu_clicks);
+    menu.add_command("Quit", Command());
+    menu.invoke_item(0);
+    assert(menu_clicks.count == 1);
+
+    # Toplevel child window, Scrollbar state, Spinbox over values.
+    var top: Toplevel = Toplevel(root);
+    top.set_title("Child window");
+    assert(top.title() == "Child window");
+    assert(top.geometry("300x200") == "300x200");
+    var inner: Label = Label(top, "inside toplevel");
+    inner.pack();
+    var scrollbar: Scrollbar = Scrollbar(frame);
+    scrollbar.set(0.25, 0.75);
+    assert(str_contains(scrollbar.describe(), "0.25 0.75"));
+    var level_var: StringVar = StringVar("");
+    var spin: Spinbox = Spinbox(frame, ["low", "med", "high"], level_var);
+    assert(spin.get() == "low" and level_var.get() == "low");
+    spin.set("high");
+    assert(spin.get() == "high");
+    spin.invoke();
+    assert(spin.get() == "low");
+
+    # after() timers fire through update() in both modes (real Tcl
+    # timer natively, deterministic queue headless).
+    var timer: TimerCommand = TimerCommand();
+    var aid: str = root.after(0, timer);
+    assert(len(aid) > 0);
+    root.update();
+    assert(timer.fired == 1);
+
+    # destroy() removes the widget from its parent's tree.
+    var temp: Label = Label(frame, "temp");
+    assert(len(frame.winfo_children()) > 0);
+    temp.destroy();
+    var rendered: str = root.render();
+    assert(!str_contains(rendered, "temp"));
+    assert(str_contains(rendered, "Tk \"SWPL Demo\" 800x600"));
+    assert(str_contains(rendered, "Button \"OK\""));
+    assert(str_contains(rendered, "Checkbutton [x] \"Agree\""));
+    assert(str_contains(rendered, "Canvas 200x100"));
+    print(rendered);
+
+    print("TKINTER_OK");
+}

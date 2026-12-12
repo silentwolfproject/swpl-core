@@ -1,0 +1,599 @@
+# Queue, modeled on Python's `queue` module.
+#
+# SWPL is single-threaded (cooperative asyncio only), so blocking
+# `put`/`get` cannot wait for another thread: when the queue is full
+# (or empty) they raise Full (or Empty) -- the `*_nowait` spelling --
+# instead of blocking. Signatures keep Python's (block, timeout)
+# parameters; with the default block=true a cooperative caller is
+# expected to have ensured progress is possible. task_done()/join()
+# track the unfinished-task count exactly like CPython.
+#
+# The exact Python class names Queue / LifoQueue / PriorityQueue /
+# SimpleQueue carry the int domain; the str domain uses the
+# Str-prefixed convention (StrQueue, StrLifoQueue), and AnyQueue
+# carries `any` values. PriorityQueue orders by (priority, insertion
+# sequence) pairs: put_pair(priority, value) is the priority-queue
+# spelling; plain put(item) uses the item as both priority and
+# value, mirroring heapq-style usage.
+
+class Empty {
+    var msg: str;
+
+    fn __init__(self) {
+        self.msg = "queue empty";
+    }
+
+    fn __str__(self) -> str {
+        return self.msg;
+    }
+
+    fn __repr__(self) -> str {
+        return "Empty()";
+    }
+}
+
+class Full {
+    var msg: str;
+
+    fn __init__(self) {
+        self.msg = "queue full";
+    }
+
+    fn __str__(self) -> str {
+        return self.msg;
+    }
+
+    fn __repr__(self) -> str {
+        return "Full()";
+    }
+}
+
+# --- Queue (FIFO, int) ---
+
+class Queue {
+    var items: List<int>;
+    var maxsize: int;
+    var unfinished: int;
+    var done_count: int;
+
+    fn __init__(self, maxsize: int = 0) {
+        var empty: List<int> = [];
+        self.items = empty;
+        self.maxsize = maxsize;
+        self.unfinished = 0;
+        self.done_count = 0;
+    }
+
+    fn put(self, item: int, block: bool = true, timeout: float = -1.0) {
+        self.put_nowait(item);
+    }
+
+    fn put_nowait(self, item: int) {
+        if self.maxsize > 0 && len(self.items) >= self.maxsize {
+            raise Full();
+        }
+        list_append(self.items, item);
+        self.unfinished += 1;
+    }
+
+    fn get(self, block: bool = true, timeout: float = -1.0) -> int {
+        return self.get_nowait();
+    }
+
+    fn get_nowait(self) -> int {
+        if len(self.items) == 0 {
+            raise Empty();
+        }
+        var result: int = self.items[0];
+        var i: int = 0;
+        while i + 1 < len(self.items) {
+            self.items[i] = self.items[i + 1];
+            i += 1;
+        }
+        list_pop(self.items);
+        return result;
+    }
+
+    fn qsize(self) -> int {
+        return len(self.items);
+    }
+
+    fn empty(self) -> bool {
+        return len(self.items) == 0;
+    }
+
+    fn full(self) -> bool {
+        return self.maxsize > 0 && len(self.items) >= self.maxsize;
+    }
+
+    fn task_done(self) {
+        if self.unfinished <= 0 {
+            raise ValueError("task_done() called too many times");
+        }
+        self.unfinished -= 1;
+        self.done_count += 1;
+    }
+
+    fn join(self) -> bool {
+        return self.unfinished == 0;
+    }
+}
+
+class StrQueue {
+    var items: List<str>;
+    var maxsize: int;
+    var unfinished: int;
+    var done_count: int;
+
+    fn __init__(self, maxsize: int = 0) {
+        var empty: List<str> = [];
+        self.items = empty;
+        self.maxsize = maxsize;
+        self.unfinished = 0;
+        self.done_count = 0;
+    }
+
+    fn put(self, item: str, block: bool = true, timeout: float = -1.0) {
+        self.put_nowait(item);
+    }
+
+    fn put_nowait(self, item: str) {
+        if self.maxsize > 0 && len(self.items) >= self.maxsize {
+            raise Full();
+        }
+        list_append(self.items, item);
+        self.unfinished += 1;
+    }
+
+    fn get(self, block: bool = true, timeout: float = -1.0) -> str {
+        return self.get_nowait();
+    }
+
+    fn get_nowait(self) -> str {
+        if len(self.items) == 0 {
+            raise Empty();
+        }
+        var result: str = self.items[0];
+        var i: int = 0;
+        while i + 1 < len(self.items) {
+            self.items[i] = self.items[i + 1];
+            i += 1;
+        }
+        list_pop(self.items);
+        return result;
+    }
+
+    fn qsize(self) -> int {
+        return len(self.items);
+    }
+
+    fn empty(self) -> bool {
+        return len(self.items) == 0;
+    }
+
+    fn full(self) -> bool {
+        return self.maxsize > 0 && len(self.items) >= self.maxsize;
+    }
+
+    fn task_done(self) {
+        if self.unfinished <= 0 {
+            raise ValueError("task_done() called too many times");
+        }
+        self.unfinished -= 1;
+        self.done_count += 1;
+    }
+
+    fn join(self) -> bool {
+        return self.unfinished == 0;
+    }
+}
+
+class AnyQueue {
+    var items: List<any>;
+    var maxsize: int;
+    var unfinished: int;
+    var done_count: int;
+
+    fn __init__(self, maxsize: int = 0) {
+        var empty: List<any> = [];
+        self.items = empty;
+        self.maxsize = maxsize;
+        self.unfinished = 0;
+        self.done_count = 0;
+    }
+
+    fn put(self, item: any, block: bool = true, timeout: float = -1.0) {
+        self.put_nowait(item);
+    }
+
+    fn put_nowait(self, item: any) {
+        if self.maxsize > 0 && len(self.items) >= self.maxsize {
+            raise Full();
+        }
+        list_append(self.items, item);
+        self.unfinished += 1;
+    }
+
+    fn get(self, block: bool = true, timeout: float = -1.0) -> any {
+        return self.get_nowait();
+    }
+
+    fn get_nowait(self) -> any {
+        if len(self.items) == 0 {
+            raise Empty();
+        }
+        var result: any = self.items[0];
+        var i: int = 0;
+        while i + 1 < len(self.items) {
+            self.items[i] = self.items[i + 1];
+            i += 1;
+        }
+        list_pop(self.items);
+        return result;
+    }
+
+    fn qsize(self) -> int {
+        return len(self.items);
+    }
+
+    fn empty(self) -> bool {
+        return len(self.items) == 0;
+    }
+
+    fn full(self) -> bool {
+        return self.maxsize > 0 && len(self.items) >= self.maxsize;
+    }
+
+    fn task_done(self) {
+        if self.unfinished <= 0 {
+            raise ValueError("task_done() called too many times");
+        }
+        self.unfinished -= 1;
+        self.done_count += 1;
+    }
+
+    fn join(self) -> bool {
+        return self.unfinished == 0;
+    }
+}
+
+# --- SimpleQueue (unbounded, no task tracking in CPython) ---
+
+class SimpleQueue {
+    var items: List<int>;
+
+    fn __init__(self) {
+        var empty: List<int> = [];
+        self.items = empty;
+    }
+
+    fn put(self, item: int) {
+        list_append(self.items, item);
+    }
+
+    fn put_nowait(self, item: int) {
+        list_append(self.items, item);
+    }
+
+    fn get(self) -> int {
+        return self.get_nowait();
+    }
+
+    fn get_nowait(self) -> int {
+        if len(self.items) == 0 {
+            raise Empty();
+        }
+        var result: int = self.items[0];
+        var i: int = 0;
+        while i + 1 < len(self.items) {
+            self.items[i] = self.items[i + 1];
+            i += 1;
+        }
+        list_pop(self.items);
+        return result;
+    }
+
+    fn qsize(self) -> int {
+        return len(self.items);
+    }
+
+    fn empty(self) -> bool {
+        return len(self.items) == 0;
+    }
+}
+
+class StrSimpleQueue {
+    var items: List<str>;
+
+    fn __init__(self) {
+        var empty: List<str> = [];
+        self.items = empty;
+    }
+
+    fn put(self, item: str) {
+        list_append(self.items, item);
+    }
+
+    fn put_nowait(self, item: str) {
+        list_append(self.items, item);
+    }
+
+    fn get(self) -> str {
+        return self.get_nowait();
+    }
+
+    fn get_nowait(self) -> str {
+        if len(self.items) == 0 {
+            raise Empty();
+        }
+        var result: str = self.items[0];
+        var i: int = 0;
+        while i + 1 < len(self.items) {
+            self.items[i] = self.items[i + 1];
+            i += 1;
+        }
+        list_pop(self.items);
+        return result;
+    }
+
+    fn qsize(self) -> int {
+        return len(self.items);
+    }
+
+    fn empty(self) -> bool {
+        return len(self.items) == 0;
+    }
+}
+
+# --- LifoQueue (stack) ---
+
+class LifoQueue {
+    var items: List<int>;
+    var maxsize: int;
+    var unfinished: int;
+
+    fn __init__(self, maxsize: int = 0) {
+        var empty: List<int> = [];
+        self.items = empty;
+        self.maxsize = maxsize;
+        self.unfinished = 0;
+    }
+
+    fn put(self, item: int, block: bool = true, timeout: float = -1.0) {
+        self.put_nowait(item);
+    }
+
+    fn put_nowait(self, item: int) {
+        if self.maxsize > 0 && len(self.items) >= self.maxsize {
+            raise Full();
+        }
+        list_append(self.items, item);
+        self.unfinished += 1;
+    }
+
+    fn get(self, block: bool = true, timeout: float = -1.0) -> int {
+        return self.get_nowait();
+    }
+
+    fn get_nowait(self) -> int {
+        if len(self.items) == 0 {
+            raise Empty();
+        }
+        return list_pop(self.items);
+    }
+
+    fn qsize(self) -> int {
+        return len(self.items);
+    }
+
+    fn empty(self) -> bool {
+        return len(self.items) == 0;
+    }
+
+    fn full(self) -> bool {
+        return self.maxsize > 0 && len(self.items) >= self.maxsize;
+    }
+
+    fn task_done(self) {
+        if self.unfinished <= 0 {
+            raise ValueError("task_done() called too many times");
+        }
+        self.unfinished -= 1;
+    }
+
+    fn join(self) -> bool {
+        return self.unfinished == 0;
+    }
+}
+
+class StrLifoQueue {
+    var items: List<str>;
+    var maxsize: int;
+    var unfinished: int;
+
+    fn __init__(self, maxsize: int = 0) {
+        var empty: List<str> = [];
+        self.items = empty;
+        self.maxsize = maxsize;
+        self.unfinished = 0;
+    }
+
+    fn put(self, item: str, block: bool = true, timeout: float = -1.0) {
+        self.put_nowait(item);
+    }
+
+    fn put_nowait(self, item: str) {
+        if self.maxsize > 0 && len(self.items) >= self.maxsize {
+            raise Full();
+        }
+        list_append(self.items, item);
+        self.unfinished += 1;
+    }
+
+    fn get(self, block: bool = true, timeout: float = -1.0) -> str {
+        return self.get_nowait();
+    }
+
+    fn get_nowait(self) -> str {
+        if len(self.items) == 0 {
+            raise Empty();
+        }
+        return list_pop(self.items);
+    }
+
+    fn qsize(self) -> int {
+        return len(self.items);
+    }
+
+    fn empty(self) -> bool {
+        return len(self.items) == 0;
+    }
+
+    fn full(self) -> bool {
+        return self.maxsize > 0 && len(self.items) >= self.maxsize;
+    }
+
+    fn task_done(self) {
+        if self.unfinished <= 0 {
+            raise ValueError("task_done() called too many times");
+        }
+        self.unfinished -= 1;
+    }
+
+    fn join(self) -> bool {
+        return self.unfinished == 0;
+    }
+}
+
+# --- PriorityQueue ---
+# Rows are [priority, sequence, value]; ties break FIFO by sequence,
+# mirroring CPython's (priority, count, task) heap entries.
+
+class PriorityQueue {
+    var rows: List<List<int> >;
+    var maxsize: int;
+    var unfinished: int;
+    var seq: int;
+
+    fn __init__(self, maxsize: int = 0) {
+        var empty: List<List<int> > = [];
+        self.rows = empty;
+        self.maxsize = maxsize;
+        self.unfinished = 0;
+        self.seq = 0;
+    }
+
+    fn _less(self, a: List<int>, b: List<int>) -> bool {
+        if a[0] != b[0] {
+            return a[0] < b[0];
+        }
+        return a[1] < b[1];
+    }
+
+    fn _push_row(self, row: List<int>) {
+        list_append(self.rows, row);
+        var cur: int = len(self.rows) - 1;
+        var moving: bool = true;
+        while moving && cur > 0 {
+            var parent: int = (cur - 1) // 2;
+            if self._less(self.rows[cur], self.rows[parent]) {
+                var tmp: List<int> = self.rows[cur];
+                self.rows[cur] = self.rows[parent];
+                self.rows[parent] = tmp;
+                cur = parent;
+            } else {
+                moving = false;
+            }
+        }
+    }
+
+    fn _pop_row(self) -> List<int> {
+        var top: List<int> = self.rows[0];
+        var last: List<int> = list_pop(self.rows);
+        if len(self.rows) > 0 {
+            self.rows[0] = last;
+            var cur: int = 0;
+            var moving: bool = true;
+            while moving {
+                var child: int = 2 * cur + 1;
+                if child >= len(self.rows) {
+                    moving = false;
+                } else {
+                    var right: int = child + 1;
+                    if right < len(self.rows) && self._less(self.rows[right], self.rows[child]) {
+                        child = right;
+                    }
+                    if self._less(self.rows[child], self.rows[cur]) {
+                        var tmp: List<int> = self.rows[cur];
+                        self.rows[cur] = self.rows[child];
+                        self.rows[child] = tmp;
+                        cur = child;
+                    } else {
+                        moving = false;
+                    }
+                }
+            }
+        }
+        return top;
+    }
+
+    fn put(self, item: int, block: bool = true, timeout: float = -1.0) {
+        self.put_pair(item, item);
+    }
+
+    fn put_pair(self, priority: int, value: int) {
+        if self.maxsize > 0 && len(self.rows) >= self.maxsize {
+            raise Full();
+        }
+        var row: List<int> = [priority, self.seq, value];
+        self.seq += 1;
+        self._push_row(row);
+        self.unfinished += 1;
+    }
+
+    fn put_nowait(self, item: int) {
+        self.put_pair(item, item);
+    }
+
+    fn get(self, block: bool = true, timeout: float = -1.0) -> int {
+        return self.get_nowait();
+    }
+
+    fn get_nowait(self) -> int {
+        if len(self.rows) == 0 {
+            raise Empty();
+        }
+        var row: List<int> = self._pop_row();
+        return row[2];
+    }
+
+    fn get_pair(self) -> List<int> {
+        if len(self.rows) == 0 {
+            raise Empty();
+        }
+        return self._pop_row();
+    }
+
+    fn qsize(self) -> int {
+        return len(self.rows);
+    }
+
+    fn empty(self) -> bool {
+        return len(self.rows) == 0;
+    }
+
+    fn full(self) -> bool {
+        return self.maxsize > 0 && len(self.rows) >= self.maxsize;
+    }
+
+    fn task_done(self) {
+        if self.unfinished <= 0 {
+            raise ValueError("task_done() called too many times");
+        }
+        self.unfinished -= 1;
+    }
+
+    fn join(self) -> bool {
+        return self.unfinished == 0;
+    }
+}

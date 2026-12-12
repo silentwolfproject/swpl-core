@@ -1,0 +1,18 @@
+from http import get
+from os import get_env
+
+fn main() -> int {
+    var rejected: bool = false;
+    try {
+        let response: List<int> = get(
+            "https://127.0.0.2:18992/",
+            3000,
+            get_env("SWPL_TLS_TEST_CA")
+        );
+        assert(len(response) > 0);
+    } except OSError {
+        rejected = true;
+    }
+    assert(rejected);
+    return 0;
+}

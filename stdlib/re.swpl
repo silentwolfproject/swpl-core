@@ -1,0 +1,85 @@
+# Regular expressions over the native POSIX ERE engine (see the `re_*`
+# runtime builtins). Patterns use Python-style shorthand classes: `\d`,
+# `\s`, `\w` (and negations) are translated to POSIX bracket expressions,
+# `(?:...)` and `(?P<name>...)` group syntaxes are accepted, and other
+# backslash escapes follow POSIX ERE rules. Lookaround is not supported
+# and raises ValueError. Matching is byte-oriented for non-ASCII text.
+fn search(pattern: str, text: str) -> bool {
+    return re_search(pattern, text);
+}
+
+fn match(pattern: str, text: str) -> bool {
+    return re_match(pattern, text);
+}
+
+fn fullmatch(pattern: str, text: str) -> bool {
+    return re_fullmatch(pattern, text);
+}
+
+fn find(pattern: str, text: str) -> str {
+    return re_find(pattern, text);
+}
+
+fn findall(pattern: str, text: str) -> List<str> {
+    return re_find_all(pattern, text);
+}
+
+fn groups(pattern: str, text: str) -> List<str> {
+    return re_groups(pattern, text);
+}
+
+fn sub(pattern: str, replacement: str, text: str) -> str {
+    return re_sub(pattern, text, replacement);
+}
+
+fn split(pattern: str, text: str) -> List<str> {
+    return re_split(pattern, text);
+}
+
+fn escape(text: str) -> str {
+    return re_escape(text);
+}
+
+class Pattern {
+    var pattern: str;
+
+    fn __init__(self, pattern: str) {
+        self.pattern = pattern;
+    }
+
+    fn search(self, text: str) -> bool {
+        return re_search(self.pattern, text);
+    }
+
+    fn match(self, text: str) -> bool {
+        return re_match(self.pattern, text);
+    }
+
+    fn fullmatch(self, text: str) -> bool {
+        return re_fullmatch(self.pattern, text);
+    }
+
+    fn find(self, text: str) -> str {
+        return re_find(self.pattern, text);
+    }
+
+    fn findall(self, text: str) -> List<str> {
+        return re_find_all(self.pattern, text);
+    }
+
+    fn groups(self, text: str) -> List<str> {
+        return re_groups(self.pattern, text);
+    }
+
+    fn sub(self, replacement: str, text: str) -> str {
+        return re_sub(self.pattern, text, replacement);
+    }
+
+    fn split(self, text: str) -> List<str> {
+        return re_split(self.pattern, text);
+    }
+}
+
+fn compile(pattern: str) -> Pattern {
+    return Pattern(pattern);
+}

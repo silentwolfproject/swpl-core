@@ -1,0 +1,447 @@
+# Pseudo-random helpers modeled on Python's `random` module, backed by the
+# native xorshift generator (`random_seed`/`random_int_range`/`random_float`).
+# SWPL is statically typed, so choice/shuffle come in per-element-type forms.
+fn seed(value: int) -> bool {
+    random_seed(value);
+    return true;
+}
+
+fn randint(low: int, high: int) -> int {
+    return random_int_range(low, high);
+}
+
+fn randrange(low: int, high: int) -> int {
+    if high <= low {
+        raise ValueError("randrange requires low < high");
+    }
+    return random_int_range(low, high - 1);
+}
+
+fn random() -> float {
+    return random_float();
+}
+
+fn uniform(low: float, high: float) -> float {
+    return low + random_float() * (high - low);
+}
+
+fn choice_str(items: List<str>) -> str {
+    if len(items) == 0 {
+        raise IndexError("choice from empty list");
+    }
+    var index: int = random_int_range(0, len(items) - 1);
+    return items[index];
+}
+
+fn choice_int(items: List<int>) -> int {
+    if len(items) == 0 {
+        raise IndexError("choice from empty list");
+    }
+    var index: int = random_int_range(0, len(items) - 1);
+    return items[index];
+}
+
+fn choice_float(items: List<float>) -> float {
+    if len(items) == 0 {
+        raise IndexError("choice from empty list");
+    }
+    var index: int = random_int_range(0, len(items) - 1);
+    return items[index];
+}
+
+fn shuffle_str(items: List<str>) -> bool {
+    var i: int = len(items) - 1;
+    while i > 0 {
+        var j: int = random_int_range(0, i);
+        var held: str = items[i];
+        items[i] = items[j];
+        items[j] = held;
+        i -= 1;
+    }
+    return true;
+}
+
+fn shuffle_int(items: List<int>) -> bool {
+    var i: int = len(items) - 1;
+    while i > 0 {
+        var j: int = random_int_range(0, i);
+        var held: int = items[i];
+        items[i] = items[j];
+        items[j] = held;
+        i -= 1;
+    }
+    return true;
+}
+
+fn shuffle_float(items: List<float>) -> bool {
+    var i: int = len(items) - 1;
+    while i > 0 {
+        var j: int = random_int_range(0, i);
+        var held: float = items[i];
+        items[i] = items[j];
+        items[j] = held;
+        i -= 1;
+    }
+    return true;
+}
+
+# --- Python-exact pass: bits/bytes, multi-draws, distributions ---
+# Seeded sequences follow the native generator, which is not CPython's
+# Mersenne Twister stream: same distributions and contracts, different
+# concrete values for a given seed (documented adaptation).
+
+fn getrandbits(k: int) -> int {
+    if k < 0 {
+        raise ValueError("number of bits must be non-negative");
+    }
+    var result: int = 0;
+    var produced: int = 0;
+    while produced < k {
+        var chunk: int = k - produced;
+        if chunk > 30 {
+            chunk = 30;
+        }
+        var limit: int = 1;
+        var i: int = 0;
+        while i < chunk {
+            limit *= 2;
+            i += 1;
+        }
+        var piece: int = random_int_range(0, limit - 1);
+        var multiplier: int = 1;
+        var j: int = 0;
+        while j < produced {
+            multiplier *= 2;
+            j += 1;
+        }
+        result += piece * multiplier;
+        produced += chunk;
+    }
+    return result;
+}
+
+fn randbytes(n: int) -> List<int> {
+    if n < 0 {
+        raise ValueError("number of bytes must be non-negative");
+    }
+    var result: List<int> = [];
+    var i: int = 0;
+    while i < n {
+        list_append(result, getrandbits(8));
+        i += 1;
+    }
+    return result;
+}
+
+# Python: random.choices(population, k=1) draws WITH replacement.
+fn choices_str(items: List<str>, k: int) -> List<str> {
+    if k < 0 {
+        raise ValueError("k must be non-negative");
+    }
+    var result: List<str> = [];
+    var i: int = 0;
+    while i < k {
+        list_append(result, choice_str(items));
+        i += 1;
+    }
+    return result;
+}
+
+fn choices_int(items: List<int>, k: int) -> List<int> {
+    if k < 0 {
+        raise ValueError("k must be non-negative");
+    }
+    var result: List<int> = [];
+    var i: int = 0;
+    while i < k {
+        list_append(result, choice_int(items));
+        i += 1;
+    }
+    return result;
+}
+
+fn choices_float(items: List<float>, k: int) -> List<float> {
+    if k < 0 {
+        raise ValueError("k must be non-negative");
+    }
+    var result: List<float> = [];
+    var i: int = 0;
+    while i < k {
+        list_append(result, choice_float(items));
+        i += 1;
+    }
+    return result;
+}
+
+# Python: random.sample(population, k=n) draws WITHOUT replacement.
+fn sample_str(items: List<str>, k: int) -> List<str> {
+    return sample(items, k);
+}
+
+fn sample_int(items: List<int>, k: int) -> List<int> {
+    return sample(items, k);
+}
+
+fn sample_float(items: List<float>, k: int) -> List<float> {
+    return sample(items, k);
+}
+
+fn choice<T>(items: List<T>) -> T {
+    if len(items) == 0 {
+        raise IndexError("choice from empty list");
+    }
+    var index: int = random_int_range(0, len(items) - 1);
+    return items[index];
+}
+
+fn choices<T>(items: List<T>, k: int) -> List<T> {
+    if k < 0 {
+        raise ValueError("k must be non-negative");
+    }
+    var result: List<T> = [];
+    var i: int = 0;
+    while i < k {
+        list_append(result, choice(items));
+        i += 1;
+    }
+    return result;
+}
+
+fn sample<T>(items: List<T>, k: int) -> List<T> {
+    if k < 0 || k > len(items) {
+        raise ValueError("sample larger than population or negative");
+    }
+    var pool: List<T> = [];
+    var i: int = 0;
+    while i < len(items) {
+        list_append(pool, items[i]);
+        i += 1;
+    }
+    var result: List<T> = [];
+    var taken: int = 0;
+    while taken < k {
+        var j: int = random_int_range(taken, len(pool) - 1);
+        var held: T = pool[taken];
+        pool[taken] = pool[j];
+        pool[j] = held;
+        list_append(result, pool[taken]);
+        taken += 1;
+    }
+    return result;
+}
+
+fn shuffle<T>(items: List<T>) -> bool {
+    var i: int = len(items) - 1;
+    while i > 0 {
+        var j: int = random_int_range(0, i);
+        var held: T = items[i];
+        items[i] = items[j];
+        items[j] = held;
+        i -= 1;
+    }
+    return true;
+}
+
+var _gauss_spare: float = 0.0;
+var _gauss_has_spare: bool = false;
+
+# Python: random.gauss(mu=0.0, sigma=1.0) (Box-Muller; spare cached).
+fn gauss(mu: float = 0.0, sigma: float = 1.0) -> float {
+    if _gauss_has_spare {
+        _gauss_has_spare = false;
+        return mu + sigma * _gauss_spare;
+    }
+    var u1: float = 1.0 - random();
+    var u2: float = random();
+    var radius: float = sqrt(-2.0 * math_log(u1));
+    var theta: float = 6.283185307179586 * u2;
+    _gauss_spare = radius * math_sin(theta);
+    _gauss_has_spare = true;
+    return mu + sigma * radius * math_cos(theta);
+}
+
+# Python: random.normalvariate(mu=0.0, sigma=1.0) -- same normal law
+# via a different algorithm in CPython; one cached-spare path here.
+fn normalvariate(mu: float = 0.0, sigma: float = 1.0) -> float {
+    return gauss(mu, sigma);
+}
+
+# Python: random.expovariate(lambd=1.0).
+fn expovariate(lambd: float = 1.0) -> float {
+    if lambd <= 0.0 {
+        raise ValueError("lambda must be positive");
+    }
+    return -math_log(1.0 - random()) / lambd;
+}
+
+# Python: random.triangular(low=0.0, high=1.0, mode=None). SWPL spells
+# mode=None as mode=-1.0 (midpoint), since float params are non-null.
+fn triangular(low: float = 0.0, high: float = 1.0, mode: float = -1.0) -> float {
+    if high < low {
+        raise ValueError("high must be at least low");
+    }
+    var span: float = high - low;
+    if span == 0.0 {
+        return low;
+    }
+    var peak: float = 0.0;
+    if mode < 0.0 {
+        peak = 0.5;
+    } else {
+        if mode < low || mode > high {
+            raise ValueError("mode must lie between low and high");
+        }
+        peak = (mode - low) / span;
+    }
+    var u: float = random();
+    if u <= peak {
+        return low + span * sqrt(u * peak);
+    }
+    return high - span * sqrt((1.0 - u) * (1.0 - peak));
+}
+
+# Python: random.Random(seed) -- an isolated PRNG instance. The class
+# carries its own 31-bit LCG state, so instances do not disturb the
+# module-level generator (and vice versa).
+class Random {
+    var state: int;
+
+    fn __init__(self, seed_value: int = 0) {
+        self.seed(seed_value);
+    }
+
+    fn seed(self, seed_value: int) {
+        var state: int = seed_value % 2147483648;
+        if state < 0 {
+            state += 2147483648;
+        }
+        self.state = state;
+    }
+
+    fn _next(self) -> int {
+        self.state = (self.state * 1103515245 + 12345) % 2147483648;
+        return self.state;
+    }
+
+    fn random(self) -> float {
+        return self._next() / 2147483648.0;
+    }
+
+    fn randint(self, low: int, high: int) -> int {
+        if high < low {
+            raise ValueError("empty range for randint");
+        }
+        return low + self._next() % (high - low + 1);
+    }
+
+    fn randrange(self, low: int, high: int) -> int {
+        if high <= low {
+            raise ValueError("randrange requires low < high");
+        }
+        return low + self._next() % (high - low);
+    }
+
+    fn uniform(self, low: float, high: float) -> float {
+        return low + self.random() * (high - low);
+    }
+
+    fn getrandbits(self, k: int) -> int {
+        if k < 0 {
+            raise ValueError("number of bits must be non-negative");
+        }
+        var result: int = 0;
+        var produced: int = 0;
+        while produced < k {
+            var chunk: int = k - produced;
+            if chunk > 30 {
+                chunk = 30;
+            }
+            var limit: int = 1;
+            var i: int = 0;
+            while i < chunk {
+                limit *= 2;
+                i += 1;
+            }
+            var piece: int = self._next() % limit;
+            var multiplier: int = 1;
+            var j: int = 0;
+            while j < produced {
+                multiplier *= 2;
+                j += 1;
+            }
+            result += piece * multiplier;
+            produced += chunk;
+        }
+        return result;
+    }
+
+    fn randbytes(self, n: int) -> List<int> {
+        if n < 0 {
+            raise ValueError("number of bytes must be non-negative");
+        }
+        var result: List<int> = [];
+        var i: int = 0;
+        while i < n {
+            list_append(result, self.getrandbits(8));
+            i += 1;
+        }
+        return result;
+    }
+
+    fn choice_str(self, items: List<str>) -> str {
+        if len(items) == 0 {
+            raise IndexError("choice from empty list");
+        }
+        return items[self._next() % len(items)];
+    }
+
+    fn choice_int(self, items: List<int>) -> int {
+        if len(items) == 0 {
+            raise IndexError("choice from empty list");
+        }
+        return items[self._next() % len(items)];
+    }
+
+    fn choice_float(self, items: List<float>) -> float {
+        if len(items) == 0 {
+            raise IndexError("choice from empty list");
+        }
+        return items[self._next() % len(items)];
+    }
+
+    fn shuffle_str(self, items: List<str>) -> bool {
+        var i: int = len(items) - 1;
+        while i > 0 {
+            var j: int = self._next() % (i + 1);
+            var held: str = items[i];
+            items[i] = items[j];
+            items[j] = held;
+            i -= 1;
+        }
+        return true;
+    }
+
+    fn shuffle_int(self, items: List<int>) -> bool {
+        var i: int = len(items) - 1;
+        while i > 0 {
+            var j: int = self._next() % (i + 1);
+            var held: int = items[i];
+            items[i] = items[j];
+            items[j] = held;
+            i -= 1;
+        }
+        return true;
+    }
+
+    fn shuffle_float(self, items: List<float>) -> bool {
+        var i: int = len(items) - 1;
+        while i > 0 {
+            var j: int = self._next() % (i + 1);
+            var held: float = items[i];
+            items[i] = items[j];
+            items[j] = held;
+            i -= 1;
+        }
+        return true;
+    }
+}

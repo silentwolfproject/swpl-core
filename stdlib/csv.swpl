@@ -1,0 +1,264 @@
+# CSV, modeled on Python's `csv` module (the default `excel`
+# dialect: comma delimiter, double-quote quoting with "" escapes,
+# CRLF row terminators on write).
+#
+# Python readers are lazy iterables over a file object; SWPL has no
+# iterator protocol, so `reader(text)` parses a whole CSV document
+# and returns every row as List<List<str> >, and `writer(rows)`
+# renders rows back to a document string. DictReader/DictWriter
+# keep Python's class names and operate on in-memory text/rows:
+#
+#     var rows: List<List<str> > = reader("a,b\n1,2\n");
+#     var text: str = writer(rows);
+#
+# The delimiter is the one dialect knob SWPL exposes (second
+# argument overloads); quotechar is always '"' and quoting follows
+# csv.QUOTE_MINIMAL. All values are strings, like CPython's csv.
+
+fn _csv_parse(text: str, delimiter: str) -> List<List<str> > {
+    var rows: List<List<str> > = [];
+    var row: List<str> = [];
+    var field: str = "";
+    var in_quotes: bool = false;
+    var field_started: bool = false;
+    var i: int = 0;
+    var n: int = len(text);
+    while i < n {
+        var ch: str = text[i];
+        if in_quotes {
+            if ch == "\"" {
+                if i + 1 < n && text[i + 1] == "\"" {
+                    field += "\"";
+                    i += 1;
+                } else {
+                    in_quotes = false;
+                }
+            } else {
+                field += ch;
+            }
+        } else if ch == "\"" && !field_started {
+            in_quotes = true;
+            field_started = true;
+        } else if ch == delimiter {
+            list_append(row, field);
+            field = "";
+            field_started = false;
+        } else if ch == "\r" {
+            # CRLF: row terminator; a following \n is consumed below.
+            list_append(row, field);
+            list_append(rows, row);
+            var new_row: List<str> = [];
+            row = new_row;
+            field = "";
+            field_started = false;
+            if i + 1 < n && text[i + 1] == "\n" {
+                i += 1;
+            }
+        } else if ch == "\n" {
+            list_append(row, field);
+            list_append(rows, row);
+            var new_row2: List<str> = [];
+            row = new_row2;
+            field = "";
+            field_started = false;
+        } else {
+            field += ch;
+            field_started = true;
+        }
+        i += 1;
+    }
+    if in_quotes {
+        raise ValueError("csv: unexpected end of data inside quoted field");
+    }
+    if field_started || field != "" || len(row) > 0 {
+        list_append(row, field);
+        list_append(rows, row);
+    }
+    return rows;
+}
+
+fn reader(text: str) -> List<List<str> > {
+    return _csv_parse(text, ",");
+}
+
+fn reader_with_delimiter(text: str, delimiter: str) -> List<List<str> > {
+    return _csv_parse(text, delimiter);
+}
+
+fn _csv_field_needs_quote(field: str, delimiter: str) -> bool {
+    var i: int = 0;
+    while i < len(field) {
+        var ch: str = field[i];
+        if ch == delimiter || ch == "\"" || ch == "\n" || ch == "\r" {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+fn _csv_escape_field(field: str, delimiter: str) -> str {
+    if !_csv_field_needs_quote(field, delimiter) {
+        return field;
+    }
+    var result: str = "\"";
+    var i: int = 0;
+    while i < len(field) {
+        var ch: str = field[i];
+        if ch == "\"" {
+            result += "\"\"";
+        } else {
+            result += ch;
+        }
+        i += 1;
+    }
+    result += "\"";
+    return result;
+}
+
+fn _csv_render(rows: List<List<str> >, delimiter: str) -> str {
+    var result: str = "";
+    var i: int = 0;
+    while i < len(rows) {
+        var j: int = 0;
+        while j < len(rows[i]) {
+            if j > 0 {
+                result += delimiter;
+            }
+            result += _csv_escape_field(rows[i][j], delimiter);
+            j += 1;
+        }
+        result += "\r\n";
+        i += 1;
+    }
+    return result;
+}
+
+fn writer(rows: List<List<str> >) -> str {
+    return _csv_render(rows, ",");
+}
+
+fn writer_with_delimiter(rows: List<List<str> >, delimiter: str) -> str {
+    return _csv_render(rows, delimiter);
+}
+
+# --- DictReader / DictWriter over in-memory documents ---
+
+class DictReader {
+    var fieldnames: List<str>;
+    var rows: List<Map<str, str> >;
+
+    fn __init__(self, text: str, delimiter: str = ",") {
+        var parsed: List<List<str> > = _csv_parse(text, delimiter);
+        var empty_fields: List<str> = [];
+        self.fieldnames = empty_fields;
+        var empty_rows: List<Map<str, str> > = [];
+        self.rows = empty_rows;
+        if len(parsed) == 0 {
+            return;
+        }
+        self.fieldnames = parsed[0];
+        var i: int = 1;
+        while i < len(parsed) {
+            var record: Map<str, str> = {};
+            var j: int = 0;
+            while j < len(self.fieldnames) {
+                var value: str = "";
+                if j < len(parsed[i]) {
+                    value = parsed[i][j];
+                }
+                record[self.fieldnames[j]] = value;
+                j += 1;
+            }
+            list_append(self.rows, record);
+            i += 1;
+        }
+    }
+
+    fn size(self) -> int {
+        return len(self.rows);
+    }
+
+    fn get(self, row_index: int, field: str) -> str {
+        var record: Map<str, str> = self.rows[row_index];
+        if map_contains_str(record, field) {
+            return record[field];
+        }
+        return "";
+    }
+}
+
+class DictWriter {
+    var fieldnames: List<str>;
+    var delimiter: str;
+    var buffer: str;
+    var header_written: bool;
+
+    fn __init__(self, fieldnames: List<str>, delimiter: str = ",") {
+        self.fieldnames = fieldnames;
+        self.delimiter = delimiter;
+        self.buffer = "";
+        self.header_written = false;
+    }
+
+    fn writeheader(self) {
+        var row: List<str> = [];
+        var i: int = 0;
+        while i < len(self.fieldnames) {
+            list_append(row, self.fieldnames[i]);
+            i += 1;
+        }
+        var rows: List<List<str> > = [row];
+        self.buffer += _csv_render(rows, self.delimiter);
+        self.header_written = true;
+    }
+
+    fn writerow(self, record: Map<str, str>) {
+        var row: List<str> = [];
+        var i: int = 0;
+        while i < len(self.fieldnames) {
+            var value: str = "";
+            if map_contains_str(record, self.fieldnames[i]) {
+                value = record[self.fieldnames[i]];
+            }
+            list_append(row, value);
+            i += 1;
+        }
+        var rows: List<List<str> > = [row];
+        self.buffer += _csv_render(rows, self.delimiter);
+    }
+
+    fn getvalue(self) -> str {
+        return self.buffer;
+    }
+}
+
+# --- sniff: guess the delimiter of a sample document ---
+
+fn sniff(sample: str) -> str {
+    var candidates: List<str> = [",", ";", "\t", "|"];
+    var best: str = ",";
+    var best_score: int = -1;
+    var c: int = 0;
+    while c < len(candidates) {
+        var delim: str = candidates[c];
+        var rows: List<List<str> > = _csv_parse(sample, delim);
+        var score: int = 0;
+        if len(rows) > 0 {
+            score = len(rows[0]);
+            var i: int = 1;
+            while i < len(rows) {
+                if len(rows[i]) == len(rows[0]) {
+                    score += 1;
+                }
+                i += 1;
+            }
+        }
+        if score > best_score {
+            best_score = score;
+            best = delim;
+        }
+        c += 1;
+    }
+    return best;
+}

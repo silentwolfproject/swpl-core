@@ -1,0 +1,145 @@
+# Cryptography foundation probe: native C hashlib/hmac/secrets +
+# Fernet (AES-128-CBC + HMAC-SHA256) behind stdlib/hashlib.swpl,
+# stdlib/hmac.swpl, stdlib/secrets.swpl, stdlib/fernet.swpl.
+# Digests verified byte-identical to Python hashlib/cryptography.
+import hashlib
+import hmac
+import secrets
+from fernet import Fernet, generate_key, MultiFernet
+from secrets import token_bytes
+
+fn bytes_eq(a: List<int>, b: List<int>) -> bool {
+    if len(a) != len(b) {
+        return false;
+    }
+    var i: int = 0;
+    while i < len(a) {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+fn main() {
+    # hashlib one-shots
+    assert(hashlib.sha256(str_to_bytes("abc")).hexdigest() == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    assert(hashlib.md5(str_to_bytes("abc")).hexdigest() == "900150983cd24fb0d6963f7d28e17f72");
+    assert(hashlib.blake2b(str_to_bytes("abc")).digest_size() == 64);
+    assert(hashlib.sha256(str_to_bytes("abc")).block_size() == 64);
+    assert(hashlib.sha512(str_to_bytes("abc")).block_size() == 128);
+    assert(hashlib.sha3_256(str_to_bytes("abc")).block_size() == 136);
+    # incremental update + copy
+    var h: Hash = hashlib.new_empty("sha256");
+    h.update(str_to_bytes("ab"));
+    var h2: Hash = h.copy();
+    h.update(str_to_bytes("c"));
+    assert(h.hexdigest() == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    assert(h2.hexdigest() == "fb8e20fc2e4c3f248c60c39bd652f3c1347298bb977b8b4d5903b85055620603");
+    assert(h.name() == "sha256");
+    print("hashlib ok");
+
+    # pbkdf2 (verified against Python hashlib.pbkdf2_hmac below in shell)
+    var dk: List<int> = hashlib.pbkdf2_hmac("sha256", str_to_bytes("password"), str_to_bytes("salt"), 1000, 32);
+    print(len(dk));
+    var i: int = 0;
+    var hexs: str = "";
+    var digits: List<str> = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"];
+    while i < len(dk) {
+        hexs = hexs + digits[dk[i] // 16] + digits[dk[i] % 16];
+        i += 1;
+    }
+    print(hexs);
+    # PBKDF2-HMAC-SHA256 vector identical to CPython:
+    # hashlib.pbkdf2_hmac("sha256", b"password", b"salt", 1000, 32).hex()
+    assert(hexs == "632c2812e46d4604102ba7618e9d6d7d2f8128f6266b4a03264d2a0460b7dcb3");
+
+    # hmac module: Python hmac.new(b"key", b"msg", sha256).hexdigest()
+    assert(hmac.new(str_to_bytes("key"), str_to_bytes("msg"), "sha256").hexdigest() == "2d93cbc1be167bcb1637a4a23cbff01a7878f0c50ee833954ea5221bb1b8c628");
+    assert(bytes_eq(hmac.digest(str_to_bytes("key"), str_to_bytes("msg"), "sha256"), hmac.new(str_to_bytes("key"), str_to_bytes("msg"), "sha256").digest()));
+    assert(hmac.compare_digest(str_to_bytes("same"), str_to_bytes("same")));
+    assert(not hmac.compare_digest(str_to_bytes("same"), str_to_bytes("diff")));
+    var hm: HMAC = hmac.new_empty(str_to_bytes("key"), "sha256");
+    hm.update(str_to_bytes("ms"));
+    hm.update(str_to_bytes("g"));
+    assert(hm.hexdigest() == "2d93cbc1be167bcb1637a4a23cbff01a7878f0c50ee833954ea5221bb1b8c628");
+    print("hmac ok");
+    assert(len(secrets.token_bytes()) == 32);
+    assert(len(secrets.token_bytes(7)) == 7);
+    assert(len(secrets.token_hex(16)) == 32);
+    var u: str = secrets.token_urlsafe(32);
+    assert(len(u) == 43);
+    var ok: bool = true;
+    var j: int = 0;
+    while j < 200 {
+        var r: int = secrets.randbelow(10);
+        if r < 0 or r >= 10 {
+            ok = false;
+        }
+        var rb: int = secrets.randbits(8);
+        if rb < 0 or rb > 255 {
+            ok = false;
+        }
+        j += 1;
+    }
+    assert(ok);
+    assert(secrets.randbelow(1) == 0);
+    assert(secrets.randbits(0) == 0);
+    assert(secrets.choice_int([42]) == 42);
+    print("secrets ok");
+
+    # fernet class
+    var key: str = Fernet.generate_key();
+    assert(len(key) == 44);
+    var f: Fernet = Fernet(key);
+    var token_text: str = f.encrypt_text("top secret");
+    assert(f.decrypt_text(token_text) == "top secret");
+    var other: Fernet = Fernet(generate_key());
+    try {
+        var _bad: str = other.decrypt_text(token_text);
+        print("WRONG-KEY DECRYPTED");
+    } except InvalidToken {
+        print("wrong key ok");
+    }
+    # multi-fernet rotation: old token readable by rotated set
+    var mf: MultiFernet = MultiFernet([other, f]);
+    assert(mf.decrypt_text(token_text) == "top secret");
+    print("fernet ok");
+    # deterministic Fernet (fixed timestamp + IV): round-trip and TTL expiry
+    var iv: List<int> = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+    var det_token: List<int> = f.encrypt_at(str_to_bytes("deterministic"), 1700000000, iv);
+    assert(bytes_to_str(f.decrypt_at(det_token, 60, 1700000030)) == "deterministic");
+    var expired: bool = false;
+    try {
+        var _late: List<int> = f.decrypt_at(det_token, 60, 1700000061);
+    } except InvalidToken {
+        expired = true;
+    }
+    assert(expired);
+    print("fernet ttl ok");
+    var tb: List<int> = token_bytes(4);
+    assert(len(tb) == 4);
+
+    # Leak-free stress: 20k hash+HMAC+Fernet rounds must return the GC
+    # live-object count to (approximately) its warm baseline. A leak
+    # would show up as growth in the tens of thousands.
+    gc_collect();
+    var baseline: int = gc_live_objects();
+    var round: int = 0;
+    while round < 20000 {
+        var d: str = hashlib.sha256(str_to_bytes("abc123")).hexdigest();
+        var m: str = hmac.new(str_to_bytes("key"), str_to_bytes("msg"), "sha256").hexdigest();
+        var tok: str = f.encrypt_text("top secret payload");
+        var back: str = f.decrypt_text(tok);
+        assert(back == "top secret payload");
+        assert(len(d) == 64 and len(m) == 64);
+        round += 1;
+    }
+    gc_collect();
+    var after: int = gc_live_objects();
+    print("crypto leak stress: baseline=" + int_to_str(baseline) + " after=" + int_to_str(after));
+    assert(after - baseline <= 64);
+    print("crypto leak-free ok");
+    print("CRYPTO_OK");
+}

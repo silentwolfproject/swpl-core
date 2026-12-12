@@ -1,0 +1,120 @@
+# Copy, modeled on Python's `copy` module (copy.copy shallow,
+# copy.deepcopy deep).
+#
+# The bare name `copy` overloads fs.copy(str, target) by argument
+# type: `copy("src", "dst")` copies a file, `copy(value)` shallow-
+# copies a value, exactly the two Python spellings in one namespace.
+#
+# SWPL has no __reduce_ex__ protocol and no reflection over object
+# fields, so arbitrary user objects are copied by reference (the
+# same object is returned) -- this is the documented adaptation.
+# Immutable scalars (int/str/float/bool) also return themselves,
+# like CPython. Lists and maps get a genuine shallow copy; the
+# typed *_int_list / *_str_map helpers give exact List<T>/Map<str,V>
+# copies, and deepcopy goes one level deeper into nested lists and
+# maps of lists.
+
+fn copy(value: any) -> any {
+    var kind: str = type_of(value);
+    if kind == "list" {
+        var source_list: List<any> = value;
+        var copied_list: List<any> = [];
+        var li: int = 0;
+        while li < len(source_list) {
+            list_append(copied_list, source_list[li]);
+            li += 1;
+        }
+        return copied_list;
+    }
+    if kind == "dict" {
+        # Typed-HIR has no direct lowering for Map<any, any> iteration;
+        # generic maps copy through JSON semantics (str keys), while
+        # copy_map_str_* below give true shallow typed copies.
+        return json_parse(json_dump(value));
+    }
+    return value;
+}
+
+fn deepcopy(value: any) -> any {
+    var kind: str = type_of(value);
+    if kind == "list" {
+        var source: List<any> = value;
+        var result: List<any> = [];
+        var i: int = 0;
+        while i < len(source) {
+            list_append(result, deepcopy(source[i]));
+            i += 1;
+        }
+        return result;
+    }
+    if kind == "dict" {
+        return json_parse(json_dump(value));
+    }
+    return value;
+}
+
+fn copy_int(value: int) -> int {
+    return value;
+}
+
+fn copy_str(value: str) -> str {
+    return value;
+}
+
+fn copy_float(value: float) -> float {
+    return value;
+}
+
+fn copy_int_list(values: List<int>) -> List<int> {
+    var result: List<int> = [];
+    var i: int = 0;
+    while i < len(values) {
+        list_append(result, values[i]);
+        i += 1;
+    }
+    return result;
+}
+
+fn copy_str_list(values: List<str>) -> List<str> {
+    var result: List<str> = [];
+    var i: int = 0;
+    while i < len(values) {
+        list_append(result, values[i]);
+        i += 1;
+    }
+    return result;
+}
+
+fn deepcopy_int_list(values: List<List<int> >) -> List<List<int> > {
+    var result: List<List<int> > = [];
+    var i: int = 0;
+    while i < len(values) {
+        list_append(result, copy_int_list(values[i]));
+        i += 1;
+    }
+    return result;
+}
+
+fn copy_map_str_int(values: Map<str, int>) -> Map<str, int> {
+    var result: Map<str, int> = {};
+    for key in values {
+        result[key] = values[key];
+    }
+    return result;
+}
+
+fn copy_map_str_str(values: Map<str, str>) -> Map<str, str> {
+    var result: Map<str, str> = {};
+    for key in values {
+        result[key] = values[key];
+    }
+    return result;
+}
+
+fn deepcopy_map_str_int_list(values: Map<str, List<int> >) -> Map<str, List<int> > {
+    var result: Map<str, List<int> > = {};
+    for key in values {
+        result[key] = copy_int_list(values[key]);
+    }
+    return result;
+}

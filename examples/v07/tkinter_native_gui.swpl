@@ -1,0 +1,87 @@
+# Native tkinter GUI demo: a REAL Tk window (libtcl/libtk) that
+# appears on the display and runs the genuine Tk event loop, exactly
+# like Python tkinter. An after() timer closes it after ~2.5s so the
+# demo terminates by itself (delete the timer + mainloop() is the
+# normal interactive program shape). On a display-less host it falls
+# back to the headless model and mainloop() returns immediately.
+#
+#   ./target/release/swpl run examples/v07/tkinter_native_gui.swpl
+from tkinter import Tk, Frame, Label, Button, Entry, Checkbutton, BooleanVar, Command
+
+class QuitCommand(Command) {
+    var root: Tk;
+    fn __init__(self, root: Tk) {
+        self.root = root;
+    }
+    fn execute(self) {
+        var r: Tk = self.root;
+        r.quit();
+    }
+}
+
+class GreetCommand(Command) {
+    var entry: Entry;
+    var result: Label;
+    var formal: BooleanVar;
+    fn __init__(self, entry: Entry, result: Label, formal: BooleanVar) {
+        self.entry = entry;
+        self.result = result;
+        self.formal = formal;
+    }
+    fn execute(self) {
+        var name: str = self.entry.get();
+        if len(name) == 0 {
+            name = "tamu";
+        }
+        if self.formal.get() {
+            self.result.set_text("Selamat datang, " + name + "!");
+        } else {
+            self.result.set_text("Halo, " + name + "!");
+        }
+    }
+}
+
+fn main() {
+    var root: Tk = Tk();
+    root.set_title("SWPL Native Tkinter");
+    root.geometry("460x280");
+
+    var frame: Frame = Frame(root);
+    frame.pack();
+
+    var title: Label = Label(frame, "Aplikasi Sapaan SWPL");
+    title.pack();
+
+    var prompt: Label = Label(frame, "Nama kamu:");
+    prompt.pack();
+
+    var entry: Entry = Entry(frame);
+    entry.pack();
+    entry.insert_end("Juanhulu");
+
+    var formal_var: BooleanVar = BooleanVar(false);
+    var formal_box: Checkbutton = Checkbutton(frame, formal_var, "Sapaan formal");
+    formal_box.pack();
+
+    var result: Label = Label(frame, "...");
+    result.pack();
+
+    var greet: GreetCommand = GreetCommand(entry, result, formal_var);
+    var button: Button = Button(frame, "Sapa!", greet);
+    button.pack();
+
+    # Simulate the user before the loop starts, like any test would:
+    # tick "formal" and click "Sapa!" through the synthetic queue.
+    formal_box.invoke();
+    button.event_generate("<Button-1>");
+    root.update();
+    print(root.render());
+
+    # Real event loop (blocks natively until the timer quits, like
+    # CPython); headless it drains and returns at once.
+    var quitter: QuitCommand = QuitCommand(root);
+    root.after(2500, quitter);
+    root.mainloop();
+    print("CLICKED_RESULT=" + result.text);
+    print("TKINTER_NATIVE_GUI_OK");
+}

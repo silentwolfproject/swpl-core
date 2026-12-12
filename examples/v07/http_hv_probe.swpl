@@ -1,0 +1,25 @@
+# http_request_bytes_hv probe (libcurl HTTP/2 + HTTP/3 transport):
+# against a local HTTP/1.1 server, version 0 (auto) negotiates and falls
+# back cleanly, version 1 stays on HTTP/1.1, and version 3 falls back to
+# HTTP/1.1 on cleartext. The POST also proves custom headers and binary
+# bodies survive the libcurl path. Real HTTP/2 / HTTP/3 negotiation over
+# HTTPS is exercised by the same builtin (status line reads HTTP/2 / HTTP/3).
+from http import get_hv, post_hv
+
+fn check_status(resp: List<int>) {
+    assert(len(resp) > 20);
+    assert(resp[0] == 72 && resp[1] == 84 && resp[2] == 84 && resp[3] == 80);
+    assert(resp[len(resp) - 4] == 83 && resp[len(resp) - 3] == 87);
+    assert(resp[len(resp) - 2] == 80 && resp[len(resp) - 1] == 76);
+}
+
+fn main() -> int {
+    let auto_resp: List<int> = get_hv("http://127.0.0.1:18992/check", 3000, "", 0);
+    check_status(auto_resp);
+    let v1_resp: List<int> = get_hv("http://127.0.0.1:18992/check", 3000, "", 1);
+    check_status(v1_resp);
+    let post_resp: List<int> = post_hv("http://127.0.0.1:18992/submit", [104, 105], 3000, "", "X-Probe: hv\r\n", 3);
+    check_status(post_resp);
+    print("HTTP_HV_OK");
+    return 0;
+}

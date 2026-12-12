@@ -1,0 +1,24 @@
+# Benchmark (extreme): Mandelbrot 600x600, 80 iterations, float-heavy.
+fn main() {
+    var width: int = 600;
+    var height: int = 600;
+    var max_iter: int = 80;
+    var total: int = 0;
+    for py in range(height) {
+        var y0: float = float(py) * 3.0 / float(height) - 1.5;
+        for px in range(width) {
+            var x0: float = float(px) * 3.0 / float(width) - 2.2;
+            var x: float = 0.0;
+            var y: float = 0.0;
+            var iter: int = 0;
+            while x * x + y * y <= 4.0 and iter < max_iter {
+                var xtmp: float = x * x - y * y + x0;
+                y = 2.0 * x * y + y0;
+                x = xtmp;
+                iter += 1;
+            }
+            total += iter;
+        }
+    }
+    print(total);
+}

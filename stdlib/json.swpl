@@ -1,0 +1,168 @@
+# JSON parsing and encoding over the native `json_*` runtime builtins.
+# `loads` returns a dynamic value: int, float, bool, str, none, List, or
+# Map<str, any> for objects. Object key order produced by `dumps` follows
+# native map iteration order and is not insertion order.
+fn loads(text: str) -> any {
+    return json_parse(text);
+}
+
+fn dumps(value: any) -> str {
+    return json_dump(value);
+}
+
+fn dumps_indent(value: any, indent: int) -> str {
+    return json_dump_indent(value, indent);
+}
+
+fn kind(value: any) -> str {
+    return json_type_of(value);
+}
+
+fn typename(value: any) -> str {
+    return json_type_of(value);
+}
+
+fn get_str(value: any, key: str) -> str {
+    var map_value: Map<str, any> = value;
+    var item: any = map_value[key];
+    var text: str = item;
+    return text;
+}
+
+fn get_int(value: any, key: str) -> int {
+    var map_value: Map<str, any> = value;
+    var item: any = map_value[key];
+    var number: int = item;
+    return number;
+}
+
+fn get_float(value: any, key: str) -> float {
+    var map_value: Map<str, any> = value;
+    var item: any = map_value[key];
+    var number: float = item;
+    return number;
+}
+
+fn get_bool(value: any, key: str) -> bool {
+    var map_value: Map<str, any> = value;
+    var item: any = map_value[key];
+    var flag: bool = item;
+    return flag;
+}
+
+fn get_list(value: any, key: str) -> List<any> {
+    var map_value: Map<str, any> = value;
+    var item: any = map_value[key];
+    var items: List<any> = item;
+    return items;
+}
+
+fn get_map(value: any, key: str) -> Map<str, any> {
+    var map_value: Map<str, any> = value;
+    var item: any = map_value[key];
+    var nested: Map<str, any> = item;
+    return nested;
+}
+
+# --- Python-exact pass: file forms and safe accessors ---
+# Python's json.load(fp)/json.dump(obj, fp) work on file objects; SWPL
+# spells the file forms by path (documented adaptation). Load/dump
+# raise OSError/ValueError like the native text primitives plus parser.
+
+fn load(path: str) -> any {
+    return loads(read_text(path));
+}
+
+fn dump(value: any, path: str) -> bool {
+    return write_text(path, dumps(value));
+}
+
+fn load_or(path: str, fallback: any) -> any {
+    try {
+        return load(path);
+    } except ValueError {
+        return fallback;
+    }
+}
+
+# Alias spellings used by the encoders/decoders in other ecosystems.
+fn encode(value: any) -> str {
+    return dumps(value);
+}
+
+fn decode(text: str) -> any {
+    return loads(text);
+}
+
+fn pretty(value: any) -> str {
+    return dumps_indent(value, 2);
+}
+
+fn validate(text: str) -> bool {
+    try {
+        var parsed: any = loads(text);
+        return true;
+    } except ValueError {
+        return false;
+    }
+}
+
+fn is_valid(text: str) -> bool {
+    return validate(text);
+}
+
+fn has_key(value: any, key: str) -> bool {
+    if kind(value) != "map" {
+        return false;
+    }
+    var map_value: Map<str, any> = value;
+    return map_contains(map_value, key);
+}
+
+fn object_keys(value: any) -> List<str> {
+    var result: List<str> = [];
+    if kind(value) != "map" {
+        return result;
+    }
+    var map_value: Map<str, any> = value;
+    for key in map_value {
+        list_append(result, key);
+    }
+    return result;
+}
+
+fn get_or(value: any, key: str, fallback: any) -> any {
+    if has_key(value, key) {
+        var map_value: Map<str, any> = value;
+        return map_value[key];
+    }
+    return fallback;
+}
+
+fn get_str_or(value: any, key: str, fallback: str) -> str {
+    if has_key(value, key) {
+        return get_str(value, key);
+    }
+    return fallback;
+}
+
+fn get_int_or(value: any, key: str, fallback: int) -> int {
+    if has_key(value, key) {
+        return get_int(value, key);
+    }
+    return fallback;
+}
+
+fn get_float_or(value: any, key: str, fallback: float) -> float {
+    if has_key(value, key) {
+        return get_float(value, key);
+    }
+    return fallback;
+}
+
+fn get_bool_or(value: any, key: str, fallback: bool) -> bool {
+    if has_key(value, key) {
+        return get_bool(value, key);
+    }
+    return fallback;
+}

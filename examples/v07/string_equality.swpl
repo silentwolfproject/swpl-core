@@ -1,0 +1,6 @@
+fn main() -> int {
+    let first = "same" + "";
+    assert(first == "same");
+    assert(first != "different");
+    return 0;
+}

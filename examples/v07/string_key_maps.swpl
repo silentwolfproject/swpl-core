@@ -1,0 +1,30 @@
+from collections import set_str, contains_str, remove_str, contains_key, remove_int
+
+fn main() -> int {
+    var headers: Map<str, int> = {"Content-Type": 1};
+    headers["Accept"] = 2;
+    let joined = "X-" + "Token";
+    headers[joined] = 3;
+    set_str(headers, "Accept", 4);
+    assert(headers["Content-Type"] == 1);
+    assert(headers["Accept"] == 4);
+    assert(headers["X-Token"] == 3);
+    assert(len(headers) == 3);
+    assert(contains_str(headers, "Accept"));
+    assert(!contains_str(headers, "Missing"));
+    assert(remove_str(headers, "Accept"));
+    assert(!contains_str(headers, "Accept"));
+    assert(contains_key(headers, "Content-Type"));
+    var counts: Map<int, int> = {200: 5};
+    assert(contains_key(counts, 200));
+    assert(remove_int(counts, 200));
+    assert(!contains_key(counts, 200));
+    assert(!remove_int(counts, 404));
+    var visited = 0;
+    for key in headers {
+        assert(key == "Content-Type" || key == "Accept" || key == "X-Token");
+        visited += 1;
+    }
+    assert(visited == 2);
+    return 0;
+}

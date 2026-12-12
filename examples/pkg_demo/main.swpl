@@ -1,0 +1,14 @@
+# Demonstrates Python-style user packages: run from this directory with
+#   swpl run main.swpl
+# `greetpkg` is found next to this file; its `__init__.swpl` re-exports
+# the implementation from `core.swpl`.
+import greetpkg
+from greetpkg import LoudGreeter
+
+fn main() {
+    let greeter = greetpkg.Greeter("Hello");
+    print(greeter.greet("world"));
+    let loud = LoudGreeter("Attention");
+    print(loud.greet("team"));
+    print(greetpkg.tagline());
+}

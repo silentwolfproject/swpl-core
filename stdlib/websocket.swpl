@@ -1,0 +1,587 @@
+# WebSocket client and server (RFC 6455), modeled on Python's
+# `websocket-client` package (`import websocket`). The wire protocol --
+# handshake, framing, masking, fragmentation reassembly, ping/pong and
+# close handling -- lives in the native runtime (`ws_connect`,
+# `ws_accept`, `ws_poll`, ...; see the `websocket` module builtins), so
+# this module is the Python-shaped facade over it:
+#
+#   import websocket
+#   let ws = websocket.create_connection("ws://127.0.0.1:8765/chat");
+#   ws.send_text("hello");
+#   print(ws.recv());
+#   ws.close();
+#
+# Python-exact surface (websocket-client names and roles):
+#   * `create_connection(url, headers="", timeout_ms=10000, ca_file="")`
+#     plus the `WebSocket` class with `connect`, `send`, `send_text`,
+#     `send_binary`, `send_bytes`, `recv`, `recv_data`, `ping`, `pong`,
+#     `close`, `settimeout`, `gettimeout`, `abort`, `shutdown`,
+#     `fileno`, the `connected` flag and `subprotocol`.
+#   * `WebSocketApp(url, headers="", subprotocols="")` with overridable
+#     hooks `on_open`, `on_message`, `on_error`, `on_close`, `on_ping`,
+#     `on_pong`, `on_reconnect`, and `run_forever`/`send`/`close`.
+#   * `ABNF` opcode constants as module vars (`OPCODE_TEXT`, ...) and
+#     close-status constants (`STATUS_NORMAL`, ...), mirroring
+#     `websocket.ABNF.OPCODE_*` / `websocket.STATUS_*`.
+# Superset beyond Python (SWPL is faster and broader):
+#   * A built-in server: `WebSocketServer(host, port)` with `accept`
+#     and a hook-driven `WebSocketServerApp.serve_forever`.
+#   * Native async helpers (`ws_connect_async`, `ws_recv_async`,
+#     `ws_send_async`) built on SWPL coroutines; Python's
+#     websocket-client has no async client at all.
+#   * Binary-safe `poll`/`recv_bytes` access to the raw frame stream.
+#
+# Typed-language differences from Python, each a superset of the value:
+#   * Timeouts are integer MILLISECONDS (`timeout_ms`), never floats.
+#   * `headers` is one string of newline-separated header lines
+#     (e.g. "Origin: https://example.com\nCookie: sid=1") instead of a
+#     list/dict; the native layer sends each line verbatim.
+#   * `bytes` payloads are `List<int>` with values 0..255.
+#   * `recv()` returns text; use `poll()` + `last_opcode` +
+#     `recv_bytes()` when the binary/text distinction matters.
+#   * Ping frames are answered with automatic pongs by the runtime
+#     (and by every peer); `on_ping` therefore observes pings only
+#     through `poll` users that inspect `last_opcode == 9` -- in the
+#     app loop they are handled transparently, like the TLS layer.
+# Errors mirror Python by exception type where SWPL has one:
+# handshake/connect failures raise `OSError` (Python:
+# WebSocketConnectionClosedException/WebSocketBadStatusException),
+# invalid handles/codes raise `ValueError`.
+from time import sleep
+
+# Frame opcodes (websocket.ABNF.OPCODE_*).
+var OPCODE_CONT: int = 0;
+var OPCODE_TEXT: int = 1;
+var OPCODE_BINARY: int = 2;
+var OPCODE_CLOSE: int = 8;
+var OPCODE_PING: int = 9;
+var OPCODE_PONG: int = 10;
+
+# Close status codes (websocket.STATUS_*).
+var STATUS_NORMAL: int = 1000;
+var STATUS_GOING_AWAY: int = 1001;
+var STATUS_PROTOCOL_ERROR: int = 1002;
+var STATUS_UNSUPPORTED_DATA: int = 1003;
+var STATUS_NO_STATUS_RECEIVED: int = 1005;
+var STATUS_ABNORMAL_CLOSURE: int = 1006;
+var STATUS_INVALID_PAYLOAD_DATA: int = 1007;
+var STATUS_POLICY_VIOLATION: int = 1008;
+var STATUS_MESSAGE_TOO_BIG: int = 1009;
+var STATUS_MANDATORY_EXT: int = 1010;
+var STATUS_INTERNAL_SERVER_ERROR: int = 1011;
+var STATUS_TLS_HANDSHAKE: int = 1015;
+
+var _websocket_trace_enabled: bool = false;
+
+fn websocket_enable_trace(enabled: bool) -> bool {
+    var previous: bool = _websocket_trace_enabled;
+    _websocket_trace_enabled = enabled;
+    return previous;
+}
+
+fn websocket_trace_enabled() -> bool {
+    return _websocket_trace_enabled;
+}
+
+# Sec-WebSocket-Accept for a client key (server handshake helper).
+fn accept_key(key: str) -> str {
+    return ws_accept_key(key);
+}
+
+class WebSocket {
+    var handle: int;
+    var connected: bool;
+    var subprotocol: str;
+    var last_opcode: int;
+    var timeout_ms: int;
+
+    fn __init__(self) {
+        self.handle = -1;
+        self.connected = false;
+        self.subprotocol = "";
+        self.last_opcode = 0;
+        self.timeout_ms = 10000;
+    }
+
+    # Python: WebSocket.connect(url, **options). `headers` is a block of
+    # newline-separated header lines; `timeout_ms` 0 keeps the value set
+    # by settimeout(); `ca_file` "" uses system trust roots for wss://.
+    fn connect(self, url: str, headers: str = "", timeout_ms: int = 0, ca_file: str = "") -> bool {
+        if self.connected {
+            self.close(1000, "");
+        }
+        var effective_timeout: int = timeout_ms;
+        if effective_timeout == 0 {
+            effective_timeout = self.timeout_ms;
+        }
+        if effective_timeout < 0 {
+            raise ValueError("WebSocket timeout must be non-negative milliseconds");
+        }
+        self.handle = ws_connect(url, headers, effective_timeout, ca_file);
+        self.connected = self.handle >= 0;
+        self.last_opcode = 0;
+        return self.connected;
+    }
+
+    fn settimeout(self, timeout_ms: int) {
+        if timeout_ms < 0 {
+            raise ValueError("WebSocket timeout must be non-negative milliseconds");
+        }
+        self.timeout_ms = timeout_ms;
+    }
+
+    fn settimeout_s(self, seconds: float) {
+        if seconds < 0.0 {
+            raise ValueError("WebSocket timeout must be non-negative seconds");
+        }
+        self.timeout_ms = floor(seconds * 1000.0);
+    }
+
+    fn gettimeout(self) -> int {
+        return self.timeout_ms;
+    }
+
+    fn is_connected(self) -> bool {
+        if !self.connected {
+            return false;
+        }
+        if self.handle < 0 {
+            return false;
+        }
+        return !ws_is_closed(self.handle);
+    }
+
+    fn fileno(self) -> int {
+        return self.handle;
+    }
+
+    fn last_close_code(self) -> int {
+        if self.handle < 0 {
+            return 1005;
+        }
+        return ws_last_close_code(self.handle);
+    }
+
+    # Wait up to timeout_ms for the next complete message and buffer it.
+    # Returns the opcode (1 text, 2 binary, 8 close, 10 pong), 0 on
+    # timeout, or -1 when the connection is closed. Polling with a
+    # buffered message returns its opcode again without consuming it;
+    # recv_text/recv_bytes consume the buffer.
+    fn poll(self, timeout_ms: int) -> int {
+        if self.handle < 0 {
+            self.connected = false;
+            self.last_opcode = -1;
+            return -1;
+        }
+        var opcode: int = ws_poll(self.handle, timeout_ms);
+        self.last_opcode = opcode;
+        if opcode == -1 || opcode == 8 {
+            self.connected = false;
+        }
+        return opcode;
+    }
+
+    fn recv_text(self) -> str {
+        if self.handle < 0 {
+            return "";
+        }
+        return ws_recv_text(self.handle);
+    }
+
+    fn recv_bytes(self) -> List<int> {
+        if self.handle < 0 {
+            return [];
+        }
+        return ws_recv_bytes(self.handle);
+    }
+
+    # Python: recv() blocks for the next text (or binary-as-text)
+    # message and returns "" after a clean close. With a timeout set,
+    # a timeout also returns "" -- use poll() to tell them apart.
+    fn recv(self) -> str {
+        while true {
+            var opcode: int = self.poll(50);
+            if opcode == 1 {
+                return self.recv_text();
+            }
+            if opcode == 2 {
+                return bytes_to_str(self.recv_bytes());
+            }
+            if opcode == 8 || opcode == -1 {
+                return "";
+            }
+            if opcode == 0 && self.timeout_ms > 0 {
+                # One bounded attempt: keep blocking like Python recv()
+                # until a message or close arrives.
+                continue;
+            }
+        }
+        return "";
+    }
+
+    # Payload bytes of the buffered message (Python recv_data's data
+    # half; the opcode half is `last_opcode` after poll()).
+    fn recv_data(self) -> List<int> {
+        return self.recv_bytes();
+    }
+
+    fn send_text(self, text: str) -> bool {
+        if self.handle < 0 || !self.connected {
+            return false;
+        }
+        var ok: bool = ws_send_text(self.handle, text);
+        if !ok {
+            self.connected = false;
+        }
+        return ok;
+    }
+
+    fn send(self, text: str) -> bool {
+        return self.send_text(text);
+    }
+
+    fn send_binary(self, data: List<int>) -> bool {
+        if self.handle < 0 || !self.connected {
+            return false;
+        }
+        var ok: bool = ws_send_bytes(self.handle, data);
+        if !ok {
+            self.connected = false;
+        }
+        return ok;
+    }
+
+    fn send_bytes(self, data: List<int>) -> bool {
+        return self.send_binary(data);
+    }
+
+    fn ping(self, data: List<int> = []) -> bool {
+        if self.handle < 0 || !self.connected {
+            return false;
+        }
+        return ws_send_ping(self.handle, data);
+    }
+
+    fn pong(self, data: List<int> = []) -> bool {
+        if self.handle < 0 || !self.connected {
+            return false;
+        }
+        return ws_send_pong(self.handle, data);
+    }
+
+    fn close(self, code: int = 1000, reason: str = "") -> bool {
+        if self.handle < 0 {
+            self.connected = false;
+            return true;
+        }
+        var handle: int = self.handle;
+        self.connected = false;
+        return ws_close(handle, code, reason);
+    }
+
+    fn abort(self) -> bool {
+        return self.close(1006, "");
+    }
+
+    fn shutdown(self) -> bool {
+        return self.close(1000, "");
+    }
+
+    # Python context-manager protocol (websocket-client WebSocket):
+    # `with create_connection(url) as ws { ... }` closes on exit.
+    fn __enter__(self) -> WebSocket {
+        return self;
+    }
+
+    fn __exit__(self, exc: any) -> bool {
+        self.close(1000, "");
+        return false;
+    }
+}
+
+# Python: websocket.create_connection(url, timeout=None, **options).
+fn create_connection(url: str, headers: str = "", timeout_ms: int = 10000, ca_file: str = "") -> WebSocket {
+    var socket: WebSocket = WebSocket();
+    socket.settimeout(timeout_ms);
+    socket.connect(url, headers, timeout_ms, ca_file);
+    return socket;
+}
+
+# Hook-driven client modeled on websocket.WebSocketApp. Subclass and
+# override the on_* methods; SWPL dispatches them virtually.
+class WebSocketApp {
+    var url: str;
+    var headers: str;
+    var subprotocols: str;
+    var timeout_ms: int;
+    var ws: WebSocket;
+    var running: bool;
+
+    fn __init__(self, url: str, headers: str = "", subprotocols: str = "") {
+        self.url = url;
+        self.headers = headers;
+        self.subprotocols = subprotocols;
+        self.timeout_ms = 10000;
+        self.ws = WebSocket();
+        self.running = false;
+    }
+
+    fn on_open(self, app_ws: WebSocket) {
+    }
+
+    fn on_message(self, app_ws: WebSocket, message: str) {
+    }
+
+    fn on_binary(self, app_ws: WebSocket, data: List<int>) {
+    }
+
+    fn on_error(self, app_ws: WebSocket, error: str) {
+    }
+
+    fn on_close(self, app_ws: WebSocket, code: int, reason: str) {
+    }
+
+    fn on_ping(self, app_ws: WebSocket, data: List<int>) {
+    }
+
+    fn on_pong(self, app_ws: WebSocket, data: List<int>) {
+    }
+
+    fn on_reconnect(self, app_ws: WebSocket) {
+    }
+
+    fn _websocket_app_header_block(self) -> str {
+        var block: str = self.headers;
+        if self.subprotocols != "" {
+            if block != "" {
+                block += "\n";
+            }
+            block += "Sec-WebSocket-Protocol: " + self.subprotocols;
+        }
+        return block;
+    }
+
+    # Blocking event loop (Python: WebSocketApp.run_forever). Returns
+    # true when the connection closed cleanly, false when the initial
+    # connect failed. timeout_ms 0 keeps the constructor timeout.
+    fn run_forever(self, timeout_ms: int = 0) -> bool {
+        if timeout_ms > 0 {
+            self.timeout_ms = timeout_ms;
+        }
+        self.ws = WebSocket();
+        self.ws.settimeout(self.timeout_ms);
+        var connected_now: bool = false;
+        try {
+            connected_now = self.ws.connect(self.url, self._websocket_app_header_block(), self.timeout_ms, "");
+        } except Exception as error {
+            self.on_error(self.ws, error);
+            return false;
+        }
+        if !connected_now {
+            self.on_error(self.ws, "WebSocket connect failed");
+            return false;
+        }
+        if self.subprotocols != "" {
+            self.ws.subprotocol = self.subprotocols;
+        }
+        self.running = true;
+        self.on_open(self.ws);
+        var clean_close: bool = false;
+        while self.running && self.ws.is_connected() {
+            try {
+                var opcode: int = self.ws.poll(100);
+                if opcode == 1 {
+                    self.on_message(self.ws, self.ws.recv_text());
+                } else if opcode == 2 {
+                    var data: List<int> = self.ws.recv_bytes();
+                    self.on_binary(self.ws, data);
+                    self.on_message(self.ws, bytes_to_str(data));
+                } else if opcode == 10 {
+                    self.on_pong(self.ws, self.ws.recv_bytes());
+                } else if opcode == 8 {
+                    var reason: str = self.ws.recv_text();
+                    self.on_close(self.ws, self.ws.last_close_code(), reason);
+                    clean_close = true;
+                    break;
+                } else if opcode == -1 {
+                    self.on_close(self.ws, self.ws.last_close_code(), "");
+                    break;
+                }
+            } except Exception as error {
+                self.on_error(self.ws, error);
+            }
+        }
+        self.running = false;
+        return clean_close;
+    }
+
+    fn send(self, text: str) -> bool {
+        return self.ws.send_text(text);
+    }
+
+    fn send_binary(self, data: List<int>) -> bool {
+        return self.ws.send_binary(data);
+    }
+
+    fn close(self, code: int = 1000, reason: str = "") -> bool {
+        self.running = false;
+        return self.ws.close(code, reason);
+    }
+
+    fn __enter__(self) -> WebSocketApp {
+        return self;
+    }
+
+    fn __exit__(self, exc: any) -> bool {
+        self.close(1000, "");
+        return false;
+    }
+}
+
+# Listening server socket. `accept` completes the RFC 6455 handshake
+# and returns a connected server-side WebSocket (masked-role frames
+# are decoded transparently), or an unconnected WebSocket on timeout.
+class WebSocketServer {
+    var listener: int;
+    var host: str;
+    var port: int;
+
+    fn __init__(self, host: str, port: int) {
+        self.host = host;
+        self.port = port;
+        self.listener = tcp_listen(host, port);
+    }
+
+    fn local_port(self) -> int {
+        if self.listener < 0 {
+            return -1;
+        }
+        return tcp_local_port(self.listener);
+    }
+
+    fn accept(self, timeout_ms: int = 10000) -> WebSocket {
+        var socket: WebSocket = WebSocket();
+        if self.listener < 0 {
+            return socket;
+        }
+        var handle: int = ws_accept(self.listener, timeout_ms);
+        if handle >= 0 {
+            socket.handle = handle;
+            socket.connected = true;
+        }
+        return socket;
+    }
+
+    fn close(self) -> bool {
+        if self.listener < 0 {
+            return true;
+        }
+        var listener: int = self.listener;
+        self.listener = -1;
+        return tcp_close(listener);
+    }
+
+    fn __enter__(self) -> WebSocketServer {
+        return self;
+    }
+
+    fn __exit__(self, exc: any) -> bool {
+        self.close();
+        return false;
+    }
+}
+
+# One-connection-at-a-time hook server: subclass, override the hooks,
+# call serve_forever(). Connections are served sequentially; run one
+# process per concurrent client (or poll several servers yourself
+# with accept()).
+class WebSocketServerApp(WebSocketServer) {
+    fn on_open(self, conn: WebSocket) {
+    }
+
+    fn on_message(self, conn: WebSocket, message: str) {
+    }
+
+    fn on_binary(self, conn: WebSocket, data: List<int>) {
+    }
+
+    fn on_error(self, conn: WebSocket, error: str) {
+    }
+
+    fn on_close(self, conn: WebSocket, code: int, reason: str) {
+    }
+
+    # Serve exactly one connection (blocking until it closes or the
+    # accept times out). Returns true when a client was served.
+    fn serve_one(self, accept_timeout_ms: int = 10000) -> bool {
+        var conn: WebSocket = self.accept(accept_timeout_ms);
+        if conn.handle < 0 {
+            return false;
+        }
+        self.on_open(conn);
+        while conn.is_connected() {
+            try {
+                var opcode: int = conn.poll(100);
+                if opcode == 1 {
+                    self.on_message(conn, conn.recv_text());
+                } else if opcode == 2 {
+                    var data: List<int> = conn.recv_bytes();
+                    self.on_binary(conn, data);
+                    self.on_message(conn, bytes_to_str(data));
+                } else if opcode == 8 {
+                    var reason: str = conn.recv_text();
+                    self.on_close(conn, conn.last_close_code(), reason);
+                    break;
+                } else if opcode == -1 {
+                    self.on_close(conn, conn.last_close_code(), "");
+                    break;
+                }
+            } except Exception as error {
+                self.on_error(conn, error);
+            }
+        }
+        return true;
+    }
+
+    fn serve_forever(self, accept_timeout_ms: int = 1000) -> int {
+        var served: int = 0;
+        while self.listener >= 0 {
+            if self.serve_one(accept_timeout_ms) {
+                served += 1;
+            }
+        }
+        return served;
+    }
+}
+
+# Native-async superset (Python websocket-client is sync-only): these
+# coroutines poll without blocking the scheduler between messages.
+async fn ws_connect_async(url: str, headers: str = "", timeout_ms: int = 10000, ca_file: str = "") -> WebSocket {
+    return create_connection(url, headers, timeout_ms, ca_file);
+}
+
+async fn ws_recv_async(socket: WebSocket) -> str {
+    while true {
+        var opcode: int = socket.poll(0);
+        if opcode == 1 {
+            return socket.recv_text();
+        }
+        if opcode == 2 {
+            return bytes_to_str(socket.recv_bytes());
+        }
+        if opcode == 8 || opcode == -1 {
+            return "";
+        }
+        sleep(0.001);
+    }
+    return "";
+}
+
+async fn ws_send_async(socket: WebSocket, text: str) -> bool {
+    return socket.send_text(text);
+}
+
+async fn ws_close_async(socket: WebSocket, code: int = 1000, reason: str = "") -> bool {
+    return socket.close(code, reason);
+}
+

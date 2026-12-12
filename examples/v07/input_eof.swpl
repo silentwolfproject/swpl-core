@@ -1,0 +1,11 @@
+fn main() -> int {
+    try {
+        let line = input();
+        assert(len(line) == 0);
+        let after_empty_line = input();
+        print(after_empty_line);
+    } except EOFError {
+        print("eof");
+    }
+    return 0;
+}

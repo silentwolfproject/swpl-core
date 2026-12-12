@@ -5,7 +5,9 @@ This product is licensed under the MIT License (see LICENSE).
 
 Third-party companion libraries under libraries/ are separate
 repositories (swpl-requests, swpl-bs4, swpl-selenium, swpl-rich,
-swpl-numpy, swpl-customtkinter, swpl-database, swpl-excel, swpl-pdf),
+swpl-numpy, swpl-customtkinter, swplxl, swplpdf).
+SQLite access (`import sqlite3`) is part of the standard library in
+this repository (stdlib/sqlite3.swpl), not a companion library,
 each distributed under its own LICENSE (MIT) and importable under the
 familiar Python-ecosystem names (requests, bs4, selenium, ...).
 The core repository never vendors library sources: libraries/* is

@@ -9,7 +9,7 @@ This repository contains SWPL core: the compiler, the C runtime, the shipped
 standard library (`stdlib/`), tooling, packaging, and documentation.
 
 Companion libraries (`requests`, `rich`, `bs4`, `numpy`, `selenium`,
-`customtkinter`) are **separate repositories** with independent versioning.
+`customtkinter`, `swplxl`, `swplpdf`) are **separate repositories** with independent versioning.
 Please open issues and pull requests for those packages in their own
 repositories, not here. See [libraries/README.md](libraries/README.md).
 

@@ -1,8 +1,8 @@
-# Foundation proof: a complete database library in pure SWPL over the
-# generic core FFI -- `extern fn` declarations for libsqlite3, no
-# per-library core code (libraries/database). Requires libsqlite3 at
-# build time. Prints DATABASE_OK on success.
-from database import connect, Connection
+# Foundation proof: stdlib `sqlite3` (the Python-stdlib-named module,
+# in stdlib/sqlite3.swpl) over the generic core FFI -- `extern fn`
+# declarations for libsqlite3, no module-specific core code.
+# Requires libsqlite3 at build time. Prints DATABASE_OK on success.
+from sqlite3 import connect, Connection
 
 fn main() {
     var db: Connection = connect(":memory:");

@@ -233,7 +233,6 @@ Documented dialect differences from Python (deliberate):
 
 - No binary `in` operator — use `.contains()` on strings/collections.
 - No `var (a, b) = ...`; declare variables, then unpack.
-- No default parameter values yet; keyword arguments are supported.
 - Digits in `int()`/`float()` parsing are ASCII-only.
 
 ## Standard library
@@ -244,7 +243,7 @@ Modules shipped in `stdlib/`: `collections`, `fs`, `io`, `math`, `net`,
 `websocket`, `subprocess`, `asyncio`, `quantum`, `hashlib`, `hmac`,
 `secrets`, `fernet`, `tkinter`, `itertools`, `functools`, `queue`, `logging`,
 `csv`, `textwrap`, `enum`, `copy`, `array`, `unittest`, `bisect`, `heapq`,
-`fractions`, `decimal`.
+`fractions`, `decimal`, `sqlite3`, `zipfile`.
 
 Highlights:
 
@@ -314,6 +313,8 @@ to `SWPL_PATH`.
 | `numpy` | Array-oriented numeric helpers in SWPL idiom |
 | `selenium` | WebDriver client (`Chrome`/`Firefox`/`Edge`/`Safari`/`RemoteWebDriver`), `WebDriverOptions`, waits, cookies, frames |
 | `customtkinter` | Theme layer over stdlib `tkinter` (appearance modes, `CTk` widgets) |
+| `swplxl` | Spreadsheet (.xlsx) writer/reader modeled on Python's `openpyxl` (SWPL-native name) |
+| `swplpdf` | PDF writer/text extractor modeled on Python's `pypdf`/`fpdf2` (SWPL-native name) |
 
 Examples that use these libraries (for example the Facebook parity examples
 and the `customtkinter` GUI probes) are likewise kept with the libraries, not
@@ -404,7 +405,7 @@ Planned direction after 0.1.0:
 - stabilize the language/stdlib surface towards 1.0 (tracked in
   [docs/ROADMAP.md](docs/ROADMAP.md));
 - complete generic monomorphization and `any`/GC rooting hardening;
-- default parameter values and continued Python-parity coverage;
+- continued Python-parity coverage;
 - continue verified multi-platform release builds (Windows, Linux, macOS,
   Android) on every tagged release via GitHub Actions;
 - grow the companion-library ecosystem in its separate repositories.

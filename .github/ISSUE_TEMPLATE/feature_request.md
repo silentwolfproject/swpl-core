@@ -24,5 +24,5 @@ Examples of the proposed syntax or API, and references (e.g. equivalent
 Python behavior) where applicable.
 
 > Note: companion libraries (`requests`, `rich`, `bs4`, `numpy`, `selenium`,
-> `customtkinter`) are separate repositories. Requests for those packages
+> `customtkinter`, `swplxl`, `swplpdf`) are separate repositories. Requests for those packages
 > should be filed in their own repositories.

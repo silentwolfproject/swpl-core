@@ -10,7 +10,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 BIN="${1:-$ROOT/target/debug/swpl}"
 PORT=18994
-export SWPL_PATH="${SWPL_PATH:+$SWPL_PATH:}$ROOT/libraries/requests:$ROOT/libraries/rich:$ROOT/libraries/bs4:$ROOT/libraries/numpy:$ROOT/libraries/selenium:$ROOT/libraries/customtkinter:$ROOT/libraries/database:$ROOT/libraries/excel:$ROOT/libraries/pdf"
+export SWPL_PATH="${SWPL_PATH:+$SWPL_PATH:}$ROOT/libraries/requests:$ROOT/libraries/rich:$ROOT/libraries/bs4:$ROOT/libraries/numpy:$ROOT/libraries/selenium:$ROOT/libraries/customtkinter:$ROOT/libraries/swplxl:$ROOT/libraries/swplpdf"
 export SWPL_SNIPPET_URL="http://127.0.0.1:$PORT"
 WWW="$(mktemp -d /tmp/opencode/swpl-snippet-www.XXXXXX)"
 cleanup() {

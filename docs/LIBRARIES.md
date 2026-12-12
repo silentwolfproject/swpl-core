@@ -203,8 +203,16 @@ gitignored except `libraries/README.md`, which indexes the ecosystem.
 
 Current companion libraries: `swpl-requests`, `swpl-bs4`,
 `swpl-selenium`, `swpl-rich`, `swpl-numpy`, `swpl-customtkinter`,
-`swpl-database`, `swpl-excel`, `swpl-pdf`. The last three are the
-proof set for the generic foundation (see `docs/FOUNDATION.md`):
-pure-SWPL libraries built only on core primitives — FFI
-(`database`), stdlib `zipfile` + XML scanning (`excel`), and
-bytes/file I/O (`pdf`) — with zero library-specific core changes.
+`swplxl`, and `swplpdf` (for those two, repository and import
+name are both the maintainer-chosen SWPL-native name). Import
+names are otherwise always the original
+Python library names — invented names (`database`, `excel`, `pdf`)
+are not Python import names and are not used. SQLite is **not** a
+companion library: `import sqlite3` is stdlib (see
+`docs/FOUNDATION.md` positioning). The proof set for the generic
+foundation (see `docs/FOUNDATION.md`) is built only on core
+primitives — stdlib `sqlite3` over FFI, stdlib `zipfile` + XML
+scanning for `swplxl`, and bytes/file I/O for `swplpdf` — with
+zero library-specific core changes. Libraries are published one at
+a time, after the core foundation is mature (requests first); each
+repo gets its own detailed README and assets before its push.

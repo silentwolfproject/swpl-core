@@ -57,7 +57,7 @@ Thumbs.db
 
 # --- Third-party companion libraries ------------------------------------------
 # libraries/ holds integration packages (requests, rich, bs4, numpy,
-# selenium, customtkinter). Each library is its OWN GitHub repository with
+# selenium, customtkinter, swplxl, swplpdf). Each library is its OWN GitHub repository with
 # separate maintenance and versioning, so it is NOT part of swpl-core.
 # Only libraries/README.md (the ecosystem index) is tracked here.
 # Install a library with the SWPL package manager, e.g.:

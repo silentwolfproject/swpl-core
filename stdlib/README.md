@@ -159,8 +159,15 @@ positional arguments instead of Python's overloaded forms:
   widgets, variables, `Command` callbacks, pack/grid/place, bindings,
   event queue, text `render()`); the `customtkinter` library layers
   themes/widgets on top of it.
-- `base64.swpl` — `encode_bytes`/`decode_bytes`, `encode_text`/
-  `decode_text`, `b64encode`/`b64decode`, URL-safe text variants.
+- `base64.swpl` — full CPython `base64` parity, pure SWPL:
+  `b64encode`/`b64decode`, `standard_b64encode`/`standard_b64decode`,
+  `urlsafe_b64encode`/`urlsafe_b64decode`, `encodebytes`/`decodebytes`,
+  `b32encode`/`b32decode`, `b32hexencode`/`b32hexdecode`, `b16encode`/
+  `b16decode`, `a85encode`/`a85decode`, `b85encode`/`b85decode`,
+  `z85encode`/`z85decode`, each with `*_text` variants and Python's
+  option forms (`casefold`, `map01`, `foldspaces`, `wrapcol`, `pad`,
+  `adobe`) as explicit `*_opts`/`*_casefold`/`*_map01` functions; the
+  legacy unpadded URL-safe text helpers are kept exactly.
 - `urllib.swpl` — `quote` (Python default `safe='/'`)/`unquote`,
   `quote_plus`/`unquote_plus`, `urlencode`/`urlencode_map`/
   `urlencode_any_map`, `parse_query` (used by `requests`), plus
@@ -224,4 +231,12 @@ native layer next to `input()`.
   pure-SWPL CRC-32) modeled on Python's `zipfile`: `ZipFile(path, "w"/"r")`
   with `writestr`/`write`/`read`/`read_text`/`namelist`/`close`, plus
   `crc32(data)`. It is the container primitive under `.xlsx` support
-  (see `libraries/excel`); DEFLATE compression is a known gap.
+  (see `libraries/swplxl`); DEFLATE compression is a known gap.
+- `sqlite3.swpl` provides SQLite3 database access modeled on
+  Python's stdlib `sqlite3`, built on the generic core FFI
+  (`extern fn ... link "sqlite3"`): `connect(path)` returning a
+  `Connection` with `execute`/`query` (bound `?` parameters),
+  `executescript`, `close`, and context-manager support. Errors
+  report via `last_error_msg()` plus sentinel returns — the
+  documented SWPL divergence from Python exceptions (see the module
+  header). Requires libsqlite3 at link time.

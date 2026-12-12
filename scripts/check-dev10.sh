@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# Historical internal-milestone audit gate (pre-public numbering).
+# Retained for provenance; for the current release gate use
+# scripts/check-all.sh. Public version source of truth: Cargo.toml
+# ([workspace.package] version) + CHANGELOG.md.
 # Full dev.10 gate. Every command's stdout/stderr and exit code go to one log.
 set +e
 FAILURES=0

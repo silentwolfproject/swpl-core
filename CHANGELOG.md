@@ -13,6 +13,61 @@ additions.
 Post-0.1.0 hardening pass (to be included in the next tagged release;
 `v0.1.0` remains as originally published).
 
+### Added
+
+- **Generic low-level foundation, added once to the core** (see
+  `docs/FOUNDATION.md`): FFI via `extern fn ... link "lib" [as "c_name"]`
+  with generated C marshaling for all scalar types; shell-free argv
+  processes (`os_*_argv`); binary-safe bytes I/O (`List<int>` values
+  0..255, UTF-8 text kept separate); generic `__getattr__` fallback;
+  comma-separated imports. New stdlib modules on that foundation:
+  `zipfile` (STORE entries + pure-SWPL CRC-32) and `sqlite3`
+  (Python-stdlib-named, in `stdlib/` over the FFI — stdlib ships with
+  the toolchain, it is not a companion library).
+- Companion libraries `swplxl` (.xlsx, modeled on Python `openpyxl`)
+  and `swplpdf` (PDF, modeled on Python `pypdf`/`fpdf2`): SWPL-native
+  names with no `py` element, each its own repository when published.
+
+- **`base64` stdlib module completed to CPython parity, pure SWPL**
+  (`stdlib/base64.swpl`): standard/URL-safe base64, base32, base32hex,
+  base16, ascii85, base85 and z85 encode/decode with `*_text` variants
+  and Python's option forms (`casefold`, `map01`, `foldspaces`,
+  `wrapcol`, `pad`, `adobe`); prior public signatures unchanged.
+  Pinned byte-for-byte against CPython by
+  `examples/v07/stdlib_base64_probe.swpl`, wired into
+  `scripts/smoke.sh`, `scripts/check-all.sh`, and matrix Level 12.
+- **Small-to-large foundation matrix completed (TODO section B)**
+  (`scripts/test-small-to-large.sh` Levels 5–12): lexer forms and
+  rejects (hex/underscore/overflow literals, `//` comments, line:col
+  diagnostics), parser precedence/forms/errors, semantic enforcement
+  (types, immutability, arity, duplicates, return rules, loop context,
+  definite assignment), globals (initializer order, runtime
+  `NameError` guards, imported aliases), expression values incl.
+  identity list equality, classes (inheritance, statics, properties,
+  abstract, generic functions; generic-class specialization pinned as
+  a known gap), control-flow edges (nested break/continue, `finally`
+  on break/continue/return), and a stdlib smoke level that checks
+  every `stdlib/*.swpl` and runs the permanent runtime probes.
+- **Performance gate**: `scripts/check-all.sh` now runs a
+  checksum-exact SWPL-vs-CPython bench subset (`file_io`, `map_ops`,
+  `loop_sum`, `sieve`) with a hard floor — SWPL must never lose to
+  CPython; full table in `scripts/bench/BENCHMARK_RESULTS.md`.
+
+### Changed
+
+- Naming/positioning corrected: invented placeholder names
+  (`database`, `excel`, `pdf` — none are Python import names) retired.
+  `import sqlite3` is stdlib; third-party import names are the
+  original Python library names, except the maintainer-chosen
+  SWPL-native `swplxl`/`swplpdf` above.
+
+### Fixed
+
+- CI (`cargo test` on fresh clones): the Typed-HIR lowering inventory
+  test now skips examples whose imports are companion libraries that
+  are not checked out next to the tree (fresh clone / CI), while
+  remaining strict wherever the libraries are present.
+
 ### Fixed
 
 - **Silent-drop bug fixed at every layer.** Executable statements at
@@ -69,6 +124,12 @@ Post-0.1.0 hardening pass (to be included in the next tagged release;
   summary, runtime-cache note, and benchmark methodology disclaimer
   (best-of-3 microbenchmarks with verified checksums; not a blanket
   performance claim).
+- `docs/FOUNDATION.md`: generic-foundation capability inventory,
+  stdlib-vs-third-party positioning, and honest remaining gaps.
+- `scripts/check-version-consistency.sh`: guards that every
+  current-status document and release artifact (README, CHANGELOG,
+  SECURITY, ROADMAP, LANGUAGE_SPEC, `install.sh`, Windows installer)
+  agrees with the single version source of truth in `Cargo.toml`.
 
 ## [0.1.0] - 2026-12-12
 

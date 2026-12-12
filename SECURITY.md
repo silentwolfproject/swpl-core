@@ -12,7 +12,7 @@ patched.
 | < 0.1.0 | No        |
 
 Companion libraries (`requests`, `rich`, `bs4`, `numpy`, `selenium`,
-`customtkinter`) are separate projects; report vulnerabilities in those
+`customtkinter`, `swplxl`, `swplpdf`) are separate projects; report vulnerabilities in those
 packages in their own repositories.
 
 ## Reporting a vulnerability

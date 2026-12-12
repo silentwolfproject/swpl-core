@@ -1,0 +1,198 @@
+# sqlite3 -- SQLite3 database API for SWPL (standard library,
+# modeled on Python's stdlib sqlite3 module). Built on the generic
+# core FFI: the libsqlite3 declarations below are plain SWPL
+# `extern fn ... link "sqlite3"` -- no core code is module-specific.
+#
+#     import sqlite3
+#     var db: Connection = sqlite3.connect(":memory:");
+#     db.executescript("CREATE TABLE t(id INTEGER, name TEXT);");
+#     db.execute("INSERT INTO t VALUES(?, ?)", ["42", "swpl"]);
+#     var rows: List<List<str> > = db.query("SELECT id, name FROM t", []);
+#
+# Honest SWPL adaptations (documented divergence):
+# - Python raises sqlite3.Error; SWPL stdlib APIs report through
+#   values, so failures set `last_error` (read with last_error_msg())
+#   and return sentinels (-1 / []), never crash the host process.
+# - Parameters bind as TEXT (the sqlite3_bind_text subset). SQLite's
+#   column affinity converts numeric text in INTEGER/REAL columns, and
+#   query results come back as text: NULL reads as "" (indistinguish-
+#   able from an empty string -- use IS NULL predicates if that matters).
+# - Transactions: connections run in autocommit; commit() is a no-op
+#   kept for DB-API shape. Wrap multi-statements in executescript() or
+#   explicit BEGIN/COMMIT SQL.
+# - Requires libsqlite3 at link time (`link "sqlite3"`).
+
+extern fn sqlite3_open(filename: str, ppDb: ptr) -> int link "sqlite3"
+extern fn sqlite3_close(db: ptr) -> int link "sqlite3"
+extern fn sqlite3_exec(db: ptr, sql: str, callback: ptr, arg: ptr, ppErrMsg: ptr) -> int link "sqlite3"
+extern fn sqlite3_prepare_v2(db: ptr, sql: str, nByte: int, ppStmt: ptr, pzTail: ptr) -> int link "sqlite3"
+extern fn sqlite3_step(stmt: ptr) -> int link "sqlite3"
+extern fn sqlite3_bind_text(stmt: ptr, idx: int, text: str, n: int, destructor: ptr) -> int link "sqlite3"
+extern fn sqlite3_column_count(stmt: ptr) -> int link "sqlite3"
+extern fn sqlite3_column_type(stmt: ptr, i: int) -> int link "sqlite3"
+extern fn sqlite3_column_text(stmt: ptr, i: int) -> ptr link "sqlite3"
+extern fn sqlite3_column_int64(stmt: ptr, i: int) -> int link "sqlite3"
+extern fn sqlite3_column_double(stmt: ptr, i: int) -> float link "sqlite3"
+extern fn sqlite3_finalize(stmt: ptr) -> int link "sqlite3"
+extern fn sqlite3_changes(db: ptr) -> int link "sqlite3"
+extern fn sqlite3_errmsg(db: ptr) -> ptr link "sqlite3"
+
+var _SQLITE_ROW: int = 100;
+var _SQLITE_DONE: int = 101;
+var _SQLITE_NULL: int = 5;
+
+class Connection {
+    var handle: ptr;
+    var error: str;
+    var opened: bool;
+
+    fn __init__(self, path: str) {
+        self.handle = ffi_null();
+        self.error = "";
+        self.opened = false;
+        var cell: ptr = ffi_alloc_ptr(ffi_null());
+        var rc: int = sqlite3_open(path, cell);
+        if rc == 0 {
+            self.handle = ffi_load_ptr(cell);
+            self.opened = true;
+        } else {
+            self.error = "sqlite3_open failed with code " + int_to_str(rc);
+        }
+        ffi_free(cell);
+    }
+
+    fn __enter__(self) -> Connection {
+        return self;
+    }
+
+    fn __exit__(self, exc: int) -> bool {
+        self.close();
+        return false;
+    }
+
+    fn ok(self) -> bool {
+        return self.opened;
+    }
+
+    fn last_error_msg(self) -> str {
+        return self.error;
+    }
+
+    fn _fail(self, what: str, rc: int) -> void {
+        if self.opened {
+            self.error = what + ": " + ffi_read_cstr(sqlite3_errmsg(self.handle)) + " (rc=" + int_to_str(rc) + ")";
+        } else {
+            self.error = what + " (rc=" + int_to_str(rc) + ")";
+        }
+    }
+
+    fn close(self) -> void {
+        if self.opened {
+            sqlite3_close(self.handle);
+            self.handle = ffi_null();
+            self.opened = false;
+        }
+    }
+
+    fn commit(self) -> void {
+        # Autocommit connection: nothing pending (see header note).
+    }
+
+    fn executescript(self, sql: str) -> bool {
+        if !self.opened {
+            return false;
+        }
+        var errmsg_cell: ptr = ffi_alloc_ptr(ffi_null());
+        var rc: int = sqlite3_exec(self.handle, sql, ffi_null(), ffi_null(), errmsg_cell);
+        ffi_free(errmsg_cell);
+        if rc != 0 {
+            self._fail("executescript", rc);
+            return false;
+        }
+        return true;
+    }
+
+    # Run one statement with ? parameters; returns rows changed
+    # (sqlite3_changes), or -1 on failure with last_error_msg() set.
+    fn execute(self, sql: str, params: List<str>) -> int {
+        if !self.opened {
+            return -1;
+        }
+        var stmt: ptr = self._prepare(sql, params);
+        if stmt == ffi_null() {
+            return -1;
+        }
+        var rc: int = sqlite3_step(stmt);
+        while rc == _SQLITE_ROW {
+            rc = sqlite3_step(stmt);
+        }
+        sqlite3_finalize(stmt);
+        if rc != _SQLITE_DONE {
+            self._fail("execute", rc);
+            return -1;
+        }
+        return sqlite3_changes(self.handle);
+    }
+
+    # Run a query; every column of every row comes back as text
+    # (NULL -> ""). Returns [] on failure (see last_error_msg()).
+    fn query(self, sql: str, params: List<str>) -> List<List<str> > {
+        var rows: List<List<str> > = [];
+        if !self.opened {
+            return rows;
+        }
+        var stmt: ptr = self._prepare(sql, params);
+        if stmt == ffi_null() {
+            return rows;
+        }
+        var rc: int = sqlite3_step(stmt);
+        while rc == _SQLITE_ROW {
+            var row: List<str> = [];
+            var cols: int = sqlite3_column_count(stmt);
+            var c: int = 0;
+            while c < cols {
+                if sqlite3_column_type(stmt, c) == _SQLITE_NULL {
+                    list_append(row, "");
+                } else {
+                    list_append(row, ffi_read_cstr(sqlite3_column_text(stmt, c)));
+                }
+                c += 1;
+            }
+            list_append(rows, row);
+            rc = sqlite3_step(stmt);
+        }
+        sqlite3_finalize(stmt);
+        if rc != _SQLITE_DONE {
+            self._fail("query", rc);
+            return [];
+        }
+        return rows;
+    }
+
+    fn _prepare(self, sql: str, params: List<str>) -> ptr {
+        var cell: ptr = ffi_alloc_ptr(ffi_null());
+        var rc: int = sqlite3_prepare_v2(self.handle, sql, -1, cell, ffi_null());
+        if rc != 0 {
+            self._fail("prepare", rc);
+            ffi_free(cell);
+            return ffi_null();
+        }
+        var stmt: ptr = ffi_load_ptr(cell);
+        ffi_free(cell);
+        var i: int = 0;
+        while i < len(params) {
+            var brc: int = sqlite3_bind_text(stmt, i + 1, params[i], -1, ffi_cast_ptr(-1));
+            if brc != 0 {
+                self._fail("bind", brc);
+                sqlite3_finalize(stmt);
+                return ffi_null();
+            }
+            i += 1;
+        }
+        return stmt;
+    }
+}
+
+fn connect(path: str) -> Connection {
+    return Connection(path);
+}

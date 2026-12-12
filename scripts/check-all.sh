@@ -8,7 +8,7 @@ mkdir -p logs
 # Third-party libraries live outside stdlib (see libraries/README.md);
 # put their installable roots on SWPL_PATH so examples can import them
 # from this checkout without installing into a prefix/venv.
-export SWPL_PATH="${SWPL_PATH:+$SWPL_PATH:}$ROOT/libraries/requests:$ROOT/libraries/rich:$ROOT/libraries/bs4:$ROOT/libraries/numpy:$ROOT/libraries/selenium:$ROOT/libraries/customtkinter:$ROOT/libraries/database:$ROOT/libraries/excel:$ROOT/libraries/pdf"
+export SWPL_PATH="${SWPL_PATH:+$SWPL_PATH:}$ROOT/libraries/requests:$ROOT/libraries/rich:$ROOT/libraries/bs4:$ROOT/libraries/numpy:$ROOT/libraries/selenium:$ROOT/libraries/customtkinter:$ROOT/libraries/swplxl:$ROOT/libraries/swplpdf"
 # Cranelift can exhaust rustc worker stack on Android/Termux ARM64; rustc requested 128 MiB after the 64 MiB retry in the latest Termux ARM64 log.
 export RUST_MIN_STACK="${RUST_MIN_STACK:-134217728}"
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-1}"
@@ -48,6 +48,7 @@ run cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-fra
 if [ -x "$ROOT/logs/runtime_abi_sanitized" ]; then run env ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 "$ROOT/logs/runtime_abi_sanitized"; fi
 run cargo fmt --all
 run cargo fmt --all -- --check
+run bash scripts/check-version-consistency.sh
 run cargo check --workspace --all-targets
 run cargo test --workspace --all-targets
 run cargo build --workspace
@@ -66,6 +67,7 @@ run cargo run --quiet -- check examples/stdlib_smoke.swpl
 run cargo run --quiet -- check examples/v07/stdlib_packages.swpl
 run cargo run --quiet -- check examples/v07/stdlib_exact_probe.swpl
 run cargo run --quiet -- check examples/v07/stdlib_foundations_probe.swpl
+run cargo run --quiet -- check examples/v07/stdlib_base64_probe.swpl
 run cargo run --quiet -- check examples/v07/crypto_probe.swpl
 run cargo run --quiet -- check examples/v07/cluster_simulation.swpl
 run cargo run --quiet -- check examples/v07/tkinter_probe.swpl
@@ -84,9 +86,9 @@ run cargo run --quiet -- check examples/v07/websocket_probe.swpl
 run cargo run --quiet -- check examples/v07/rich_console.swpl
 run cargo run --quiet -- check examples/v07/bs4_soup.swpl
 run cargo run --quiet -- check examples/v07/foundation_zip.swpl
-run cargo run --quiet -- check examples/v07/foundation_excel.swpl
-run cargo run --quiet -- check examples/v07/foundation_pdf.swpl
-run cargo run --quiet -- check examples/v07/foundation_database.swpl
+run cargo run --quiet -- check examples/v07/foundation_swplxl.swpl
+run cargo run --quiet -- check examples/v07/foundation_swplpdf.swpl
+run cargo run --quiet -- check examples/v07/foundation_sqlite3.swpl
 run cargo run --quiet -- check examples/v07/foundation_ffi_process.swpl
 run cargo run --quiet -- check examples/v07/requests_bs4_snippet.swpl
 run cargo run --quiet -- check examples/v07/requests_extended.swpl
@@ -106,6 +108,7 @@ run cargo run --quiet -- build examples/v07/http_hv_probe.swpl
 run cargo run --quiet -- build examples/v07/stdlib_packages.swpl
 run cargo run --quiet -- build examples/v07/stdlib_exact_probe.swpl
 run cargo run --quiet -- build examples/v07/stdlib_foundations_probe.swpl
+run cargo run --quiet -- build examples/v07/stdlib_base64_probe.swpl
 run cargo run --quiet -- build examples/v07/crypto_probe.swpl
 run cargo run --quiet -- build examples/v07/cluster_simulation.swpl
 run cargo run --quiet -- build examples/v07/tkinter_probe.swpl
@@ -123,9 +126,9 @@ run cargo run --quiet -- build examples/v07/websocket_probe.swpl
 run cargo run --quiet -- build examples/v07/rich_console.swpl
 run cargo run --quiet -- build examples/v07/bs4_soup.swpl
 run cargo run --quiet -- build examples/v07/foundation_zip.swpl
-run cargo run --quiet -- build examples/v07/foundation_excel.swpl
-run cargo run --quiet -- build examples/v07/foundation_pdf.swpl
-run cargo run --quiet -- build examples/v07/foundation_database.swpl
+run cargo run --quiet -- build examples/v07/foundation_swplxl.swpl
+run cargo run --quiet -- build examples/v07/foundation_swplpdf.swpl
+run cargo run --quiet -- build examples/v07/foundation_sqlite3.swpl
 run cargo run --quiet -- build examples/v07/foundation_ffi_process.swpl
 run cargo run --quiet -- build examples/v07/requests_bs4_snippet.swpl
 run cargo run --quiet -- build examples/v07/requests_extended.swpl
@@ -160,6 +163,7 @@ if [ -x "$ROOT/examples/v07/build/http_hv_probe" ]; then run bash scripts/test-h
 if [ -x "$ROOT/examples/v07/build/stdlib_packages" ]; then run "$ROOT/examples/v07/build/stdlib_packages"; fi
 if [ -x "$ROOT/examples/v07/build/stdlib_exact_probe" ]; then run "$ROOT/examples/v07/build/stdlib_exact_probe"; fi
 if [ -x "$ROOT/examples/v07/build/stdlib_foundations_probe" ]; then run "$ROOT/examples/v07/build/stdlib_foundations_probe"; fi
+if [ -x "$ROOT/examples/v07/build/stdlib_base64_probe" ]; then run "$ROOT/examples/v07/build/stdlib_base64_probe"; fi
 if [ -x "$ROOT/examples/v07/build/crypto_probe" ]; then run "$ROOT/examples/v07/build/crypto_probe"; fi
 if [ -x "$ROOT/examples/v07/build/cluster_simulation" ]; then run "$ROOT/examples/v07/build/cluster_simulation"; fi
 if [ -x "$ROOT/examples/v07/build/tkinter_probe" ]; then run "$ROOT/examples/v07/build/tkinter_probe"; fi
@@ -174,9 +178,9 @@ if [ -x "$ROOT/examples/v07/build/requests_extended" ]; then run bash scripts/te
 if [ -x "$ROOT/examples/v07/build/rich_console" ]; then run "$ROOT/examples/v07/build/rich_console"; fi
 if [ -x "$ROOT/examples/v07/build/bs4_soup" ]; then run "$ROOT/examples/v07/build/bs4_soup"; fi
 if [ -x "$ROOT/examples/v07/build/foundation_zip" ]; then run "$ROOT/examples/v07/build/foundation_zip"; fi
-if [ -x "$ROOT/examples/v07/build/foundation_excel" ]; then run "$ROOT/examples/v07/build/foundation_excel"; fi
-if [ -x "$ROOT/examples/v07/build/foundation_pdf" ]; then run "$ROOT/examples/v07/build/foundation_pdf"; fi
-if [ -x "$ROOT/examples/v07/build/foundation_database" ]; then run "$ROOT/examples/v07/build/foundation_database"; fi
+if [ -x "$ROOT/examples/v07/build/foundation_swplxl" ]; then run "$ROOT/examples/v07/build/foundation_swplxl"; fi
+if [ -x "$ROOT/examples/v07/build/foundation_swplpdf" ]; then run "$ROOT/examples/v07/build/foundation_swplpdf"; fi
+if [ -x "$ROOT/examples/v07/build/foundation_sqlite3" ]; then run "$ROOT/examples/v07/build/foundation_sqlite3"; fi
 if [ -x "$ROOT/examples/v07/build/foundation_ffi_process" ]; then run "$ROOT/examples/v07/build/foundation_ffi_process"; fi
 if [ -x "$ROOT/examples/v07/build/requests_bs4_snippet" ]; then run bash scripts/test-requests-bs4-snippet.sh "$ROOT/target/debug/swpl"; fi
 if [ -x "$ROOT/examples/v07/build/subprocess_os" ]; then run "$ROOT/examples/v07/build/subprocess_os"; fi
@@ -215,6 +219,9 @@ if [ -x "$ROOT/examples/v07/build/finally_exception" ]; then run "$ROOT/examples
 if [ -x "$ROOT/examples/build/native_classes_end_to_end" ]; then run "$ROOT/examples/build/native_classes_end_to_end"; fi
 run bash scripts/test-package-manager.sh
 run bash scripts/test-small-to-large.sh
+# Perf regression gate: SWPL must not lose to CPython on the bench subset
+# (checksum-exact; full table via scripts/bench/run_bench.py 3).
+run python3 scripts/bench/run_bench.py 2 --no-write --min-ratio=1.0 file_io map_ops loop_sum sieve
 run bash scripts/test-installer.sh
 printf '\n===== DIAGNOSTIC RUN COMPLETE =====\n' | tee -a "$LOG"
 printf 'Log file: %s\n' "$LOG"

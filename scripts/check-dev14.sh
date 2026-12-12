@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# Historical internal-milestone audit gate (pre-public numbering).
+# Retained for provenance; for the current release gate use
+# scripts/check-all.sh. Public version source of truth: Cargo.toml
+# ([workspace.package] version) + CHANGELOG.md.
 set +e
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT" || exit 2

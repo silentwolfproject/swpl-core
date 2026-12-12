@@ -63,8 +63,10 @@ fn add(a: int, b: int) -> int {
 
 Consequences:
 
-- **No default arguments and no keyword arguments.** Callers pass every
-  argument positionally: `add(1, 10)`, never `add(1, b=10)`.
+- **Default arguments and keyword arguments are supported.** A trailing
+  parameter may declare a default (`fn add(a: int, b: int = 10)` →
+  `add(5)` is `15`, `add(5, 1)` is `6`), and any argument may be passed
+  by name in any order (`add(b=2, a=5)` is `7`).
 - No `*args` / `**kwargs`. Functions that need a variable count use a
   `List<T>` parameter (`print` itself is the exception: it accepts
   multiple arguments).
@@ -592,8 +594,9 @@ extern fn sqlite3_exec(db: ptr, sql: str, cb: ptr, arg: ptr, err: ptr) -> int li
   renames the C symbol. Out-parameters use `ffi_alloc_ptr`/
   `ffi_alloc_int` cells or `addr_of(local)`; read/write them with
   `ffi_load_ptr`/`ffi_store_int`/… and release with `ffi_free`.
-- The `database` companion library is exactly this, wrapped
-  DB-API-style — see `docs/FOUNDATION.md`.
+- The stdlib `sqlite3` module (`import sqlite3`, in
+  `stdlib/sqlite3.swpl`) is exactly this, wrapped DB-API-style —
+  see `docs/FOUNDATION.md`.
 
 ### Processes without a shell
 
@@ -623,7 +626,7 @@ or disk as binary, stay in `List<int>` until you mean text.
 
 `import zipfile` (stdlib) reads/writes STORE entries with pure-SWPL
 CRC-32 — enough to carry `.xlsx`/`.docx` containers, which the
-`excel` library builds on. DEFLATE is the known next primitive
+`swplxl` library builds on. DEFLATE is the known next primitive
 (gaps list in `docs/FOUNDATION.md`).
 
 ### Snippet-shaped code that just works

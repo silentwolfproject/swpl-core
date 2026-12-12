@@ -1,7 +1,8 @@
 # Foundation proof: minimal PDF write/read in pure SWPL over
-# List<int> bytes (libraries/pdf). Writes foundation_out.pdf, extracts
-# its text back, removes it. Prints PDF_OK on success.
-from pdf import PdfDocument, extract_text_file
+# List<int> bytes (libraries/swplpdf, the maintainer-named
+# third-party PDF library). Writes foundation_out.pdf, extracts its text back,
+# removes it. Prints PDF_OK on success.
+from swplpdf import PdfDocument, extract_text_file
 
 fn main() {
     var doc: PdfDocument = PdfDocument();

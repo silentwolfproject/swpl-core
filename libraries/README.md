@@ -15,9 +15,15 @@ installed with pip.
 | `numpy/numpy`       | `numpy`     | Python `numpy`        |
 | `selenium/selenium` | `selenium`  | Python `selenium`     |
 | `customtkinter/customtkinter` | `customtkinter` | Python `customtkinter` |
-| `database/database` | `database`        | Python `sqlite3` (DB-API) |
-| `excel/excel`       | `excel`           | Python `openpyxl` (subset) |
-| `pdf/pdf`           | `pdf`             | Python `fpdf2`/`pypdf` (subset) |
+| `swplxl/swplxl`     | `swplxl`          | SWPL-native, modeled on Python `openpyxl` |
+| `swplpdf/swplpdf`   | `swplpdf`         | SWPL-native, modeled on Python `pypdf`/`fpdf2` |
+
+SQLite is deliberately absent from this table: `import sqlite3` is
+**stdlib** (shipped in swpl-core, `stdlib/sqlite3.swpl`), not a
+third-party library. Everything listed here is third-party: the
+import name is always the original Python library's name, and the
+SWPL library is its own repository (`swpl-<name>`), published
+independently — one at a time, requests first, once mature.
 
 Each directory here is an installable source tree (`swpl.toml` plus the
 importable package) AND its own git repository, so it can be maintained,
@@ -85,7 +91,7 @@ From a source checkout (this repository) you do not need to install
 anything: put the library roots on `SWPL_PATH`, e.g. for all of them:
 
 ```sh
-export SWPL_PATH="$PWD/libraries/requests:$PWD/libraries/rich:$PWD/libraries/bs4:$PWD/libraries/numpy:$PWD/libraries/selenium:$PWD/libraries/customtkinter"
+export SWPL_PATH="$PWD/libraries/requests:$PWD/libraries/rich:$PWD/libraries/bs4:$PWD/libraries/numpy:$PWD/libraries/selenium:$PWD/libraries/customtkinter:$PWD/libraries/swplxl:$PWD/libraries/swplpdf"
 ./target/release/swpl run examples/v07/bs4_soup.swpl --release
 ```
 
@@ -95,18 +101,20 @@ this way. Note the flat-namespace linker shared with stdlib modules
 `requests` per program, and library helpers are prefixed (`_html_*`,
 `_numeric_*`, `_requests_*`, ...) to avoid collisions.
 
-- `database` — pure SWPL over the core FFI: `connect(path)` ->
+- `swplxl` — minimal `.xlsx` writer/reader: `Workbook`/`Sheet`
+  rows, inline-string cells, built on stdlib `zipfile`. Round-trips
+  its own files; shared-strings tables are not decoded (see library
+  header for the exact scope).
+- `swplpdf` — minimal PDF writer (`PdfDocument.add_page([...])`,
+  correct xref) and text extractor for uncompressed streams.
+  FlateDecode streams are skipped (no zlib primitive yet; see
+  swpl-core `docs/FOUNDATION.md`).
+- (stdlib, not a library) `sqlite3` — `import sqlite3` ships with
+  swpl-core: pure SWPL over the core FFI, `connect(path)` ->
   `Connection` with `execute`/`query` (bound `?` TEXT parameters),
   `executescript`, `close`, context-manager support. Errors report
   via `last_error_msg()` + sentinel returns instead of exceptions
   (documented divergence in the module header). Needs libsqlite3.
-- `excel` — minimal `.xlsx` writer/reader: `Workbook`/`Sheet` rows,
-  inline-string cells, built on stdlib `zipfile`. Round-trips its
-  own files; shared-strings tables are not decoded (see library
-  header for the exact scope).
-- `pdf` — minimal PDF writer (`PdfDocument.add_page([...])`, correct
-  xref) and text extractor for uncompressed streams. FlateDecode
-  streams are skipped (no zlib primitive yet; see docs/FOUNDATION.md).
 - `selenium` — W3C/Remote webdriver surface; the fake-transport
   probe (`examples/v07/selenium_probe.swpl`) is the CI proof, and a
   real browser needs a matching driver binary (e.g. geckodriver),

@@ -1,8 +1,10 @@
 # Foundation proof: .xlsx write/read in pure SWPL -- the stdlib
-# `zipfile` STORE container plus XML string scanning (libraries/excel).
+# `zipfile` STORE container plus XML string scanning
+# (libraries/swplxl, the maintainer-named third-party spreadsheet
+# library).
 # Writes foundation_out.xlsx, reads it back, removes it.
 # Prints EXCEL_OK on success.
-from excel import Workbook, Sheet, load
+from swplxl import Workbook, Sheet, load
 
 fn main() {
     var wb: Workbook = Workbook();

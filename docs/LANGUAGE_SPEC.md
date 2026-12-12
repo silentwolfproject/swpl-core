@@ -1,4 +1,8 @@
-# SWPL language foundation — draft 0.2 (v0.5.6 implementation status)
+# SWPL language foundation — draft (implementation status: v0.1.0)
+
+> This spec describes the shipped compiler at the version declared in
+> `Cargo.toml` (currently `v0.1.0`). Internal pre-public milestone labels
+> were retired at the first public release; see `docs/ROADMAP.md`.
 
 ## Lexical rules
 - UTF-8 source; identifiers currently ASCII `[A-Za-z_][A-Za-z0-9_]*`.
@@ -63,7 +67,7 @@ Compound assignment is represented as assignment AST nodes.
   rules have been fully implemented and tested.
 
 
-## Function return rules (v0.5.6)
+## Function return rules
 - `return` is valid only inside a function or method.
 - `return value` must be compatible with the declared return type.
 - `return;` is valid for `void` functions.

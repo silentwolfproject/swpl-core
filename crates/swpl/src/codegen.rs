@@ -12006,6 +12006,30 @@ mod direct_scalar_lowering_tests {
         }
 
         let workspace = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        // Companion libraries (`libraries/<pkg>/`, each its own repository)
+        // are not shipped in swpl-core: a fresh clone / CI checkout has only
+        // `libraries/README.md`. Examples importing those libraries cannot
+        // resolve their module graph there, through no fault of their own
+        // Typed-HIR lowering, so skip exactly those roots when the library
+        // is not checked out next to this tree (and SWPL_PATH does not
+        // provide it). When the libraries are present (maintainer checkout)
+        // nothing is skipped and a missing module remains a failure.
+        let swpl_path_roots: Vec<std::path::PathBuf> = std::env::var_os("SWPL_PATH")
+            .map(|v| std::env::split_paths(&v).collect())
+            .unwrap_or_default();
+        let mut stdlib_names = std::collections::HashSet::new();
+        if let Ok(entries) = std::fs::read_dir(workspace.join("stdlib")) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    if let Some(name) = path.file_name().and_then(|s| s.to_str()) {
+                        stdlib_names.insert(name.to_string());
+                    }
+                } else if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+                    stdlib_names.insert(stem.to_string());
+                }
+            }
+        }
         let mut files = Vec::new();
         collect_swpl_files(&workspace.join("examples"), &mut files);
         collect_swpl_files(&workspace.join("stdlib"), &mut files);
@@ -12027,6 +12051,43 @@ mod direct_scalar_lowering_tests {
                 .any(|item| matches!(item, Item::Function(function) if function.name == "main"))
             {
                 continue;
+            }
+            {
+                let imports_missing_companion = module.items.iter().any(|item| {
+                    let Item::Import(import) = item else {
+                        return false;
+                    };
+                    if import.level != 0 {
+                        return false;
+                    }
+                    let Some(first) = import.module.first() else {
+                        return false;
+                    };
+                    if stdlib_names.contains(first) {
+                        return false;
+                    }
+                    // Sibling example modules (global_config, mathx,
+                    // greetpkg, ...) live next to the root file.
+                    let sibling = path.parent().is_some_and(|dir| {
+                        dir.join(format!("{first}.swpl")).is_file() || dir.join(first).is_dir()
+                    });
+                    if sibling {
+                        return false;
+                    }
+                    // A companion checkout is `libraries/<import-name>/`;
+                    // an installed copy may instead be on SWPL_PATH.
+                    // (Scripts export SWPL_PATH unconditionally, so mere
+                    // presence of the variable is not enough: the entry
+                    // must actually contain the package.)
+                    let checked_out = workspace.join("libraries").join(first).is_dir();
+                    let on_swpl_path = swpl_path_roots.iter().any(|root| {
+                        root.join(first).is_dir() || root.join(format!("{first}.swpl")).is_file()
+                    });
+                    !checked_out && !on_swpl_path
+                });
+                if imports_missing_companion {
+                    continue;
+                }
             }
             let linked = if module
                 .items

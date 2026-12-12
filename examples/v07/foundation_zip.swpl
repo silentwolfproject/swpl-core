@@ -1,6 +1,6 @@
 # Foundation proof: stdlib `zipfile` (STORE entries + pure-SWPL
 # CRC-32) round-trips text and binary entries through a real .zip
-# file. The same container carries .xlsx (see foundation_excel).
+# file. The same container carries .xlsx (see foundation_swplxl).
 # Prints ZIP_OK on success.
 from zipfile import ZipFile, crc32
 

@@ -1,5 +1,8 @@
 #if !defined(_WIN32)
 #define _POSIX_C_SOURCE 200809L
+#define _XOPEN_SOURCE 700
+#define _DEFAULT_SOURCE 1
+#define _DARWIN_C_SOURCE 1
 #endif
 #if defined(SWPL_WITH_OPENSSL)
 #include <openssl/err.h>
@@ -50,6 +53,9 @@ typedef SOCKET SwplSocket;
 #include <sys/select.h>
 #include <sys/wait.h>
 #include <sys/mman.h>
+#if !defined(MAP_ANONYMOUS) && defined(MAP_ANON)
+#define MAP_ANONYMOUS MAP_ANON
+#endif
 typedef int SwplSocket;
 #define SWPL_INVALID_SOCKET (-1)
 #endif

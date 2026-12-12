@@ -94,12 +94,32 @@ jobs:
         run: |
           $version = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME.TrimStart('v') } else { (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value }
           $stage = "swpl-$version-windows-x86_64"
-          New-Item -ItemType Directory -Force -Path "$stage\bin", "$stage\share\swpl", "dist" | Out-Null
+          New-Item -ItemType Directory -Force -Path @("$stage\bin", "$stage\share\swpl", "dist") | Out-Null
           Copy-Item target\release\swpl.exe "$stage\bin\swpl.exe"
           Copy-Item -Recurse stdlib "$stage\share\swpl\stdlib"
-          Compress-Archive -Path "$stage\bin", "$stage\share" -DestinationPath "dist\$stage.zip"
-          choco install innosetup -y --no-progress
-          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          Compress-Archive -Path @("$stage\bin", "$stage\share") -DestinationPath "dist\$stage.zip"
+          Write-Host "Staged and zipped $stage"
+          $iscc = $null
+          foreach ($cand in @("C:\Program Files (x86)\Inno Setup 6\ISCC.exe", "C:\Program Files\Inno Setup 6\ISCC.exe")) {
+            if (Test-Path $cand) { $iscc = $cand }
+          }
+          if (-not $iscc -and (Get-Command choco -ErrorAction SilentlyContinue)) {
+            choco install innosetup -y --no-progress --ignore-checked-sums
+            foreach ($cand in @("C:\Program Files (x86)\Inno Setup 6\ISCC.exe", "C:\Program Files\Inno Setup 6\ISCC.exe")) {
+              if (Test-Path $cand) { $iscc = $cand }
+            }
+          }
+          if (-not $iscc) {
+            Write-Host "choco/ISCC unavailable; downloading Inno Setup directly"
+            $setupExe = Join-Path $env:TEMP "innosetup-direct.exe"
+            Invoke-WebRequest -Uri "https://jrsoftware.org/download.php/is.exe" -OutFile $setupExe
+            Start-Process $setupExe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
+            foreach ($cand in @("C:\Program Files (x86)\Inno Setup 6\ISCC.exe", "C:\Program Files\Inno Setup 6\ISCC.exe")) {
+              if (Test-Path $cand) { $iscc = $cand }
+            }
+          }
+          if (-not $iscc) { throw "ISCC.exe not found after installing Inno Setup" }
+          Write-Host "Using ISCC: $iscc"
           & $iscc "/DAppVersion=$version" "/DStageDir=$stage" "/DOutputDir=dist" "packaging\windows\swpl.iss"
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
           $lines = @()
@@ -122,15 +142,24 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
-      - uses: android-actions/setup-android@v3
-      - name: Install Android NDK
-        run: sdkmanager "ndk;26.1.10909125"
+      - name: Locate or install Android NDK
+        shell: bash
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          CLANG=$(find "$SDK/ndk" -name 'aarch64-linux-android26-clang' 2>/dev/null | head -1)
+          if [ -z "$CLANG" ]; then
+            SDKMGR=$(find "$SDK/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort | tail -1)
+            if [ -z "$SDKMGR" ]; then echo "::error::sdkmanager not found under $SDK"; exit 1; fi
+            yes | "$SDKMGR" --licenses >/dev/null 2>&1 || true
+            "$SDKMGR" "ndk;26.1.10909125"
+            CLANG=$(find "$SDK/ndk" -name 'aarch64-linux-android26-clang' 2>/dev/null | head -1)
+          fi
+          if [ -z "$CLANG" ]; then echo "::error::NDK clang not found"; exit 1; fi
+          echo "NDK clang: $CLANG"
+          echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$CLANG" >> "$GITHUB_ENV"
       - name: Cross-build for Android aarch64
         shell: bash
         run: |
-          CLANG=$(find "$ANDROID_HOME/ndk" -name 'aarch64-linux-android26-clang' | head -1)
-          if [ -z "$CLANG" ]; then echo "::error::NDK clang not found"; exit 1; fi
-          echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$CLANG" >> "$GITHUB_ENV"
           cargo build --workspace --release --target aarch64-linux-android
           VERSION="${GITHUB_REF_NAME#v}"
           if [ "$GITHUB_REF_TYPE" != "tag" ]; then VERSION=$(sed -n 's/^version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' Cargo.toml | head -1); fi

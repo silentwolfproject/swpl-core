@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #if defined(_WIN32)
 #include <direct.h>
 #else
@@ -29,6 +30,13 @@ static int64_t nested_catch_thunk(void *context){
 }
 int main(int argc,char **argv){
   swpl_sys_init(argc,argv);
+  /* The io section below writes under logs/; create it so the test is
+     self-contained on a clean checkout (result ignored: EEXIST is fine). */
+#if defined(_WIN32)
+  _mkdir("logs");
+#else
+  mkdir("logs",0777);
+#endif
   /* Portable filesystem primitives: size, directory classification, streaming copy,
      current-directory changes, and empty-directory removal. */
   const char *runtime_test_file="swpl_runtime_test.tmp";

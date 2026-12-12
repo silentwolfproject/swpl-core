@@ -70,6 +70,8 @@ jobs:
           cargo run --quiet -- build examples/v07/typed_hir_try.swpl --release
           output="$(./examples/v07/build/typed_hir_try)"
           printf '%s\n' "$output" | grep -q 'finally on return'
+      - name: Prepare runtime test directory
+        run: mkdir -p logs
       - name: Compile strict native runtime ABI test
         run: cc -std=c11 -Wall -Wextra -Werror tests/runtime_abi_test.c crates/swpl/runtime/swpl_runtime.c -lm -o runtime_abi_test
       - name: Run native runtime ABI test
@@ -213,14 +215,23 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
-      - uses: android-actions/setup-android@v3
-      - name: Install Android NDK
-        run: sdkmanager "ndk;26.1.10909125"
+      - name: Locate or install Android NDK
+        shell: bash
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          CLANG=$(find "$SDK/ndk" -name 'aarch64-linux-android26-clang' 2>/dev/null | head -1)
+          if [ -z "$CLANG" ]; then
+            SDKMGR=$(find "$SDK/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort | tail -1)
+            if [ -z "$SDKMGR" ]; then echo "::error::sdkmanager not found under $SDK"; exit 1; fi
+            yes | "$SDKMGR" --licenses >/dev/null 2>&1 || true
+            "$SDKMGR" "ndk;26.1.10909125"
+            CLANG=$(find "$SDK/ndk" -name 'aarch64-linux-android26-clang' 2>/dev/null | head -1)
+          fi
+          if [ -z "$CLANG" ]; then echo "::error::NDK clang not found"; exit 1; fi
+          echo "NDK clang: $CLANG"
+          echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$CLANG" >> "$GITHUB_ENV"
       - name: Cross-build for Android aarch64
         shell: bash
         run: |
-          CLANG=$(find "$ANDROID_HOME/ndk" -name 'aarch64-linux-android26-clang' | head -1)
-          if [ -z "$CLANG" ]; then echo "::error::NDK clang not found"; exit 1; fi
-          echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$CLANG" >> "$GITHUB_ENV"
           cargo build --workspace --release --target aarch64-linux-android
           file target/aarch64-linux-android/release/swpl

@@ -131,6 +131,27 @@ mod type_system_tests {
     }
 
     #[test]
+    fn rejects_top_level_executable_statements() {
+        // Regression: a top-level assignment used to be silently dropped by
+        // TypedHIR lowering, so the global initializer value survived and
+        // `main` printed the old value with no diagnostic at all.
+        let errs = check(
+            r#"var author: str = "Juan Hulu"; author = "Juan"; fn main() -> int { print(author); return 0; }"#,
+        )
+        .unwrap_err();
+        assert!(errs
+            .iter()
+            .any(|e| e.message.contains("assignment to 'author'")));
+        assert!(errs.iter().any(|e| e.help.is_some()));
+        assert!(check(r#"print("hi"); fn main() { }"#).is_err());
+        // The same assignment inside main is fine.
+        assert!(check(
+            r#"var author: str = "Juan Hulu"; fn main() -> int { author = "Juan"; print(author); return 0; }"#
+        )
+        .is_ok());
+    }
+
+    #[test]
     fn checks_instance_method_calls_without_explicit_receiver_argument() {
         let src = r#"
             class Animal {

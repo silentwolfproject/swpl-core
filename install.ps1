@@ -16,7 +16,14 @@ $ErrorActionPreference = 'Stop'
 
 $Prefix  = if ($env:SWPL_PREFIX) { $env:SWPL_PREFIX } else { Join-Path $HOME '.local' }
 $Version = if ($env:SWPL_VERSION) { $env:SWPL_VERSION } else { '0.1.0' }
-$Base    = if ($env:SWPL_RELEASE_BASE) { $env:SWPL_RELEASE_BASE } else { 'https://github.com/silentwolfproject/swpl-core/releases' }
+$Base    = if ($env:SWPL_RELEASE_BASE) { $env:SWPL_RELEASE_BASE.TrimEnd('/') } else { 'https://github.com/silentwolfproject/swpl-core/releases' }
+
+if ([string]::IsNullOrWhiteSpace($Version) -or $Version.Contains('/') -or $Version.Contains('..')) {
+  throw "invalid SWPL_VERSION '$Version'"
+}
+if ([System.IO.Path]::IsPathRooted($Prefix) -and [System.IO.Path]::GetPathRoot($Prefix) -eq $Prefix) {
+  throw "refusing to install into the filesystem root"
+}
 
 $Arch = switch ($env:PROCESSOR_ARCHITECTURE) {
   'AMD64' { 'x86_64' }
@@ -32,6 +39,10 @@ $Url   = "$Base/download/v$Version/$Asset"
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 function Install-Tree($StagedBin, $StagedStdlib) {
+  if (-not (Test-Path $StagedBin)) { throw "staged binary missing: $StagedBin" }
+  if (-not (Test-Path $StagedStdlib)) { throw "staged stdlib missing: $StagedStdlib" }
+  $reparse = Get-ChildItem -Recurse -Force $StagedStdlib | Where-Object { $_.Attributes -band [System.IO.FileAttributes]::ReparsePoint } | Select-Object -First 1
+  if ($null -ne $reparse) { throw "staged stdlib contains a reparse point/symlink: $($reparse.FullName)" }
   New-Item -ItemType Directory -Force -Path (Join-Path $Prefix 'bin') | Out-Null
   New-Item -ItemType Directory -Force -Path (Join-Path $Prefix 'share\swpl') | Out-Null
   Copy-Item -Force $StagedBin (Join-Path $Prefix 'bin\swpl.exe')
@@ -53,18 +64,44 @@ if ((Test-Path (Join-Path $ScriptDir 'Cargo.toml')) -and (Test-Path (Join-Path $
   try {
     Write-Host "Downloading $Url"
     Invoke-WebRequest -Uri $Url -OutFile (Join-Path $Tmp $Asset)
-    # Verify SHA256 when the published checksum is available.
-    $shaDownloaded = $false
+    # Verify SHA256 against the per-platform SHA256SUMS file that the
+    # release publishes. Verification is mandatory: without a
+    # trustworthy checksum we do not extract.
+    $SumsUrl = "$Base/download/v$Version/SHA256SUMS-windows-$Arch.txt"
+    $SumsFile = Join-Path $Tmp "SHA256SUMS-windows-$Arch.txt"
     try {
-      Invoke-WebRequest -Uri "$Url.sha256" -OutFile (Join-Path $Tmp "$Asset.sha256")
-      $shaDownloaded = $true
+      Invoke-WebRequest -Uri $SumsUrl -OutFile $SumsFile
     } catch {
-      Write-Host "No SHA256 checksum available; skipping verification." -ForegroundColor DarkYellow
+      throw "could not download checksums from $SumsUrl; refusing to install an unverified archive"
     }
-    if ($shaDownloaded) {
-      $expected = ((Get-Content (Join-Path $Tmp "$Asset.sha256")) -split '\s+')[0].ToLower()
-      $actual = (Get-FileHash (Join-Path $Tmp $Asset) -Algorithm SHA256).Hash.ToLower()
-      if ($expected -and $actual -ne $expected) { throw "SHA256 mismatch for $Asset (expected $expected, got $actual)" }
+    $expected = $null
+    foreach ($line in Get-Content $SumsFile) {
+      $parts = ($line.Trim() -split '\s+') | Where-Object { $_ }
+      if ($parts.Count -ge 2 -and $parts[1].TrimStart('*') -eq $Asset) { $expected = $parts[0].ToLower(); break }
+    }
+    if (-not $expected -or $expected -notmatch '^[0-9a-f]{64}$') {
+      throw "no valid SHA256 entry for $Asset in SHA256SUMS-windows-$Arch.txt"
+    }
+    $actual = (Get-FileHash (Join-Path $Tmp $Asset) -Algorithm SHA256).Hash.ToLower()
+    if ($actual -ne $expected) { throw "SHA256 mismatch for $Asset (expected $expected, got $actual)" }
+    Write-Host "SHA256 verified for $Asset"
+    # Validate zip entry names before extracting (zip-slip guard).
+    try {
+      Add-Type -AssemblyName System.IO.Compression.FileSystem
+      $zip = [System.IO.Compression.ZipFile]::OpenRead((Join-Path $Tmp $Asset))
+      try {
+        foreach ($entry in $zip.Entries) {
+          $name = $entry.FullName
+          $segments = $name -split '/'
+          if ([System.IO.Path]::IsPathRooted($name) -or $name.StartsWith('/') -or ($segments -contains '..')) {
+            throw "unsafe zip entry path '$name'; refusing to extract"
+          }
+        }
+      } finally { $zip.Dispose() }
+    } catch [System.IO.FileNotFoundException] {
+      # Compression assembly unavailable: Expand-Archive below still
+      # refuses destinations outside the target in modern PowerShell.
+      Write-Host "Zip entry validation unavailable; relying on Expand-Archive destination checks." -ForegroundColor DarkYellow
     }
     Expand-Archive -Path (Join-Path $Tmp $Asset) -DestinationPath $Tmp -Force
     # Current zips are flat (bin\, share\ at top level); tolerate the older

@@ -103,6 +103,15 @@ Download the artifact for your platform from
 
 Every archive contains `bin/swpl` and `share/swpl/stdlib/`.
 
+Validation levels differ per platform and are stated honestly rather
+than implied: Linux x86_64 and macOS (Apple Silicon) run native SWPL
+program smoke tests plus the strict C runtime ABI test in hosted CI;
+Windows builds and tests the compiler in CI (MinGW) with release
+installers; Android/Termux cross-builds in CI and was verified by
+running and building programs on a physical Termux device. The full
+per-target matrix is in
+[docs/ROADMAP.md](docs/ROADMAP.md#platform-support-policy).
+
 One-line install (Linux, macOS, Termux/Android):
 
 ```sh
@@ -141,7 +150,14 @@ cargo run -- build examples/native_smoke.swpl --release
 ```
 
 Compiled programs use `-O1` by default and `-O3` with `--release`, so runtime
-speed is native-code speed, not interpreter speed.
+speed is native-code speed, not interpreter speed. The C runtime is
+compiled once into a content-addressed per-user object cache
+(`$SWPL_CACHE_DIR`, or the platform cache dir under a `swpl/`
+subdirectory) and reused across builds — the cache compile overlaps
+Cranelift codegen on a background thread, so repeat builds typically
+take well under a second for small programs. Set `SWPL_NO_CACHE=1` to
+opt out; any cache failure transparently falls back to compiling the
+runtime at link time.
 
 ### Module resolution and install layout
 
@@ -168,19 +184,29 @@ swpl venv .venv                      # copy exe + activate scripts; stdlib via s
 swpl install .                       # install into the venv (prefix ~/.local outside a venv)
 swpl install -e ../mylib             # editable: writes a .pth pointing at the source tree
 swpl install git+https://example.com/lib.git@v1.0#subdir=pkg
+swpl install --dry-run git+https://example.com/lib.git@v1.0   # validate + plan, write nothing
 swpl install -r requirements.txt
 swpl list                            # installed packages (also: swpl pip list)
 swpl uninstall mylib
 swpl init myapp                      # starter swpl.toml (+ main.swpl) for a new project
 ```
 
-A package is a directory with a `swpl.toml` manifest
-(`[package] name = "..."`, `version = "..."`, optional `packages = [...]`)
-next to top-level `*.swpl` modules and/or package directories containing
-`__init__.swpl`/`mod.swpl`; without a manifest, those modules are inferred
-from the directory. `swpl install --prefix <dir>` / `--venv <dir>` /
-`-t <site-packages>` override the target; `$SWPL_PREFIX` sets the default
-prefix. See `scripts/test-package-manager.sh` for an end-to-end exercise.
+A package is a directory with a `swpl.toml` manifest (`[package] name`,
+SemVer `version`, optional `description`/`license`/`packages`/
+`dependencies`) next to top-level `*.swpl` modules and/or package
+directories containing `__init__.swpl`/`mod.swpl`. The format is strict
+and identical for local, editable, `git+`, and requirements-file
+installs: a directory or git repository **without** a valid manifest
+is rejected (no manifest, no install), unknown `[package]` keys are
+errors, declared `packages` must exist, symlinks are refused, and
+`git+` URLs reject option injection, `ext::` transports, and embedded
+credentials. Use `--dry-run` to audit an install before it writes
+anything. `swpl pip …` is an alias for this same SWPL package manager —
+it installs SWPL packages, never Python/PyPI packages. The full format
+(like Python's `pyproject.toml` rules) is documented in
+[docs/LIBRARIES.md](docs/LIBRARIES.md); see
+`scripts/test-package-manager.sh` for an end-to-end exercise including
+the rejection cases.
 
 ## Language overview
 
@@ -317,7 +343,13 @@ checksums verified equal; full table in
 | file_io | 0.172 | 0.136 | 1.27x |
 
 Every benchmark case is ahead of CPython on the reference machine; rerun
-locally for hardware-specific numbers.
+locally for hardware-specific numbers. These are best-of-3
+microbenchmarks of compute-bound kernels with verified-equal output
+checksums — they show where compiled code removes interpreter overhead
+(the 31.86x Mandelbrot figure is a pure numeric loop), not a blanket
+"SWPL is N× faster than Python" claim. Full methodology, per-case
+checksums, and caveats are in
+[scripts/bench/BENCHMARK_RESULTS.md](scripts/bench/BENCHMARK_RESULTS.md).
 
 ## Project layout
 
@@ -351,6 +383,21 @@ series means the public API (language surface and stdlib) is functional but
 may still change between minor releases; patch releases are for fixes and
 compatible additions. The 1.0 milestone is reserved for a stabilized language
 and stdlib contract.
+
+Feature status in the current release (see
+[docs/ROADMAP.md](docs/ROADMAP.md) for what remains open):
+
+| Area | Status |
+|---|---|
+| Native compiler (Cranelift, direct Typed-HIR lowering) | Shipped |
+| `swpl check` / `run` / `build` | Shipped |
+| Classes, inheritance, virtual dispatch | Shipped |
+| Generics | Shipped via specialization; unsupported forms hard-error instead of falling back |
+| `async fn` / `await` coroutines | Shipped |
+| Standard library (`stdlib/`) | Shipped subset, growing |
+| Companion libraries | Separate GitHub repositories (see [Companion libraries](#companion-libraries-separate-repositories)) |
+| Package manager | Shipped with the strict `swpl.toml` format; dependency resolution/lockfile planned |
+| Platforms | Validation level varies per target — see the matrix in [docs/ROADMAP.md](docs/ROADMAP.md#platform-support-policy) |
 
 Planned direction after 0.1.0:
 

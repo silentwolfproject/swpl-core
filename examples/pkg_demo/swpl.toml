@@ -1,0 +1,6 @@
+[package]
+name = "pkg_demo"
+version = "0.1.0"
+description = "Demo user package: the greetpkg package used by examples/pkg_demo/main.swpl"
+license = "MIT"
+packages = ["greetpkg"]

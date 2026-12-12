@@ -1107,7 +1107,22 @@ impl ModuleGraph {
                         items.push(Item::Statement(stmt.clone()));
                         item_origins.push(path.clone());
                     }
-                    Item::Statement(_) => {}
+                    // Never silently drop top-level statements from an
+                    // imported module: that turned `print(...)` /
+                    // assignments in a library into a program that ran
+                    // with the old global initializer and no diagnostic.
+                    // Root statements are preserved above so semantic
+                    // validation reports them with source context.
+                    Item::Statement(stmt) => {
+                        return Err(vec![Diagnostic::error(format!(
+                            "top-level executable statements are not supported in imported module `{}` ({})",
+                            path.display(),
+                            crate::ast::describe_stmt(stmt)
+                        ))
+                        .with_help(
+                            "move executable code into fn main(); library modules should only declare functions, classes, and global variables",
+                        )]);
+                    }
                 }
             }
         }

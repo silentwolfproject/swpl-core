@@ -18,13 +18,27 @@ set -eu
 PREFIX="${SWPL_PREFIX:-$HOME/.local}"
 VERSION="${SWPL_VERSION:-0.1.0}"
 BASE="${SWPL_RELEASE_BASE:-https://github.com/silentwolfproject/swpl-core/releases}"
+BASE="${BASE%/}"
+case "$VERSION" in
+  */*|*..*|"") echo "install.sh: invalid SWPL_VERSION '${VERSION}'" >&2; exit 1 ;;
+esac
 
 os="$(uname -s 2>/dev/null || echo unknown)"
 arch="$(uname -m 2>/dev/null || echo unknown)"
+case "$PREFIX" in
+  ""|"/") echo "install.sh: refusing to install into an empty or root SWPL_PREFIX" >&2; exit 1 ;;
+esac
 case "$os" in
   Linux*)
-    # Termux exports TERMUX_VERSION and runs from a com.termux prefix.
-    if [ -n "${TERMUX_VERSION:-}" ] || case "$PREFIX" in *com.termux*|*com.termux*) true;; *) false;; esac; then OS=android; else OS=linux; fi ;;
+    # Termux: uname -o reports Android; TERMUX_VERSION is exported;
+    # otherwise the com.termux home directory gives it away.
+    if [ "$(uname -o 2>/dev/null || echo '')" = "Android" ] \
+       || [ -n "${TERMUX_VERSION:-}" ] \
+       || case "$PREFIX" in *com.termux*) true;; *) false;; esac; then
+      OS=android
+    else
+      OS=linux
+    fi ;;
   Darwin*) OS=macos ;;
   *) echo "install.sh: unsupported OS '$os' (use install.ps1 on Windows)" >&2; exit 1 ;;
 esac
@@ -46,12 +60,28 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || echo
 
 install_tree() {
   local staged_bin="$1" staged_stdlib="$2"
+  [ -f "$staged_bin" ] || { echo "install.sh: staged binary missing: ${staged_bin}" >&2; exit 1; }
+  [ -d "$staged_stdlib" ] || { echo "install.sh: staged stdlib missing: ${staged_stdlib}" >&2; exit 1; }
+  if find "$staged_stdlib" -type l -print -quit | grep -q .; then
+    echo "install.sh: staged stdlib contains a symbolic link; refusing to install" >&2; exit 1
+  fi
   mkdir -p "$PREFIX/bin" "$PREFIX/share/swpl"
   cp "$staged_bin" "$PREFIX/bin/swpl"
   chmod +x "$PREFIX/bin/swpl"
   rm -rf "$PREFIX/share/swpl/stdlib"
   cp -r "$staged_stdlib" "$PREFIX/share/swpl/stdlib"
   echo "Installed SWPL ${VERSION} into ${PREFIX}"
+}
+
+download() {
+  # download <url> <dest>
+  curl -fsSL -o "$2" "$1" 2>/dev/null || wget -q -O "$2" "$1" 2>/dev/null
+}
+
+sha256_of() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print tolower($1)}'
+  elif command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | awk '{print tolower($1)}'
+  else return 1; fi
 }
 
 if [ -f "$SCRIPT_DIR/Cargo.toml" ] && [ -d "$SCRIPT_DIR/stdlib" ]; then
@@ -67,18 +97,41 @@ else
     exit 1
   fi
   echo "Downloading ${URL}" >&2
-  if curl -fsSL -o "$TMP/$ASSET" "$URL" 2>/dev/null || wget -q -O "$TMP/$ASSET" "$URL" 2>/dev/null; then
-    # Verify SHA256 when the published checksum is available.
-    if curl -fsSL -o "$TMP/$ASSET.sha256" "$URL.sha256" 2>/dev/null || wget -q -O "$TMP/$ASSET.sha256" "$URL.sha256" 2>/dev/null; then
-      EXPECTED="$(awk '{print $1}' "$TMP/$ASSET.sha256")"
-      if command -v sha256sum >/dev/null 2>&1; then ACTUAL="$(sha256sum "$TMP/$ASSET" | awk '{print $1}')"
-      elif command -v shasum >/dev/null 2>&1; then ACTUAL="$(shasum -a 256 "$TMP/$ASSET" | awk '{print $1}')"
-      else ACTUAL=""; fi
-      if [ -n "$ACTUAL" ] && [ "$ACTUAL" != "$EXPECTED" ]; then
-        echo "install.sh: SHA256 mismatch for ${ASSET} (expected ${EXPECTED}, got ${ACTUAL})" >&2; exit 1
-      fi
+  if download "$URL" "$TMP/$ASSET"; then
+    # Verify SHA256 against the per-platform SHA256SUMS file that the
+    # release publishes (SHA256SUMS-<target>.txt). Verification is
+    # mandatory: without a trustworthy checksum we do not extract.
+    SUMS_URL="${BASE}/download/v${VERSION}/SHA256SUMS-${TARGET}.txt"
+    if ! download "$SUMS_URL" "$TMP/SHA256SUMS-${TARGET}.txt"; then
+      echo "install.sh: could not download checksums from ${SUMS_URL}" >&2
+      echo "Refusing to install an unverified archive." >&2; exit 1
     fi
-    (cd "$TMP" && tar -xzf "$ASSET")
+    EXPECTED="$(awk -v a="$ASSET" '$2 == a || $2 == "*" a {print tolower($1); exit}' "$TMP/SHA256SUMS-${TARGET}.txt")"
+    case "$EXPECTED" in
+      *[!0-9a-f]*|"") echo "install.sh: no valid SHA256 entry for ${ASSET} in SHA256SUMS-${TARGET}.txt" >&2; exit 1 ;;
+    esac
+    [ "${#EXPECTED}" -eq 64 ] || { echo "install.sh: malformed SHA256 entry for ${ASSET}" >&2; exit 1; }
+    ACTUAL="$(sha256_of "$TMP/$ASSET")" || { echo "install.sh: no SHA256 tool (sha256sum/shasum) available; refusing to install unverified" >&2; exit 1; }
+    if [ "$ACTUAL" != "$EXPECTED" ]; then
+      echo "install.sh: SHA256 mismatch for ${ASSET} (expected ${EXPECTED}, got ${ACTUAL})" >&2; exit 1
+    fi
+    echo "install.sh: SHA256 verified for ${ASSET}" >&2
+    # Validate the archive member list before extracting anything:
+    # no absolute paths, no '..' traversal, no symlinks/hardlinks.
+    if ! tar -tzf "$TMP/$ASSET" > "$TMP/members.txt" 2>/dev/null; then
+      echo "install.sh: downloaded file is not a readable tar.gz archive" >&2; exit 1
+    fi
+    while IFS= read -r member; do
+      case "$member" in
+        /*|../*|*/../*|..|*/..) echo "install.sh: unsafe archive member path '${member}'; refusing to extract" >&2; exit 1 ;;
+      esac
+    done < "$TMP/members.txt"
+    if tar -tvzf "$TMP/$ASSET" 2>/dev/null | awk 'substr($0,1,1) == "l" || substr($0,1,1) == "h" {bad=1} END {exit bad ? 1 : 0}'; then
+      : # no links
+    else
+      echo "install.sh: archive contains symbolic/hard links; refusing to extract" >&2; exit 1
+    fi
+    (cd "$TMP" && tar --no-same-owner -xzf "$ASSET")
     # Current archives are flat (bin/, share/ at top level); tolerate the
     # older nested layout (swpl-VERSION-TARGET/bin/swpl) as well.
     if [ -f "$TMP/bin/swpl" ]; then

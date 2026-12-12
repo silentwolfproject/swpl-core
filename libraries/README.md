@@ -56,6 +56,13 @@ the API; extensions are SWPL-only supersets):
   `CTkEntry`, `CTkCheckBox`, `CTkSlider`, `CTkProgressBar`,
   `CTkOptionMenu`, `CTkScrollableFrame`, `CTkTabview`, ...), `CTkFont`.
 
+The full package format — the `swpl.toml` schema every installable
+tree must follow (including the companion libraries here), the
+`git+` URL/ref/`#subdir` rules, and the installer safety checks — is
+documented in [`docs/LIBRARIES.md`](../docs/LIBRARIES.md). In short:
+each directory here is a complete package (`swpl.toml` + the importable
+package), versioned and released from its own repository.
+
 Install one with the SWPL package manager:
 
 ```sh

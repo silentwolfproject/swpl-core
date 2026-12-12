@@ -127,7 +127,17 @@ fn expr(e: &Expr, a: &HashSet<String>, errors: &mut Vec<Diagnostic>) {
             expr(object, a, errors);
             expr(index, a, errors);
         }
-        _ => {}
+        Expr::Await(inner) => expr(inner, a, errors),
+        Expr::Ternary {
+            then_expr,
+            condition,
+            else_expr,
+        } => {
+            expr(then_expr, a, errors);
+            expr(condition, a, errors);
+            expr(else_expr, a, errors);
+        }
+        Expr::Literal(_) => {}
     }
 }
 fn walk(body: &[Stmt], a: &mut HashSet<String>, errors: &mut Vec<Diagnostic>) {

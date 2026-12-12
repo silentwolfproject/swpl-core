@@ -615,7 +615,20 @@ pub fn lower(module: &Module) -> TypedModule {
                     value,
                 });
             }
-            _ => {}
+            // Defense in depth: TypedHIR lowering must never silently drop
+            // a top-level executable statement. Semantic validation rejects
+            // these with a nicer diagnostic, but direct callers of `lower`
+            // (the pre-link gate in main, tests, tooling) rely on this
+            // diagnostic instead of producing a program that quietly
+            // ignores the statement. Imports are legitimately ignored
+            // here: linking has already flattened them away.
+            Item::Statement(stmt) => {
+                out.diagnostics.push(format!(
+                    "top-level executable statements are not supported ({}); move executable code into fn main(); the entry point is a top-level fn main()",
+                    crate::ast::describe_stmt(stmt)
+                ));
+            }
+            Item::Import(_) => {}
         }
     }
     let class_fields_map: HashMap<String, HashMap<String, Type>> = class_layout
@@ -4324,11 +4337,15 @@ pub fn validate_native_hir(module: &TypedModule) -> Result<(), String> {
 
 /// Materialize the executable AST consumed by legacy machine-lowering helpers from typed HIR.
 /// Types and executable statements are sourced from the typed graph, not reparsed source text.
+#[allow(dead_code)] // retained for tests/tooling; the native backend no longer uses AST materialization
 pub fn materialize_ast(module: &TypedModule) -> Result<Module, String> {
     materialize_ast_impl(module, false)
 }
-/// Build-only compatibility bridge: expand generic calls into concrete typed
-/// functions and rewrite call targets before handing the program to the native backend.
+/// Test/tooling compatibility bridge: expand generic calls into concrete typed
+/// functions and rewrite call targets before handing the program to an
+/// AST-shaped consumer. The native backend compiles Typed-HIR directly and
+/// does not call this anymore.
+#[allow(dead_code)]
 pub fn materialize_native_ast(module: &TypedModule) -> Result<Module, String> {
     materialize_ast_impl(module, true)
 }

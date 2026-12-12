@@ -218,14 +218,30 @@ pub fn expand_pth(site_dir: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// Minimal `swpl.toml` manifest: `[package] name/version` plus an optional
-/// `packages` list. Parsed by hand to avoid a TOML dependency.
+/// Canonical `swpl.toml` manifest (the SWPL equivalent of Python's
+/// `pyproject.toml` `[project]` table). Parsed by hand to avoid a TOML
+/// dependency, but validated strictly: see `docs/LIBRARIES.md` for the
+/// schema. Unknown keys inside `[package]` are rejected so typos cannot
+/// silently pass; unknown top-level tables/keys produce warnings.
 #[derive(Clone, Debug, Default)]
 pub struct Manifest {
     pub name: Option<String>,
     pub version: Option<String>,
+    pub description: Option<String>,
+    pub license: Option<String>,
     pub packages: Vec<String>,
+    pub dependencies: Vec<String>,
 }
+
+/// Keys allowed inside the `[package]` table. Anything else is an error.
+const MANIFEST_KEYS: &[&str] = &[
+    "name",
+    "version",
+    "description",
+    "license",
+    "packages",
+    "dependencies",
+];
 
 fn strip_quotes(s: &str) -> String {
     let s = s.trim();
@@ -238,65 +254,293 @@ fn strip_quotes(s: &str) -> String {
     }
 }
 
-pub fn parse_manifest_text(text: &str) -> Manifest {
+/// Strip a trailing `#` comment that is not inside a quoted string.
+fn strip_comment(line: &str) -> &str {
+    let mut in_double = false;
+    let mut in_single = false;
+    for (i, c) in line.char_indices() {
+        match c {
+            '"' if !in_single => in_double = !in_double,
+            '\'' if !in_double => in_single = !in_single,
+            '#' if !in_double && !in_single => return &line[..i],
+            _ => {}
+        }
+    }
+    line
+}
+
+/// Strictly parse `swpl.toml` text. Returns the manifest plus non-fatal
+/// warnings (unknown top-level tables/keys outside `[package]`).
+pub fn parse_manifest_strict(text: &str) -> Result<(Manifest, Vec<String>), String> {
+    #[derive(PartialEq, Clone, Copy)]
+    enum Section {
+        Top,
+        Package,
+        Other,
+    }
+    #[derive(PartialEq, Clone, Copy)]
+    enum ListKey {
+        Packages,
+        Dependencies,
+    }
     let mut manifest = Manifest::default();
-    let mut in_package = false;
-    let mut in_list = false;
-    for raw in text.lines() {
-        let line = raw.split('#').next().unwrap_or("").trim();
+    let mut warnings: Vec<String> = Vec::new();
+    let mut section = Section::Top;
+    let mut seen: Vec<&str> = Vec::new();
+    let mut list_key: Option<ListKey> = None;
+    let push_list = |manifest: &mut Manifest, key: ListKey, part: &str| {
+        let part = part.trim();
+        if !part.is_empty() {
+            match key {
+                ListKey::Packages => manifest.packages.push(strip_quotes(part)),
+                ListKey::Dependencies => manifest.dependencies.push(strip_quotes(part)),
+            }
+        }
+    };
+    for (lineno, raw) in text.lines().enumerate() {
+        let line = strip_comment(raw).trim();
         if line.is_empty() {
             continue;
         }
-        if in_list {
-            for part in line.split(',') {
-                let part = part.trim().trim_end_matches(']');
-                if !part.is_empty() {
-                    manifest.packages.push(strip_quotes(part));
-                }
+        if let Some(key) = list_key {
+            let done = line.contains(']');
+            let body = line.split(']').next().unwrap_or("");
+            for part in body.split(',') {
+                push_list(&mut manifest, key, part);
             }
-            if line.contains(']') {
-                in_list = false;
+            if done {
+                list_key = None;
             }
             continue;
         }
         if line.starts_with('[') {
-            in_package = line.trim_matches(|c| c == '[' || c == ']') == "package";
-            continue;
-        }
-        if !in_package {
+            let name = line.trim_matches(|c| c == '[' || c == ']').trim();
+            if name == "package" {
+                section = Section::Package;
+            } else {
+                if section != Section::Other {
+                    warnings.push(format!(
+                        "unknown table '[{name}]' in swpl.toml is ignored (only [package] is read)"
+                    ));
+                }
+                section = Section::Other;
+            }
             continue;
         }
         let Some((key, value)) = line.split_once('=') else {
+            if section == Section::Package {
+                return Err(err(format!(
+                    "swpl.toml line {}: expected 'key = value' inside [package], got '{line}'",
+                    lineno + 1
+                )));
+            }
             continue;
         };
         let key = key.trim();
         let value = value.trim();
+        if section != Section::Package {
+            warnings.push(format!(
+                "key '{key}' outside [package] in swpl.toml is ignored"
+            ));
+            continue;
+        }
+        if !MANIFEST_KEYS.contains(&key) {
+            return Err(err(format!(
+                "swpl.toml: unknown key '{key}' in [package] (allowed keys: {})",
+                MANIFEST_KEYS.join(", ")
+            )));
+        }
+        if seen.contains(&key) {
+            return Err(err(format!(
+                "swpl.toml: duplicate key '{key}' in [package]"
+            )));
+        }
+        seen.push(match key {
+            "name" => "name",
+            "version" => "version",
+            "description" => "description",
+            "license" => "license",
+            "packages" => "packages",
+            _ => "dependencies",
+        });
+        let unterminated = (value.starts_with('"') && !(value.len() >= 2 && value.ends_with('"')))
+            || (value.starts_with('\'') && !(value.len() >= 2 && value.ends_with('\'')));
+        if unterminated {
+            return Err(err(format!(
+                "swpl.toml line {}: unterminated string for key '{key}'",
+                lineno + 1
+            )));
+        }
         match key {
             "name" => manifest.name = Some(strip_quotes(value)),
             "version" => manifest.version = Some(strip_quotes(value)),
-            "packages" => {
-                let inner = value.trim_start_matches('[').trim_end_matches(']');
-                if value.contains('[') && !value.contains(']') {
-                    in_list = true;
+            "description" => manifest.description = Some(strip_quotes(value)),
+            "license" => manifest.license = Some(strip_quotes(value)),
+            "packages" | "dependencies" => {
+                let list_key_one = if key == "packages" {
+                    ListKey::Packages
+                } else {
+                    ListKey::Dependencies
+                };
+                if !value.starts_with('[') {
+                    return Err(err(format!(
+                        "swpl.toml: key '{key}' must be an array like [\"mod\"], got '{value}'"
+                    )));
                 }
+                let inner = value.trim_start_matches('[');
+                if !inner.contains(']') {
+                    list_key = Some(list_key_one);
+                }
+                let inner = inner.trim_end_matches(']');
                 for part in inner.split(',') {
-                    let part = part.trim();
-                    if !part.is_empty() {
-                        manifest.packages.push(strip_quotes(part));
-                    }
+                    push_list(&mut manifest, list_key_one, part);
                 }
             }
-            _ => {}
+            _ => unreachable!(),
         }
     }
-    manifest
+    if list_key.is_some() {
+        return Err(err("swpl.toml: unterminated array (missing ']')"));
+    }
+    Ok((manifest, warnings))
 }
 
-pub fn read_manifest(dir: &Path) -> Manifest {
-    match fs::read_to_string(dir.join("swpl.toml")) {
-        Ok(text) => parse_manifest_text(&text),
-        Err(_) => Manifest::default(),
+/// Lenient wrapper kept for tooling/tests: malformed manifests yield the
+/// default (empty) manifest instead of an error.
+#[allow(dead_code)]
+pub fn parse_manifest_text(text: &str) -> Manifest {
+    parse_manifest_strict(text)
+        .map(|(m, _)| m)
+        .unwrap_or_default()
+}
+
+/// Read and strictly parse `<dir>/swpl.toml`. A missing file is an error:
+/// installable source trees must carry a manifest.
+pub fn read_manifest_strict(dir: &Path) -> Result<(Manifest, Vec<String>), String> {
+    let path = dir.join("swpl.toml");
+    let text = fs::read_to_string(&path).map_err(|e| {
+        err(format!(
+            "no swpl.toml found in '{}': {e} (a package must contain a swpl.toml with [package] name and version; run 'swpl init <dir>' to create one)",
+            dir.display()
+        ))
+    })?;
+    parse_manifest_strict(&text).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Package (distribution) name: starts with a letter or `_`, then letters,
+/// digits, `_`, or `-`; 1–64 chars, no separators or dots.
+pub fn is_valid_package_name(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 64
+        && s.chars()
+            .next()
+            .map(|c| c.is_ascii_alphabetic() || c == '_')
+            .unwrap_or(false)
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+/// Importable module name: a plain SWPL identifier.
+pub fn is_valid_module_name(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 64
+        && s.chars()
+            .next()
+            .map(|c| c.is_ascii_alphabetic() || c == '_')
+            .unwrap_or(false)
+        && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// SemVer `x.y.z` with optional `-prerelease` / `+build` suffixes.
+pub fn is_valid_version(s: &str) -> bool {
+    let (core, _build) = match s.split_once('+') {
+        Some((c, b)) => {
+            if b.is_empty()
+                || !b.split('.').all(|id| {
+                    !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+                })
+            {
+                return false;
+            }
+            (c, Some(b))
+        }
+        None => (s, None),
+    };
+    let (core, pre) = match core.split_once('-') {
+        Some((c, p)) => (c, Some(p)),
+        None => (core, None),
+    };
+    if let Some(pre) = pre {
+        if pre.is_empty() {
+            return false;
+        }
+        for id in pre.split('.') {
+            if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+                return false;
+            }
+            if id.chars().all(|c| c.is_ascii_digit()) && id.len() > 1 && id.starts_with('0') {
+                return false;
+            }
+        }
     }
+    let parts: Vec<&str> = core.split('.').collect();
+    parts.len() == 3
+        && parts.iter().all(|p| {
+            !p.is_empty()
+                && p.chars().all(|c| c.is_ascii_digit())
+                && !(p.len() > 1 && p.starts_with('0'))
+        })
+}
+
+/// Validate a parsed manifest against the canonical `swpl.toml` schema.
+pub fn validate_manifest(manifest: &Manifest) -> Result<(), String> {
+    let name = manifest
+        .name
+        .as_deref()
+        .ok_or_else(|| err("swpl.toml: [package] name is required (e.g. name = \"mylib\")"))?;
+    if !is_valid_package_name(name) {
+        return Err(err(format!(
+            "swpl.toml: invalid package name '{name}' (must start with a letter or '_', then contain only letters, digits, '_' or '-', at most 64 chars)"
+        )));
+    }
+    let version = manifest.version.as_deref().ok_or_else(|| {
+        err("swpl.toml: [package] version is required (SemVer x.y.z, e.g. version = \"0.1.0\")")
+    })?;
+    if !is_valid_version(version) {
+        return Err(err(format!(
+            "swpl.toml: invalid version '{version}' (expected SemVer x.y.z with optional -prerelease/+build, e.g. \"1.2.3\")"
+        )));
+    }
+    if let Some(d) = &manifest.description {
+        if d.trim().is_empty() {
+            return Err(err("swpl.toml: description must not be empty when present"));
+        }
+    }
+    if let Some(l) = &manifest.license {
+        if l.trim().is_empty() {
+            return Err(err("swpl.toml: license must not be empty when present"));
+        }
+    }
+    let mut seen_packages: Vec<&str> = Vec::new();
+    for pkg in &manifest.packages {
+        if !is_valid_module_name(pkg) {
+            return Err(err(format!(
+                "swpl.toml: invalid packages entry '{pkg}' (must be a plain module identifier: letters, digits, '_', not starting with a digit)"
+            )));
+        }
+        if seen_packages.contains(&pkg.as_str()) {
+            return Err(err(format!("swpl.toml: duplicate packages entry '{pkg}'")));
+        }
+        seen_packages.push(pkg.as_str());
+    }
+    for dep in &manifest.dependencies {
+        if !is_valid_package_name(dep) {
+            return Err(err(format!(
+                "swpl.toml: invalid dependencies entry '{dep}' (plain package names only in this version, e.g. \"requests\")"
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// Top-level importable items of a source tree: every `*.swpl` file plus
@@ -311,6 +555,10 @@ pub fn discover_packages(src: &Path, manifest: &Manifest) -> Vec<PathBuf> {
     };
     if !manifest.packages.is_empty() {
         for name in &manifest.packages {
+            // Defense in depth: never let a manifest entry escape `src`.
+            if !is_valid_module_name(name) {
+                continue;
+            }
             let file = src.join(format!("{name}.swpl"));
             let dir = src.join(name);
             if file.is_file() {
@@ -342,7 +590,7 @@ fn err(msg: impl Into<String>) -> String {
 }
 
 fn count_files(path: &Path) -> u64 {
-    let Ok(meta) = fs::metadata(path) else {
+    let Ok(meta) = fs::symlink_metadata(path) else {
         return 0;
     };
     if !meta.is_dir() {
@@ -361,6 +609,37 @@ fn count_files(path: &Path) -> u64 {
     total
 }
 
+/// Find a symbolic link anywhere inside `path` (skipping the same excluded
+/// directories as the copy step). Installs refuse symlink content so a
+/// hostile tree cannot smuggle files from outside the package (or into
+/// the site-packages tree) through a link.
+fn find_symlink(path: &Path) -> Option<PathBuf> {
+    let meta = fs::symlink_metadata(path).ok()?;
+    if meta.file_type().is_symlink() {
+        return Some(path.to_path_buf());
+    }
+    if meta.is_dir() {
+        if let Ok(entries) = fs::read_dir(path) {
+            let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+            paths.sort();
+            for entry in paths {
+                let name = entry
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_string();
+                if matches!(name.as_str(), ".git" | "build" | "__pycache__") {
+                    continue;
+                }
+                if let Some(found) = find_symlink(&entry) {
+                    return Some(found);
+                }
+            }
+        }
+    }
+    None
+}
+
 fn copy_recursive(
     src: &Path,
     dst: &Path,
@@ -368,8 +647,14 @@ fn copy_recursive(
     record: &mut Vec<PathBuf>,
     progress: &mut crate::progress::Progress,
 ) -> Result<(), String> {
-    let meta =
-        fs::metadata(src).map_err(|e| err(format!("cannot stat '{}': {e}", src.display())))?;
+    let meta = fs::symlink_metadata(src)
+        .map_err(|e| err(format!("cannot stat '{}': {e}", src.display())))?;
+    if meta.file_type().is_symlink() {
+        return Err(err(format!(
+            "refusing to copy symbolic link '{}' (packages must contain regular files and directories only)",
+            src.display()
+        )));
+    }
     if meta.is_dir() {
         fs::create_dir_all(dst)
             .map_err(|e| err(format!("cannot create '{}': {e}", dst.display())))?;
@@ -507,14 +792,52 @@ fn remove_path_quiet(path: &Path) {
     }
 }
 
+/// Validate a `#subdir=` fragment: a relative path that stays inside the
+/// cloned tree (no absolute paths, no `..`, no backslash tricks).
+pub fn validate_subdir(subdir: &str) -> Result<(), String> {
+    if subdir == "." {
+        return Ok(()); // repository root
+    }
+    let p = Path::new(subdir);
+    if subdir.is_empty()
+        || p.is_absolute()
+        || subdir.contains('\\')
+        || subdir
+            .split('/')
+            .any(|c| c.is_empty() || c == "." || c == "..")
+    {
+        return Err(err(format!(
+            "invalid #subdir='{subdir}' (must be a relative path inside the repository, e.g. #subdir=pkg)"
+        )));
+    }
+    Ok(())
+}
+
 /// Install a local source tree (or a single `.swpl` file) into `site`.
 /// Editable installs write only a `.pth` file pointing at the source.
+#[allow(dead_code)]
 pub fn install_path(
     src: &Path,
     site: &Path,
     editable: bool,
     subdir: Option<&str>,
 ) -> Result<Vec<String>, String> {
+    install_path_opts(src, site, editable, subdir, false)
+}
+
+/// Same as `install_path`, optionally as a dry run: everything is
+/// validated and the install plan is printed, but nothing is written
+/// (the site-packages directory is not even created).
+pub fn install_path_opts(
+    src: &Path,
+    site: &Path,
+    editable: bool,
+    subdir: Option<&str>,
+    dry_run: bool,
+) -> Result<Vec<String>, String> {
+    if let Some(sub) = subdir {
+        validate_subdir(sub)?;
+    }
     let mut root = src.to_path_buf();
     if let Some(sub) = subdir {
         root = root.join(sub);
@@ -524,8 +847,6 @@ pub fn install_path(
     }
     // Canonicalize so .pth entries stay valid from any cwd.
     let root = root.canonicalize().unwrap_or(root);
-    fs::create_dir_all(site)
-        .map_err(|e| err(format!("cannot create '{}': {e}", site.display())))?;
 
     let (src_dir, single_file) = if root.is_file() {
         (
@@ -537,17 +858,52 @@ pub fn install_path(
     } else {
         (root.clone(), None)
     };
-    let manifest = read_manifest(&src_dir);
-    let version = manifest
-        .version
-        .clone()
-        .unwrap_or_else(|| "0.1.0".to_string());
-    let package_name = manifest.name.clone().unwrap_or_else(|| {
-        src_dir
-            .file_name()
+
+    // Directory installs are library installs and must follow the
+    // canonical format: a valid swpl.toml is required, exactly like a
+    // Python sdist needs pyproject.toml. A single `.swpl` file is the one
+    // documented ad-hoc exception (a lone module, no manifest needed;
+    // a sibling swpl.toml, when present, is still validated and used).
+    let (package_name, version, manifest) = if let Some(file) = &single_file {
+        let stem = file
+            .file_stem()
             .map(|s| s.to_string_lossy().to_string())
-            .unwrap_or_else(|| "package".to_string())
-    });
+            .unwrap_or_default();
+        if !is_valid_module_name(&stem) {
+            return Err(err(format!(
+                "invalid module name '{stem}' from '{}' (must be a plain identifier)",
+                file.display()
+            )));
+        }
+        if src_dir.join("swpl.toml").is_file() {
+            let (m, warnings) = read_manifest_strict(&src_dir)?;
+            for w in &warnings {
+                eprintln!("warning: {w}");
+            }
+            validate_manifest(&m)?;
+            let v = m.version.clone().unwrap();
+            let n = m.name.clone().unwrap_or_else(|| stem.clone());
+            (n, v, m)
+        } else {
+            (stem.clone(), "0.1.0".to_string(), Manifest::default())
+        }
+    } else {
+        let (m, warnings) = read_manifest_strict(&src_dir)?;
+        for w in &warnings {
+            eprintln!("warning: {w}");
+        }
+        validate_manifest(&m)?;
+        let v = m.version.clone().unwrap();
+        let n = m.name.clone().unwrap();
+        (n, v, m)
+    };
+    if !manifest.dependencies.is_empty() {
+        eprintln!(
+            "note: package '{}' declares dependencies [{}]; dependency resolution is not performed by this version - install them separately",
+            package_name,
+            manifest.dependencies.join(", ")
+        );
+    }
 
     let items: Vec<PathBuf> = match &single_file {
         Some(f) => vec![f.clone()],
@@ -559,6 +915,93 @@ pub fn install_path(
             src_dir.display()
         )));
     }
+    if single_file.is_none() && !manifest.packages.is_empty() {
+        // Every declared package must exist; a typo must not silently
+        // install only half of the library.
+        let mut missing: Vec<String> = Vec::new();
+        for name in &manifest.packages {
+            let present = items.iter().any(|p| {
+                p.file_name()
+                    .map(|f| f.to_string_lossy().to_string())
+                    .map(|f| f == *name || f == format!("{name}.swpl"))
+                    .unwrap_or(false)
+            });
+            if !present {
+                missing.push(name.clone());
+            }
+        }
+        if !missing.is_empty() {
+            return Err(err(format!(
+                "swpl.toml declares packages [{}] but {} not found in '{}'",
+                manifest.packages.join(", "),
+                format!("missing: {}", missing.join(", ")),
+                src_dir.display()
+            )));
+        }
+    }
+    for item_path in &items {
+        let item_name = item_path
+            .file_stem()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_default();
+        if !is_valid_module_name(&item_name) {
+            return Err(err(format!(
+                "invalid module/package name '{item_name}' in '{}' (must be a plain identifier)",
+                item_path.display()
+            )));
+        }
+    }
+    if !editable {
+        for item_path in &items {
+            if let Some(link) = find_symlink(item_path) {
+                return Err(err(format!(
+                    "refusing to install: symbolic link '{}' inside '{}' (packages must contain regular files and directories only)",
+                    link.display(),
+                    item_path.display()
+                )));
+            }
+        }
+    }
+
+    if dry_run {
+        println!(
+            "Dry run: would install package '{}' version {} ({}) from '{}' into '{}':",
+            package_name,
+            version,
+            if editable { "editable" } else { "copy" },
+            src_dir.display(),
+            site.display()
+        );
+        for item_path in &items {
+            let item_name = item_path
+                .file_stem()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_default();
+            if editable {
+                println!("  {} (editable .pth -> {})", item_name, src_dir.display());
+            } else {
+                println!(
+                    "  {} ({} file(s) -> {})",
+                    item_name,
+                    count_files(item_path),
+                    site.join(item_path.file_name().unwrap_or_default())
+                        .display()
+                );
+            }
+        }
+        println!("Dry run: nothing was written.");
+        return Ok(items
+            .iter()
+            .map(|p| {
+                p.file_stem()
+                    .map(|s| s.to_string_lossy().to_string())
+                    .unwrap_or_default()
+            })
+            .collect());
+    }
+
+    fs::create_dir_all(site)
+        .map_err(|e| err(format!("cannot create '{}': {e}", site.display())))?;
 
     let total_files: u64 = if editable {
         items.len() as u64
@@ -640,6 +1083,92 @@ pub struct GitSpec {
     pub subdir: Option<String>,
 }
 
+/// Validate a `git+` URL before it is handed to `git clone` (always as a
+/// single argv element, never through a shell). Rejects option injection
+/// (`--upload-pack=...`, `-c ...`), ext-transport commands (`ext::sh -c`),
+/// embedded credentials, whitespace/control characters, and schemes
+/// outside the allowlist.
+fn validate_git_url(url: &str) -> Result<(), String> {
+    let bad = |why: &str| err(format!("unsafe or invalid git URL '{url}': {why}"));
+    if url.is_empty() {
+        return Err(bad("empty URL"));
+    }
+    if url.starts_with('-') {
+        return Err(bad("URL must not start with '-' (option injection)"));
+    }
+    if url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(bad("URL must not contain whitespace or control characters"));
+    }
+    if url.contains("--upload-pack")
+        || url.contains("--config")
+        || url.contains("::") && !url.contains("://")
+    {
+        return Err(bad("URL contains a forbidden git option or transport"));
+    }
+    if let Some(scheme) = url.split("://").next().filter(|_| url.contains("://")) {
+        match scheme {
+            "http" | "https" | "git" | "ssh" | "file" => {}
+            other => {
+                return Err(bad(&format!(
+                    "unsupported scheme '{other}://' (allowed: https, http, git, ssh, file)"
+                )))
+            }
+        }
+        let authority = url
+            .split("://")
+            .nth(1)
+            .unwrap_or("")
+            .split('/')
+            .next()
+            .unwrap_or("");
+        if authority.contains('@') {
+            let creds = authority.rsplit_once('@').map(|(u, _)| u).unwrap_or("");
+            if creds.contains(':') {
+                return Err(bad("embedded credentials (user:password@) are not allowed; use a credential helper or SSH instead"));
+            }
+            if (scheme == "http" || scheme == "https") && authority.contains('@') {
+                return Err(bad("embedded userinfo is not allowed for http(s) URLs; use a credential helper instead"));
+            }
+        }
+        Ok(())
+    } else if url.contains('@') && url.contains(':') {
+        // scp-like syntax: [user@]host:path -- the '@' must precede the ':'
+        let at = url.find('@').unwrap_or(0);
+        let colon = url.find(':').unwrap_or(0);
+        if at > colon {
+            return Err(bad("malformed scp-like URL (expected [user@]host:path)"));
+        }
+        Ok(())
+    } else {
+        Err(bad("expected a URL like https://host/repo.git, ssh://git@host/repo.git, file:///path, or git@host:owner/repo.git"))
+    }
+}
+
+/// Validate a git ref (branch/tag/SHA) that will be passed to
+/// `git checkout`: no leading '-', no `..`, no whitespace/control or
+/// refspec metacharacters.
+fn validate_git_ref(git_ref: &str) -> Result<(), String> {
+    let bad = || {
+        err(format!(
+            "invalid git ref '{git_ref}' (expected a branch, tag, or commit SHA without spaces, '..', or leading '-')"
+        ))
+    };
+    if git_ref.is_empty()
+        || git_ref.starts_with('-')
+        || git_ref.contains("..")
+        || git_ref.ends_with('/')
+        || git_ref.ends_with('.')
+        || git_ref.chars().any(|c| {
+            c.is_whitespace()
+                || c.is_control()
+                || matches!(c, '~' | '^' | ':' | '?' | '*' | '[' | '\\')
+        })
+    {
+        return Err(bad());
+    }
+    Ok(())
+}
+
 pub fn parse_git_spec(spec: &str) -> Result<GitSpec, String> {
     let rest = spec
         .strip_prefix("git+")
@@ -652,20 +1181,47 @@ pub fn parse_git_spec(spec: &str) -> Result<GitSpec, String> {
     if let Some(frag) = fragment {
         for part in frag.split('&') {
             if let Some(v) = part.strip_prefix("subdir=") {
+                if subdir.is_some() {
+                    return Err(err(format!(
+                        "invalid git spec '{spec}': duplicate #subdir="
+                    )));
+                }
+                validate_subdir(v)?;
                 subdir = Some(v.to_string());
+            } else if !part.is_empty() {
+                return Err(err(format!(
+                    "invalid git spec '{spec}': unsupported fragment '#{part}' (only #subdir= is supported)"
+                )));
             }
         }
     }
-    // The ref is the last `@...` after the scheme/host part. `file:///`
-    // URLs and scp-like `git@host:path` forms must not be split early.
+    // Split the ref: it is the last '@' inside the *path* portion of the
+    // URL. For scheme URLs the path starts at the first '/' after the
+    // authority; for scp-like `git@host:path` it starts after the ':'.
+    // This keeps `ssh://git@host/repo` (no ref) and `git@host:repo.git`
+    // (no ref) intact instead of mistaking the user '@' for a ref.
+    let path_start = if let Some(scheme_end) = main.find("://") {
+        match main[scheme_end + 3..].find('/') {
+            Some(off) => scheme_end + 3 + off,
+            None => main.len(),
+        }
+    } else if let Some(colon) = main.find(':') {
+        colon + 1
+    } else {
+        0
+    };
     let (url, git_ref) = match main.rfind('@') {
-        Some(at) if at > main.find("://").map(|i| i + 3).unwrap_or(0) => {
+        Some(at) if at >= path_start && at + 1 < main.len() => {
             (main[..at].to_string(), Some(main[at + 1..].to_string()))
         }
         _ => (main.to_string(), None),
     };
     if url.is_empty() {
         return Err(err(format!("invalid git spec '{spec}'")));
+    }
+    validate_git_url(&url)?;
+    if let Some(r) = &git_ref {
+        validate_git_ref(r)?;
     }
     Ok(GitSpec {
         url,
@@ -690,39 +1246,170 @@ fn run_command(program: &str, args: &[&str]) -> Result<(), String> {
 }
 
 /// Install from a `git+...` spec by cloning into a temp directory.
+#[allow(dead_code)]
 pub fn install_git(spec: &GitSpec, site: &Path, editable: bool) -> Result<Vec<String>, String> {
-    let nonce = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let tmp = env::temp_dir().join(format!("swpl-pm-{}-{nonce}", std::process::id()));
-    let _ = fs::remove_dir_all(&tmp);
+    install_git_opts(spec, site, editable, false)
+}
+
+/// Same as `install_git`, optionally as a dry run (clone and validate,
+/// but write nothing into the site-packages tree).
+pub fn install_git_opts(
+    spec: &GitSpec,
+    site: &Path,
+    editable: bool,
+    dry_run: bool,
+) -> Result<Vec<String>, String> {
+    // Re-validate: a GitSpec may be constructed programmatically.
+    validate_git_url(&spec.url)?;
+    if let Some(r) = &spec.git_ref {
+        validate_git_ref(r)?;
+    }
+    if let Some(sub) = &spec.subdir {
+        validate_subdir(sub)?;
+    }
+    // Editable git installs need a persistent checkout (a .pth pointing
+    // at a temp directory deleted right after would be useless), so --
+    // like pip -- they clone into a per-user source directory keyed by a
+    // hash of URL+ref. Copy-mode and dry-run clones are temporary.
+    let persistent = editable && !dry_run;
+    let (clone_dir, clone_parent) = if persistent {
+        let dir = editable_git_dir(&spec.url, spec.git_ref.as_deref());
+        if let Some(parent) = dir.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        (dir, false)
+    } else {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        (
+            env::temp_dir().join(format!("swpl-pm-{}-{nonce}", std::process::id())),
+            true,
+        )
+    };
+    if clone_parent {
+        let _ = fs::remove_dir_all(&clone_dir);
+    }
     let result = (|| {
-        let mut cloning = crate::progress::Progress::new(format!("Cloning {}", spec.url), 0);
-        let cloned = run_command(
-            "git",
-            &["clone", "--quiet", &spec.url, &tmp.to_string_lossy()],
-        );
-        match &cloned {
-            Ok(()) => cloning.finish(),
-            Err(_) => cloning.abandon(),
+        let reuse = clone_dir.join(".git").is_dir();
+        if persistent && reuse {
+            // Refresh the existing editable checkout in place.
+            run_command(
+                "git",
+                &[
+                    "-C",
+                    &clone_dir.to_string_lossy(),
+                    "fetch",
+                    "--quiet",
+                    "origin",
+                ],
+            )?;
+            if let Some(git_ref) = &spec.git_ref {
+                git_checkout(&clone_dir, git_ref, &spec.url)?;
+            }
+        } else {
+            if persistent && clone_dir.exists() {
+                return Err(err(format!(
+                    "editable checkout '{}' already exists and is not a git clone; remove it manually or pick another URL/ref",
+                    clone_dir.display()
+                )));
+            }
+            let mut cloning = crate::progress::Progress::new(format!("Cloning {}", spec.url), 0);
+            // argv-only invocation, `--` before the URL so a URL can never
+            // be reinterpreted as a git-clone option.
+            let cloned = run_command(
+                "git",
+                &[
+                    "clone",
+                    "--quiet",
+                    "--",
+                    &spec.url,
+                    &clone_dir.to_string_lossy(),
+                ],
+            );
+            match &cloned {
+                Ok(()) => cloning.finish(),
+                Err(_) => cloning.abandon(),
+            }
+            cloned?;
+            if let Some(git_ref) = &spec.git_ref {
+                git_checkout(&clone_dir, git_ref, &spec.url)?;
+            }
         }
-        cloned?;
-        if let Some(git_ref) = &spec.git_ref {
-            // A branch clones directly only with --branch; a tag/SHA needs
-            // a checkout. Try checkout first (covers tags and SHAs).
-            let _ = std::process::Command::new("git")
-                .args(["-C", &tmp.to_string_lossy(), "checkout", "--quiet", git_ref])
-                .status();
-        }
-        install_path(&tmp, site, editable, spec.subdir.as_deref())
+        install_path_opts(&clone_dir, site, editable, spec.subdir.as_deref(), dry_run)
     })();
-    let _ = fs::remove_dir_all(&tmp);
+    if clone_parent {
+        let _ = fs::remove_dir_all(&clone_dir);
+    }
     result
+}
+
+fn git_checkout(dir: &Path, git_ref: &str, url: &str) -> Result<(), String> {
+    // A missing ref is fatal: silently installing HEAD instead of the
+    // requested tag/branch would be a wrong-version install.
+    run_command(
+        "git",
+        &["-C", &dir.to_string_lossy(), "checkout", "--quiet", git_ref],
+    )
+    .map_err(|e| err(format!("cannot check out ref '{git_ref}' of '{url}': {e}")))
+}
+
+/// Persistent editable-checkout directory for a `git+` URL+ref:
+/// `$SWPL_SRC_DIR` or `~/.local/share/swpl/src`, named `<repo>-<hash>`.
+fn editable_git_dir(url: &str, git_ref: Option<&str>) -> PathBuf {
+    let base = env::var_os("SWPL_SRC_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| default_user_prefix().join("share/swpl/src"));
+    let tail = url
+        .rsplit(['/', ':'])
+        .next()
+        .unwrap_or("repo")
+        .trim_end_matches(".git");
+    let slug: String = tail
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') {
+                c
+            } else {
+                '-'
+            }
+        })
+        .take(40)
+        .collect();
+    let slug = if slug.is_empty() {
+        "repo".to_string()
+    } else {
+        slug
+    };
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let material = format!("{url}@{}\0", git_ref.unwrap_or(""));
+    for &byte in material.as_bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    base.join(format!("{slug}-{hash:016x}"))
+}
+
+/// Marker-stored relative paths must stay inside the site-packages tree:
+/// an absolute path or a `..` component is never removed.
+fn marker_path_is_safe(rel: &Path) -> bool {
+    !rel.is_absolute()
+        && rel.components().all(|c| {
+            matches!(
+                c,
+                std::path::Component::Normal(_) | std::path::Component::CurDir
+            )
+        })
 }
 
 /// Uninstall by package (manifest) name or top-level module name.
 pub fn uninstall(name: &str, site: &Path) -> Result<usize, String> {
+    if !is_valid_package_name(name) {
+        return Err(err(format!(
+            "invalid package name '{name}' for uninstall (plain names only; no path separators)"
+        )));
+    }
     let markers = list_markers(site);
     let matched: Vec<&InstalledItem> = markers
         .iter()
@@ -746,13 +1433,30 @@ pub fn uninstall(name: &str, site: &Path) -> Result<usize, String> {
     let mut count = 0;
     for item in matched {
         if let Some(pth) = &item.pth_file {
-            let _ = fs::remove_file(site.join(pth));
+            let pth_path = Path::new(pth);
+            if pth_path
+                .parent()
+                .map(|p| p.as_os_str().is_empty())
+                .unwrap_or(true)
+            {
+                let _ = fs::remove_file(site.join(pth_path));
+            } else {
+                eprintln!("warning: refusing to remove unsafe .pth entry '{pth}' from marker");
+            }
         }
         // Remove files deepest-first so directories empty out.
         let mut files = item.files.clone();
         files.sort_by_key(|p| std::cmp::Reverse(p.components().count()));
         let mut dirs: Vec<PathBuf> = Vec::new();
         for f in &files {
+            if !marker_path_is_safe(f) {
+                eprintln!(
+                    "warning: refusing to remove unsafe path '{}' recorded in marker for '{}'",
+                    f.display(),
+                    item.name
+                );
+                continue;
+            }
             let abs = site.join(f);
             if let Some(parent) = f.parent() {
                 if !parent.as_os_str().is_empty() {
@@ -800,6 +1504,17 @@ pub fn print_list(site: &Path) {
 /// Create a virtual environment at `path`: copy the executable, write
 /// activate scripts and `swplvenv.cfg`, create the site-packages dir.
 pub fn create_venv(path: &Path) -> Result<(), String> {
+    // The venv path is interpolated into activation scripts; refuse any
+    // character that could break out of those quoted contexts.
+    let path_s = path.display().to_string();
+    if path_s
+        .chars()
+        .any(|c| matches!(c, '"' | '\'' | '`' | '$' | '\\' | '\n' | '\r'))
+    {
+        return Err(err(format!(
+            "venv path '{path_s}' contains characters that are unsafe in activation scripts (\" ' ` $ \\)"
+        )));
+    }
     let exe =
         env::current_exe().map_err(|e| err(format!("cannot locate current executable: {e}")))?;
     let home = origin_prefix();
@@ -868,18 +1583,42 @@ fn write_activate_scripts(root: &Path, bin: &Path) -> Result<(), String> {
 pub fn init_project(path: &Path) -> Result<(), String> {
     fs::create_dir_all(path)
         .map_err(|e| err(format!("cannot create '{}': {e}", path.display())))?;
-    let name = path
+    let raw_name = path
         .canonicalize()
         .unwrap_or_else(|_| path.to_path_buf())
         .file_name()
         .map(|s| s.to_string_lossy().to_string())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "app".to_string());
+    // Sanitize the directory name into a manifest-valid package name so a
+    // freshly-initialised project always passes strict validation.
+    let mut name: String = raw_name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if name.is_empty()
+        || !name
+            .chars()
+            .next()
+            .map(|c| c.is_ascii_alphabetic() || c == '_')
+            .unwrap_or(false)
+    {
+        name = format!("_{name}");
+    }
+    name.truncate(64);
     let manifest_path = path.join("swpl.toml");
     if manifest_path.exists() {
         return Err(err(format!("'{}' already exists", manifest_path.display())));
     }
-    let text = format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\n");
+    let text = format!(
+        "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\n\n# Optional manifest keys (see docs/LIBRARIES.md):\n# description = \"What this package does\"\n# license = \"MIT\"\n# packages = [\"{name}\"]\n# dependencies = []\n"
+    );
     fs::write(&manifest_path, text)
         .map_err(|e| err(format!("cannot write '{}': {e}", manifest_path.display())))?;
     println!("Created {}", manifest_path.display());
@@ -974,6 +1713,195 @@ mod tests {
         assert!(expanded.iter().any(|p| p == &src.canonicalize().unwrap()));
         uninstall("top", &site).unwrap();
         assert!(!site.join("top.pth").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn manifest_strict_validation() {
+        // Happy path with every optional key.
+        let text = "[package]\nname = \"my-lib\"\nversion = \"1.2.3-beta.1+build.5\"\ndescription = \"Demo # not a comment\"\nlicense = \"MIT\"\ndependencies = [\"requests\"]\n";
+        let (m, warnings) = parse_manifest_strict(text).unwrap();
+        assert!(warnings.is_empty());
+        validate_manifest(&m).unwrap();
+        assert_eq!(m.description.as_deref(), Some("Demo # not a comment"));
+
+        // Unknown key inside [package] is a hard error (typos must not pass).
+        let e = parse_manifest_strict(
+            "[package]\nname = \"x\"\nversion = \"1.0.0\"\nversoin = \"2\"\n",
+        )
+        .unwrap_err();
+        assert!(e.contains("unknown key 'versoin'"), "{e}");
+
+        // Duplicate keys are rejected.
+        let e =
+            parse_manifest_strict("[package]\nname = \"x\"\nname = \"y\"\nversion = \"1.0.0\"\n")
+                .unwrap_err();
+        assert!(e.contains("duplicate key 'name'"), "{e}");
+
+        // Unknown top-level table warns but still parses.
+        let (m, warnings) = parse_manifest_strict(
+            "[tool.demo]\nfoo = 1\n[package]\nname = \"x\"\nversion = \"1.0.0\"\n",
+        )
+        .unwrap();
+        assert_eq!(m.name.as_deref(), Some("x"));
+        assert!(
+            warnings.iter().any(|w| w.contains("[tool.demo]")),
+            "{warnings:?}"
+        );
+
+        // Name / version validation.
+        for bad in ["../evil", "9bad", "-bad", "a/b", "a.b", ""] {
+            let m = Manifest {
+                name: Some(bad.to_string()),
+                version: Some("1.0.0".into()),
+                ..Manifest::default()
+            };
+            assert!(
+                validate_manifest(&m).is_err(),
+                "name '{bad}' must be rejected"
+            );
+        }
+        for bad in ["1.0", "v1.0.0", "1.0.0.0", "01.0.0", "1.0.0-", ""] {
+            let m = Manifest {
+                name: Some("ok".into()),
+                version: Some(bad.to_string()),
+                ..Manifest::default()
+            };
+            assert!(
+                validate_manifest(&m).is_err(),
+                "version '{bad}' must be rejected"
+            );
+        }
+        assert!(is_valid_version("0.1.0"));
+        assert!(is_valid_version("10.20.30-rc.1"));
+
+        // Bad packages / dependencies entries.
+        let m = Manifest {
+            name: Some("ok".into()),
+            version: Some("1.0.0".into()),
+            packages: vec!["../evil".into()],
+            ..Manifest::default()
+        };
+        assert!(validate_manifest(&m).is_err());
+        let m = Manifest {
+            name: Some("ok".into()),
+            version: Some("1.0.0".into()),
+            dependencies: vec!["bad dep!".into()],
+            ..Manifest::default()
+        };
+        assert!(validate_manifest(&m).is_err());
+    }
+
+    #[test]
+    fn git_spec_rejects_dangerous_forms() {
+        for bad in [
+            "git+--upload-pack=touch /tmp/pwned",
+            "git+-cprotocol.ext.allow=always",
+            "git+ext::sh -c id",
+            "git+https://user:pass@example.com/repo.git",
+            "git+https://example.com/repo.git@-evil",
+            "git+https://example.com/repo.git@v1..2",
+            "git+https://example.com/repo.git#subdir=../escape",
+            "git+https://example.com/repo.git#subdir=/abs",
+            "git+ftp://example.com/repo.git",
+            "git+https://example.com/repo .git",
+        ] {
+            assert!(parse_git_spec(bad).is_err(), "'{bad}' must be rejected");
+        }
+        // scp-like without a ref must keep the user '@' intact.
+        let s = parse_git_spec("git+git@github.com:owner/repo.git").unwrap();
+        assert_eq!(s.url, "git@github.com:owner/repo.git");
+        assert!(s.git_ref.is_none());
+        let s = parse_git_spec("git+git@github.com:owner/repo.git@v2").unwrap();
+        assert_eq!(s.url, "git@github.com:owner/repo.git");
+        assert_eq!(s.git_ref.as_deref(), Some("v2"));
+        // ssh URL without a ref likewise.
+        let s = parse_git_spec("git+ssh://git@github.com/owner/repo.git").unwrap();
+        assert_eq!(s.url, "ssh://git@github.com/owner/repo.git");
+        assert!(s.git_ref.is_none());
+        // subdir "." (repository root) is allowed.
+        assert!(parse_git_spec("git+file:///tmp/repo#subdir=.").is_ok());
+        assert!(validate_subdir("..").is_err());
+        assert!(validate_subdir("a/../b").is_err());
+        assert!(validate_subdir("a\\b").is_err());
+    }
+
+    #[test]
+    fn install_rejects_missing_manifest_and_dry_run_writes_nothing() {
+        let root = temp_root("strict");
+        let src = root.join("nomanifest");
+        fs::create_dir_all(&src).unwrap();
+        fs::write(src.join("mod.swpl"), "fn t() -> int { return 1; }\n").unwrap();
+        let site = root.join("site-packages");
+        // Directory without swpl.toml: rejected, site untouched.
+        let e = install_path(&src, &site, false, None).unwrap_err();
+        assert!(e.contains("swpl.toml"), "{e}");
+        assert!(!site.exists());
+
+        // Bad version in manifest: rejected.
+        fs::write(
+            src.join("swpl.toml"),
+            "[package]\nname = \"demo\"\nversion = \"banana\"\n",
+        )
+        .unwrap();
+        assert!(install_path(&src, &site, false, None).is_err());
+        assert!(!site.exists());
+
+        // Declared-but-missing package: rejected.
+        fs::write(
+            src.join("swpl.toml"),
+            "[package]\nname = \"demo\"\nversion = \"1.0.0\"\npackages = [\"mod\", \"ghost\"]\n",
+        )
+        .unwrap();
+        let e = install_path(&src, &site, false, None).unwrap_err();
+        assert!(e.contains("ghost"), "{e}");
+
+        // Valid again (without the ghost): dry run succeeds, writes nothing.
+        fs::write(
+            src.join("swpl.toml"),
+            "[package]\nname = \"demo\"\nversion = \"1.0.0\"\npackages = [\"mod\"]\n",
+        )
+        .unwrap();
+        let names = install_path_opts(&src, &site, false, None, true).unwrap();
+        assert_eq!(names, vec!["mod".to_string()]);
+        assert!(
+            !site.exists(),
+            "dry run must not create the site-packages dir"
+        );
+        // Real install now works.
+        install_path(&src, &site, false, None).unwrap();
+        assert!(site.join("mod.swpl").is_file());
+
+        // Uninstall traversal is rejected.
+        assert!(uninstall("../evil", &site).is_err());
+        assert!(uninstall("a/b", &site).is_err());
+        assert!(uninstall("..", &site).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn install_rejects_symlinks() {
+        let root = temp_root("symlink");
+        let src = root.join("linkpkg");
+        fs::create_dir_all(src.join("pkg")).unwrap();
+        fs::write(
+            src.join("swpl.toml"),
+            "[package]\nname = \"linkpkg\"\nversion = \"1.0.0\"\npackages = [\"pkg\"]\n",
+        )
+        .unwrap();
+        fs::write(
+            src.join("pkg/__init__.swpl"),
+            "fn t() -> int { return 1; }\n",
+        )
+        .unwrap();
+        let outside = root.join("secret.txt");
+        fs::write(&outside, "secret\n").unwrap();
+        std::os::unix::fs::symlink(&outside, src.join("pkg/evil_link")).unwrap();
+        let site = root.join("site-packages");
+        let e = install_path(&src, &site, false, None).unwrap_err();
+        assert!(e.contains("symbolic link"), "{e}");
+        assert!(!site.join("pkg/evil_link").exists());
         fs::remove_dir_all(root).unwrap();
     }
 

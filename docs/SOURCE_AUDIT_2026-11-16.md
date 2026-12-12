@@ -1,5 +1,8 @@
 # SWPL source audit and implementation record
 
+> **Pre-public development note.** This file records internal development history from before the first public release (`v0.1.0`, Semantic Versioning). Its milestone labels, claims, and numbers describe that historical state — not the shipped compiler. For current status see `README.md`, `CHANGELOG.md`, and `docs/ROADMAP.md`.
+
+
 Audit target: `swpl_foundation_v0_1.zip`  
 Audit date: 2026-11-16  
 Scope: all 25 archive entries, including Rust source, Cargo manifests, docs, examples, and SWPL library sketches.

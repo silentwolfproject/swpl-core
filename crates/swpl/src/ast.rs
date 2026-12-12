@@ -188,3 +188,35 @@ pub enum Expr {
         else_expr: Box<Expr>,
     },
 }
+
+/// Short human description of a statement for diagnostics, naming the
+/// subject (assignment target, callee) when there is one. The quoted name
+/// doubles as the search key that lets the diagnostic renderer underline
+/// the offending source line, so keep it in single quotes.
+pub fn describe_stmt(s: &Stmt) -> String {
+    match s {
+        Stmt::Var(v) => format!("declaration of '{}'", v.name),
+        Stmt::Expr(Expr::Assign { target, .. }) => match target.as_ref() {
+            Expr::Name(n) => format!("assignment to '{n}'"),
+            Expr::Member { name, .. } => format!("assignment to field '{name}'"),
+            Expr::Index { .. } => "indexed assignment".to_string(),
+            _ => "assignment".to_string(),
+        },
+        Stmt::Expr(Expr::Call { callee, .. }) => match callee.as_ref() {
+            Expr::Name(n) => format!("call to '{n}'"),
+            Expr::Member { name, .. } => format!("call to method '{name}'"),
+            _ => "call expression".to_string(),
+        },
+        Stmt::Expr(Expr::Name(n)) => format!("read of '{n}'"),
+        Stmt::Expr(_) => "expression statement".to_string(),
+        Stmt::Return(_) => "return statement".to_string(),
+        Stmt::If { .. } => "if statement".to_string(),
+        Stmt::While { .. } => "while statement".to_string(),
+        Stmt::For { name, .. } => format!("for statement over '{name}'"),
+        Stmt::Break => "break statement".to_string(),
+        Stmt::Continue => "continue statement".to_string(),
+        Stmt::Block(_) => "block statement".to_string(),
+        Stmt::Try { .. } => "try statement".to_string(),
+        Stmt::Raise(_) => "raise statement".to_string(),
+    }
+}

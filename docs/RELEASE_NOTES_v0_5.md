@@ -1,5 +1,8 @@
 # SWPL v0.5.0 — native compiler integration slice
 
+> **Pre-public development note.** This file records internal development history from before the first public release (`v0.1.0`, Semantic Versioning). Its milestone labels, claims, and numbers describe that historical state — not the shipped compiler. For current status see `README.md`, `CHANGELOG.md`, and `docs/ROADMAP.md`.
+
+
 ## Added
 - Generic function type parameters in function declarations and typed generic instantiation.
 - Typed expression and statement HIR, with per-function inference diagnostics.

@@ -753,6 +753,22 @@ impl Checker {
                     }
                 }
                 Item::Statement(s) => {
+                    if !matches!(s, Stmt::Var(_)) {
+                        // Top-level `var` declarations are the only executable
+                        // statements allowed at module scope (they become
+                        // globals). Everything else must live inside
+                        // `fn main()`. Still type-check the statement below
+                        // so specific diagnostics (e.g. "return used outside
+                        // a function", undefined names, type mismatches) are
+                        // preserved instead of being masked by this error.
+                        self.error_help(
+                            format!(
+                                "top-level executable statements are not supported ({})",
+                                crate::ast::describe_stmt(s)
+                            ),
+                            "move executable code into fn main(); the entry point is a top-level fn main()",
+                        );
+                    }
                     self.scopes.push(HashMap::new());
                     self.stmt(s);
                     self.scopes.pop();

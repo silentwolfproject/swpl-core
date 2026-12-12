@@ -25,13 +25,14 @@ use lexer::Lexer;
 use parser::Parser;
 
 fn usage() {
-    eprintln!("SWPL v{} compiler\n\nUSAGE:\n  swpl check <file.swpl>\n  swpl ast <file.swpl>\n  swpl build <file.swpl> [--release]\n  swpl run <file.swpl> [--release] [-- <program arguments>...]\n  swpl version\n  swpl install [--prefix <dir> | --venv <dir> | -t <site-packages>] [-e] <path|git+url[@ref][#subdir=]|...>\n  swpl install -r <requirements.txt> [-e]\n  swpl uninstall [--prefix <dir> | --venv <dir>] <name>...\n  swpl list [--prefix <dir> | --venv <dir>]\n  swpl venv <directory>\n  swpl init [directory]\n  swpl pip install|uninstall|list ...   (alias)\n  swpl -m venv <directory>              (alias)", env!("CARGO_PKG_VERSION"));
+    eprintln!("SWPL v{} compiler\n\nUSAGE:\n  swpl check <file.swpl>\n  swpl ast <file.swpl>\n  swpl build <file.swpl> [--release]\n  swpl run <file.swpl> [--release] [-- <program arguments>...]\n  swpl version\n  swpl install [--prefix <dir> | --venv <dir> | -t <site-packages>] [-e] [--dry-run] <path|git+url[@ref][#subdir=]|...>\n  swpl install -r <requirements.txt> [-e] [--dry-run]\n  swpl uninstall [--prefix <dir> | --venv <dir>] <name>...\n  swpl list [--prefix <dir> | --venv <dir>]\n  swpl venv <directory>\n  swpl init [directory]\n  swpl pip install|uninstall|list ...   (alias)\n  swpl -m venv <directory>              (alias)", env!("CARGO_PKG_VERSION"));
 }
 
 struct PmOptions {
     prefix: Option<std::path::PathBuf>,
     target: Option<std::path::PathBuf>,
     editable: bool,
+    dry_run: bool,
     positional: Vec<String>,
     requirement: Option<std::path::PathBuf>,
 }
@@ -41,6 +42,7 @@ fn parse_pm_options(args: &[String]) -> PmOptions {
         prefix: None,
         target: None,
         editable: false,
+        dry_run: false,
         positional: Vec::new(),
         requirement: None,
     };
@@ -59,6 +61,8 @@ fn parse_pm_options(args: &[String]) -> PmOptions {
         };
         if arg == "-e" || arg == "--editable" {
             opts.editable = true;
+        } else if arg == "--dry-run" {
+            opts.dry_run = true;
         } else if let Some(v) = take_value("--prefix", &mut i) {
             opts.prefix = Some(v);
         } else if let Some(v) = take_value("--venv", &mut i) {
@@ -97,11 +101,17 @@ fn parse_pm_options(args: &[String]) -> PmOptions {
     opts
 }
 
-fn pm_install_spec(spec: &str, editable: bool, site: &std::path::Path) -> Result<(), String> {
-    if let Ok(git) = pm::parse_git_spec(spec) {
-        pm::install_git(&git, site, editable).map(|_| ())
-    } else {
-        pm::install_path(std::path::Path::new(spec), site, editable, None).map(|_| ())
+fn pm_install_spec(
+    spec: &str,
+    editable: bool,
+    site: &std::path::Path,
+    dry_run: bool,
+) -> Result<(), String> {
+    match pm::parse_git_spec(spec) {
+        Ok(git) => pm::install_git_opts(&git, site, editable, dry_run).map(|_| ()),
+        Err(e) if spec.starts_with("git+") => Err(e),
+        Err(_) => pm::install_path_opts(std::path::Path::new(spec), site, editable, None, dry_run)
+            .map(|_| ()),
     }
 }
 
@@ -127,7 +137,12 @@ fn pm_dispatch(command: &str, args: &[String]) -> ! {
                     }
                 };
                 for raw in text.lines() {
-                    let line = raw.split('#').next().unwrap_or("").trim();
+                    // A comment starts at " #"; a bare '#' belongs to a
+                    // git spec fragment (#subdir=...) and must survive.
+                    let line = match raw.find(" #") {
+                        Some(at) => raw[..at].trim(),
+                        None => raw.trim(),
+                    };
                     if line.is_empty() {
                         continue;
                     }
@@ -143,7 +158,7 @@ fn pm_dispatch(command: &str, args: &[String]) -> ! {
             }
             let mut failures = 0;
             for (spec, editable) in &specs {
-                if let Err(e) = pm_install_spec(spec, *editable, &site) {
+                if let Err(e) = pm_install_spec(spec, *editable, &site, opts.dry_run) {
                     cli_error(
                         format!("install '{}': {}", spec, e),
                         "check the package path or git URL, then try again",
@@ -275,7 +290,20 @@ fn cli_error(message: impl Into<String>, help: impl Into<String>) {
 }
 
 fn typed_hir_diags(messages: Vec<String>) -> Vec<Diagnostic> {
-    messages.into_iter().map(Diagnostic::error).collect()
+    messages
+        .into_iter()
+        .map(|m| {
+            // Typed HIR diagnostics are plain strings; split the
+            // "; move executable code into fn main(); ..." tail back into
+            // a proper help line so this stage renders exactly like the
+            // semantic stage's diagnostic for the same problem.
+            match m.split_once("; move executable code into fn main()") {
+                Some((msg, tail)) => Diagnostic::error(msg.to_string())
+                    .with_help(format!("move executable code into fn main(){tail}")),
+                None => Diagnostic::error(m),
+            }
+        })
+        .collect()
 }
 
 fn compile_frontend(path: &str) -> Result<ast::Module, Vec<Diagnostic>> {

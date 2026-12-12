@@ -1,3 +1,9 @@
+# --- Local working todo list (not shipped) ------------------------------------
+# TODO.local.md is the maintainer's private target list. It is deliberately
+# not tracked: it contains work-in-progress targets that must all be finished
+# before they are removed from the list (only at 100% completion).
+/TODO.local.md
+
 # --- Local development archive (not shipped) ----------------------------------
 # Internal milestone/worklog notes kept locally for provenance; distilled
 # into CHANGELOG.md for the public release.

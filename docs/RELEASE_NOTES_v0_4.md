@@ -1,5 +1,8 @@
 # SWPL v0.4.0 — compiler infrastructure milestone
 
+> **Pre-public development note.** This file records internal development history from before the first public release (`v0.1.0`, Semantic Versioning). Its milestone labels, claims, and numbers describe that historical state — not the shipped compiler. For current status see `README.md`, `CHANGELOG.md`, and `docs/ROADMAP.md`.
+
+
 This release advances the frontend/runtime architecture and does not claim a production native compiler.
 
 ## Integrated

@@ -4,6 +4,14 @@ The public C declarations are in `crates/swpl/runtime/swpl_runtime.h`; the imple
 `crates/swpl/runtime/swpl_runtime.c`. `SWPL_ABI_VERSION` is currently 4. This is an internal
 compiler/runtime ABI and is not yet a stable external FFI compatibility promise.
 
+The native backend lowers Typed HIR directly (`compile_typed_stmts` for
+function bodies; globals, signatures, result kinds, and vtable thunks
+derived from `TypedModule`). The former AST materialization bridge is
+not used by the native pipeline (tests/tooling only); unsupported
+Typed-HIR constructs are a hard error during lowering, never a silent
+fallback. The compiled C runtime object is cached content-addressed
+per user (`SWPL_CACHE_DIR`, opt-out `SWPL_NO_CACHE=1`).
+
 ## Scalar representation
 
 The current Cranelift backend uses a uniform `i64` machine value for integer values, booleans,

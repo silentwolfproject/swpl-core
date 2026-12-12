@@ -154,21 +154,23 @@ fn resolve_runtime_dir() -> Result<PathBuf, String> {
     Ok(dir)
 }
 
-/// Typed-HIR native entry point. The current backend still has an AST-shaped
-/// instruction selector, so the compatibility conversion is isolated here
-/// rather than leaking into the CLI or the semantic pipeline.
+/// Typed-HIR native entry point. The pipeline is direct: function bodies
+/// are compiled from `TypedStmt` by `compile_typed_stmts` (a hard error if a
+/// body has no Typed-HIR counterpart or uses a form without direct lowering),
+/// and every signature/global/method fact the backend needs is derived from
+/// `TypedModule` by the `native_function_descriptor` / `typed_type_expr`
+/// helpers below. There is no AST materialization bridge on this path;
+/// `typed_hir::materialize_native_ast` remains only for tests and tooling.
 pub fn build_native_from_typed_hir(
     typed_hir: &crate::typed_hir::TypedModule,
     source_path: &str,
     release: bool,
 ) -> Result<String, String> {
     crate::typed_hir::validate_native_hir(typed_hir)?;
-    let native_module = crate::typed_hir::materialize_native_ast(typed_hir)?;
-    build_native_with_hir(&native_module, typed_hir, source_path, release)
+    build_native_with_hir(typed_hir, source_path, release)
 }
 
 fn build_native_with_hir(
-    module_ast: &Module,
     typed_hir: &crate::typed_hir::TypedModule,
     source_path: &str,
     release: bool,
@@ -198,6 +200,24 @@ fn build_native_with_hir(
         .map_err(|e| format!("create object module: {e}"))?;
     let mut object = ObjectModule::new(object_builder);
     let mut strings = StringPool::new();
+
+    // Resolve the C runtime and probe optional libraries up front, then let
+    // a background thread compile (or fetch from cache) the runtime object
+    // while Cranelift lowers this program. The runtime is ~8k lines of C and
+    // dominates a cold build; overlapping it with codegen and caching the
+    // object across builds is the single biggest build-time win available.
+    // Any failure falls back to compiling the runtime source at link time.
+    let runtime_dir = resolve_runtime_dir()?;
+    let runtime_features = probe_runtime_features()?;
+    let runtime_cache_handle = if runtime_cache_dir().is_some() {
+        let dir = runtime_dir.clone();
+        let features = runtime_features.clone();
+        Some(std::thread::spawn(move || {
+            prepare_runtime_object(&dir, &features, release)
+        }))
+    } else {
+        None
+    };
 
     let class_model = ClassModel::from_typed_hir(typed_hir)?;
     let mut native_typed_functions = typed_hir.functions.clone();
@@ -299,55 +319,45 @@ fn build_native_with_hir(
     for instance in &generic_specializations {
         native_typed_functions.push(instance.lowered.clone());
     }
-    let globals: Vec<VarDecl> = module_ast
-        .items
-        .iter()
-        .filter_map(|item| match item {
-            Item::Statement(Stmt::Var(global)) => Some(global.clone()),
-            _ => None,
-        })
-        .collect();
+    // Globals come straight from Typed-HIR (the old code read them from the
+    // materialized AST, where `ty` was always `Some(ast_type(global.ty))` and
+    // `value` the converted initializer — both derivations are reproduced
+    // here from `TypedGlobal` with the same kind rules).
+    use crate::typed_hir::{Type as HirType, TypedExprKind as HirKind};
+    let globals = &typed_hir.globals;
     let global_slots: HashMap<String, GlobalSlot> = globals
         .iter()
         .enumerate()
         .map(|(index, global)| {
-            let (list_item_kind, map_key_kind, map_value_kind) = match global.ty.as_ref() {
-                Some(TypeExpr::Generic(name, args))
-                    if (name == "List" || name == "list") && args.len() == 1 =>
-                {
-                    (
-                        kind_from_type(Some(&args[0])),
-                        ValueKind::Unknown,
-                        ValueKind::Unknown,
-                    )
-                }
-                Some(TypeExpr::Generic(name, args))
-                    if (name == "Map" || name == "map") && args.len() == 2 =>
-                {
-                    (
-                        ValueKind::Unknown,
-                        kind_from_type(Some(&args[0])),
-                        kind_from_type(Some(&args[1])),
-                    )
-                }
-                _ => match global.value.as_ref() {
-                    Some(Expr::List(items)) => (
+            let (list_item_kind, map_key_kind, map_value_kind) = match &global.ty {
+                HirType::List(item) => (
+                    kind_from_typed_type(item),
+                    ValueKind::Unknown,
+                    ValueKind::Unknown,
+                ),
+                HirType::Map(key, value) => (
+                    ValueKind::Unknown,
+                    kind_from_typed_type(key),
+                    kind_from_typed_type(value),
+                ),
+                _ => match global.value.as_ref().map(|v| &v.kind) {
+                    Some(HirKind::List(items)) => (
                         items
                             .first()
-                            .map(kind_from_expr)
+                            .map(|e| kind_from_typed_type(&e.ty))
                             .unwrap_or(ValueKind::Unknown),
                         ValueKind::Unknown,
                         ValueKind::Unknown,
                     ),
-                    Some(Expr::Map(entries)) => (
+                    Some(HirKind::Map(entries)) => (
                         ValueKind::Unknown,
                         entries
                             .first()
-                            .map(|(key, _)| kind_from_expr(key))
+                            .map(|(key, _)| kind_from_typed_type(&key.ty))
                             .unwrap_or(ValueKind::Unknown),
                         entries
                             .first()
-                            .map(|(_, value)| kind_from_expr(value))
+                            .map(|(_, value)| kind_from_typed_type(&value.ty))
                             .unwrap_or(ValueKind::Unknown),
                     ),
                     _ => (ValueKind::Unknown, ValueKind::Unknown, ValueKind::Unknown),
@@ -357,17 +367,7 @@ fn build_native_with_hir(
                 global.name.clone(),
                 GlobalSlot {
                     index: index as i64,
-                    kind: global
-                        .ty
-                        .as_ref()
-                        .map(|ty| kind_from_type(Some(ty)))
-                        .unwrap_or_else(|| {
-                            global
-                                .value
-                                .as_ref()
-                                .map(kind_from_expr)
-                                .unwrap_or(ValueKind::Unknown)
-                        }),
+                    kind: kind_from_typed_type(&global.ty),
                     list_item_kind,
                     map_key_kind,
                     map_value_kind,
@@ -383,123 +383,89 @@ fn build_native_with_hir(
         }
         class_ids.insert(name.clone(), id);
     }
-    if module_ast.items.iter().any(
-        |item| matches!(item, Item::Statement(statement) if !matches!(statement, Stmt::Var(_))),
-    ) {
-        return Err("native backend requires executable statements to be inside fn main(); top-level statements are not lowered".into());
-    }
-    let mut owned_functions: Vec<Function> = module_ast
-        .items
+    // No top-level-statement guard is needed here: `TypedHIR::lower` already
+    // diagnoses every non-`var` top-level statement, and
+    // `validate_native_hir` (called by `build_native_from_typed_hir`) turns
+    // those diagnostics into a hard error before codegen starts. The old
+    // guard inspected the materialized AST, from which Typed-HIR lowering
+    // had already dropped such statements — it could never fire.
+    //
+    // Function descriptors are derived directly from Typed-HIR. Bodies are
+    // never taken from these descriptors (compilation always uses the
+    // matching `TypedFunction` body and errors if there is none); they carry
+    // only the signature facts the backend reads: name, parameter names and
+    // count, return kind, type parameters, and the async/static/property
+    // flags. Generic templates are excluded exactly as the former
+    // materialization did — only concrete functions and the discovered
+    // specializations are emitted.
+    let mut owned_functions: Vec<Function> = typed_hir
+        .functions
         .iter()
-        .filter_map(|i| {
-            if let Item::Function(f) = i {
-                Some(f.clone())
-            } else {
-                None
-            }
-        })
+        .filter(|f| f.generic_params.is_empty())
+        .map(native_function_descriptor)
         .collect();
+    for instance in &generic_specializations {
+        owned_functions.push(native_function_descriptor(&instance.lowered));
+    }
     let mut method_contexts: HashMap<String, String> = HashMap::new();
     for instance in &generic_specializations {
         if let Some((class_name, _method_name)) = instance.key.function.split_once("::") {
             method_contexts.insert(instance.symbol.clone(), class_name.to_string());
         }
     }
-    for item in &module_ast.items {
-        if let Item::Class(class) = item {
-            for member in &class.members {
-                if let ClassMember::Method(method) = member {
-                    if method.params.first().map(|p| p.name.as_str()) != Some("self") {
-                        return Err(format!(
-                            "native method '{}.{}' must declare self as its first parameter",
-                            class.name, method.name
-                        ));
-                    }
-                    let mut lowered = method.clone();
-                    lowered.name =
-                        format!("__swpl_{}_{}", mangle(&class.name), mangle(&method.name));
-                    if let Some(receiver) = lowered.params.first_mut() {
-                        receiver.ty = Some(TypeExpr::Named(class.name.clone()));
-                    }
-                    method_contexts.insert(lowered.name.clone(), class.name.clone());
-                    owned_functions.push(lowered);
-                }
+    for class in &typed_hir.classes {
+        for method in class.methods.iter().filter(|m| m.generic_params.is_empty()) {
+            if method.params.first().map(|(name, _)| name.as_str()) != Some("self") {
+                return Err(format!(
+                    "native method '{}.{}' must declare self as its first parameter",
+                    class.name, method.name
+                ));
             }
-            // Field initializers are emitted once per class (previously this
-            // ran inside the per-member loop, duplicating the function for
-            // every member of a class with initialized fields).
-            let field_initializers: Vec<Stmt> = class
-                .members
-                .iter()
-                .filter_map(|member| {
-                    if let ClassMember::Field(field) = member {
-                        // Static fields live outside instance layout (they
-                        // are initialized once as globals), so they never
-                        // appear in the per-instance fields_init body. The
-                        // Typed-HIR side already excludes them; keep the
-                        // materialized AST in lockstep so a class with only
-                        // static fields does not grow a phantom fields_init.
-                        if field.is_static {
-                            return None;
-                        }
-                        field.value.as_ref().map(|value| {
-                            Stmt::Expr(Expr::Assign {
-                                target: Box::new(Expr::Member {
-                                    object: Box::new(Expr::Name("self".into())),
-                                    name: field.name.clone(),
-                                }),
-                                op: "=".into(),
-                                value: Box::new(value.clone()),
-                            })
-                        })
-                    } else {
-                        None
-                    }
-                })
-                .collect();
-            if !field_initializers.is_empty() {
-                let name = format!("__swpl_{}_fields_init", mangle(&class.name));
-                method_contexts.insert(name.clone(), class.name.clone());
-                owned_functions.push(Function {
-                    name: name.clone(),
-                    type_params: vec![],
-                    params: vec![Parameter {
-                        name: "self".into(),
-                        ty: Some(TypeExpr::Named(class.name.clone())),
-                        default: None,
-                    }],
-                    return_type: Some(TypeExpr::Named("void".into())),
-                    body: field_initializers,
-                    is_async: false,
-                    is_static: false,
-                    is_classmethod: false,
-                    is_property: false,
-                    is_property_setter: false,
-                    is_abstract: false,
-                    decorators: Vec::new(),
-                });
+            let mut lowered = native_function_descriptor(method);
+            lowered.name = format!("__swpl_{}_{}", mangle(&class.name), mangle(&method.name));
+            if let Some(receiver) = lowered.params.first_mut() {
+                receiver.ty = Some(TypeExpr::Named(class.name.clone()));
             }
+            method_contexts.insert(lowered.name.clone(), class.name.clone());
+            owned_functions.push(lowered);
+        }
+        // Field initializers are emitted once per class when any instance
+        // field has an initializer. Static fields live in
+        // `class.static_fields` in Typed-HIR and are initialized as globals,
+        // so they never appear here; the matching typed body was already
+        // synthesized into `native_typed_functions` above.
+        if class.fields.iter().any(|field| field.value.is_some()) {
+            let name = format!("__swpl_{}_fields_init", mangle(&class.name));
+            method_contexts.insert(name.clone(), class.name.clone());
+            owned_functions.push(Function {
+                name: name.clone(),
+                type_params: vec![],
+                params: vec![Parameter {
+                    name: "self".into(),
+                    ty: Some(TypeExpr::Named(class.name.clone())),
+                    default: None,
+                }],
+                return_type: Some(TypeExpr::Named("void".into())),
+                body: Vec::new(),
+                is_async: false,
+                is_static: false,
+                is_classmethod: false,
+                is_property: false,
+                is_property_setter: false,
+                is_abstract: false,
+                decorators: Vec::new(),
+            });
         }
     }
     if !globals.is_empty() {
-        let body = globals
-            .iter()
-            .filter_map(|global| {
-                global.value.as_ref().map(|value| {
-                    Stmt::Expr(Expr::Assign {
-                        target: Box::new(Expr::Name(global.name.clone())),
-                        op: "=".into(),
-                        value: Box::new(value.clone()),
-                    })
-                })
-            })
-            .collect();
+        // Descriptor only: the typed body (one assignment per initialized
+        // global) was synthesized into `native_typed_functions` above.
         owned_functions.push(Function {
             name: "__swpl_init_globals".into(),
             type_params: vec![],
             params: vec![],
             return_type: Some(TypeExpr::Named("void".into())),
-            body,
+            body: Vec::new(),
             is_async: false,
             is_static: false,
             is_classmethod: false,
@@ -530,16 +496,12 @@ fn build_native_with_hir(
         })
         .collect();
     let mut method_result_kinds = HashMap::new();
-    for item in &module_ast.items {
-        if let Item::Class(class) = item {
-            for member in &class.members {
-                if let ClassMember::Method(method) = member {
-                    method_result_kinds.insert(
-                        (class.name.clone(), method.name.clone()),
-                        kind_from_type(method.return_type.as_ref()),
-                    );
-                }
-            }
+    for class in &typed_hir.classes {
+        for method in class.methods.iter().filter(|m| m.generic_params.is_empty()) {
+            method_result_kinds.insert(
+                (class.name.clone(), method.name.clone()),
+                kind_from_typed_type(&method.result),
+            );
         }
     }
     for f in &functions {
@@ -2250,31 +2212,18 @@ fn build_native_with_hir(
     for (class_name, info) in &class_model.classes {
         for slot in &info.vtable {
             let impl_name = &slot.implementation_class;
-            let method = module_ast.items.iter().find_map(|item| {
-                if let Item::Class(c) = item {
-                    if &c.name == impl_name {
-                        c.members.iter().find_map(|m| {
-                            if let ClassMember::Method(f) = m {
-                                if f.name == slot.name {
-                                    Some(f)
-                                } else {
-                                    None
-                                }
-                            } else {
-                                None
-                            }
-                        })
-                    } else {
-                        None
-                    }
-                } else {
-                    None
-                }
-            });
-            let Some(method) = method else { continue };
+            let param_count = typed_hir
+                .classes
+                .iter()
+                .find(|c| &c.name == impl_name)
+                .and_then(|c| c.methods.iter().find(|m| m.name == slot.name))
+                .map(|m| m.params.len());
+            let Some(param_count) = param_count else {
+                continue;
+            };
             let native = format!("__swpl_{}_{}", mangle(impl_name), mangle(&slot.name));
             let thunk = format!("swpl_thunk_{}_{}", mangle(class_name), mangle(&slot.name));
-            c.push_str(&format!("static int64_t {thunk}(SwplObject *self,const int64_t *args,size_t argc) {{ if(argc!={}){{swpl_exception_raise_named(\"TypeError\",\"native method argument count mismatch\");return 0;}} return swpl_fn_{}((int64_t)(uintptr_t)self{}); }}\n",method.params.len().saturating_sub(1),mangle(&native),if method.params.len()>1{format!(",{}",(0..method.params.len()-1).map(|i|format!("args[{i}]" )).collect::<Vec<_>>().join(","))}else{String::new()}));
+            c.push_str(&format!("static int64_t {thunk}(SwplObject *self,const int64_t *args,size_t argc) {{ if(argc!={}){{swpl_exception_raise_named(\"TypeError\",\"native method argument count mismatch\");return 0;}} return swpl_fn_{}((int64_t)(uintptr_t)self{}); }}\n",param_count.saturating_sub(1),mangle(&native),if param_count>1{format!(",{}",(0..param_count-1).map(|i|format!("args[{i}]" )).collect::<Vec<_>>().join(","))}else{String::new()}));
         }
     }
     let mut class_names: Vec<String> = class_model.classes.keys().cloned().collect();
@@ -2350,124 +2299,40 @@ fn build_native_with_hir(
     c.push_str("}\n");
     c.push_str(&format!("int main(int argc,char **argv) {{ swpl_sys_init(argc,argv); swpl_sys_set_version(\"SWPL {}\"); swpl_init_literals(); if(!swpl_global_init({})) return 1; swpl_register_classes(); if(swpl_exception_report()) return 1; {} int result=(int)swpl_user_main(); if(swpl_exception_report()) return 1; return result; }}\n",c_escape(env!("CARGO_PKG_VERSION")),globals.len(),if globals.is_empty(){String::new()}else{format!("(void)swpl_fn_{}(); if(swpl_exception_report()) return 1;",mangle("__swpl_init_globals"))}));
     fs::write(&generated_c, c).map_err(|e| format!("write generated entry: {e}"))?;
-    let runtime_dir = resolve_runtime_dir()?;
-    let runtime = runtime_dir.join("swpl_runtime.c");
+    // Collect the runtime object compiled (or loaded from cache) in parallel
+    // with codegen. On any failure this is `None` and the runtime source is
+    // compiled by this very link command, exactly as before caching existed.
+    let cached_runtime = runtime_cache_handle
+        .and_then(|handle| handle.join().ok())
+        .flatten();
     let compiler = std::env::var("CC").unwrap_or_else(|_| "cc".into());
     let mut cmd = Command::new(&compiler);
-    cmd.arg(&obj_path)
-        .arg(&generated_c)
-        .arg(&runtime)
-        .arg("-I")
-        .arg(&runtime_dir)
-        .arg("-std=c11");
-    let openssl_flags = if let (Some(cflags), Some(libs)) = (
-        std::env::var_os("SWPL_OPENSSL_CFLAGS"),
-        std::env::var_os("SWPL_OPENSSL_LIBS"),
-    ) {
-        Some((
-            cflags.to_string_lossy().into_owned(),
-            libs.to_string_lossy().into_owned(),
-        ))
-    } else {
-        let cflags = Command::new("pkg-config")
-            .args(["--cflags", "openssl"])
-            .output();
-        let libs = Command::new("pkg-config")
-            .args(["--libs", "openssl"])
-            .output();
-        match (cflags, libs) {
-            (Ok(cflags), Ok(libs)) if cflags.status.success() && libs.status.success() => Some((
-                String::from_utf8_lossy(&cflags.stdout).into_owned(),
-                String::from_utf8_lossy(&libs.stdout).into_owned(),
-            )),
-            (Err(error), _) | (_, Err(error)) if error.kind() != std::io::ErrorKind::NotFound => {
-                return Err(format!("failed to probe OpenSSL with pkg-config: {error}"));
-            }
-            _ => None,
+    cmd.arg(&obj_path).arg(&generated_c);
+    match &cached_runtime {
+        Some(object) => {
+            cmd.arg(object);
         }
-    };
-    if let Some((cflags, libs)) = openssl_flags {
-        cmd.arg("-DSWPL_WITH_OPENSSL");
-        for flag in cflags.split_whitespace().chain(libs.split_whitespace()) {
-            cmd.arg(flag);
+        None => {
+            cmd.arg(runtime_dir.join("swpl_runtime.c"));
         }
-    } else {
+    }
+    cmd.arg("-I").arg(&runtime_dir).arg("-std=c11");
+    // Feature probing ran up front (before the parallel runtime compile);
+    // only the user-facing warnings fire here, next to the link itself.
+    // Without OpenSSL/libcurl development files the corresponding builtins
+    // compile to stubs that raise at call time; HTTP/1.1 paths and every
+    // other feature keep working exactly as before.
+    if runtime_features.openssl.is_none() {
         eprintln!(
             "warning: OpenSSL development files were not found; tls_connect will report unavailable"
         );
     }
-    // libcurl backs http_request_bytes_hv (HTTP/2 + HTTP/3). Probe it the
-    // same optional way: without development files the builtin compiles to
-    // a stub that raises OSError at call time, and every HTTP/1.1 path
-    // keeps working exactly as before.
-    let libcurl_flags = if let (Some(cflags), Some(libs)) = (
-        std::env::var_os("SWPL_LIBCURL_CFLAGS"),
-        std::env::var_os("SWPL_LIBCURL_LIBS"),
-    ) {
-        Some((
-            cflags.to_string_lossy().into_owned(),
-            libs.to_string_lossy().into_owned(),
-        ))
-    } else {
-        let cflags = Command::new("pkg-config")
-            .args(["--cflags", "libcurl"])
-            .output();
-        let libs = Command::new("pkg-config")
-            .args(["--libs", "libcurl"])
-            .output();
-        match (cflags, libs) {
-            (Ok(cflags), Ok(libs)) if cflags.status.success() && libs.status.success() => Some((
-                String::from_utf8_lossy(&cflags.stdout).into_owned(),
-                String::from_utf8_lossy(&libs.stdout).into_owned(),
-            )),
-            (Err(error), _) | (_, Err(error)) if error.kind() != std::io::ErrorKind::NotFound => {
-                return Err(format!("failed to probe libcurl with pkg-config: {error}"));
-            }
-            _ => None,
-        }
-    };
-    if let Some((cflags, libs)) = libcurl_flags {
-        cmd.arg("-DSWPL_WITH_LIBCURL");
-        for flag in cflags.split_whitespace().chain(libs.split_whitespace()) {
-            cmd.arg(flag);
-        }
-    } else {
+    if runtime_features.libcurl.is_none() {
         eprintln!(
             "warning: libcurl development files were not found; http_request_bytes_hv will report unavailable (HTTP/1.1 unaffected)"
         );
     }
-    // libtcl/libtk back the native tkinter backend. Probe them the same
-    // optional way: without development files the tk_* builtins compile
-    // to stubs and tkinter stays in its headless model mode.
-    let tk_flags = if let (Some(cflags), Some(libs)) = (
-        std::env::var_os("SWPL_TK_CFLAGS"),
-        std::env::var_os("SWPL_TK_LIBS"),
-    ) {
-        Some((
-            cflags.to_string_lossy().into_owned(),
-            libs.to_string_lossy().into_owned(),
-        ))
-    } else {
-        let cflags = Command::new("pkg-config")
-            .args(["--cflags", "tk", "tcl"])
-            .output();
-        let libs = Command::new("pkg-config")
-            .args(["--libs", "tk", "tcl"])
-            .output();
-        match (cflags, libs) {
-            (Ok(cflags), Ok(libs)) if cflags.status.success() && libs.status.success() => Some((
-                String::from_utf8_lossy(&cflags.stdout).into_owned(),
-                String::from_utf8_lossy(&libs.stdout).into_owned(),
-            )),
-            _ => None,
-        }
-    };
-    if let Some((cflags, libs)) = tk_flags {
-        cmd.arg("-DSWPL_WITH_TK");
-        for flag in cflags.split_whitespace().chain(libs.split_whitespace()) {
-            cmd.arg(flag);
-        }
-    }
+    cmd.args(runtime_features.link_args());
     if release {
         cmd.arg("-O3").arg("-DNDEBUG");
     } else {
@@ -2495,6 +2360,312 @@ fn build_native_with_hir(
     }
     Ok(exe_path.display().to_string())
 }
+/// Typed-HIR `Type` → AST `TypeExpr` spelling. This is the exact mapping the
+/// former `materialize_native_ast` bridge used (`ast_type` there), so every
+/// downstream `kind_from_type` / `is_gc_pointer_type` decision is unchanged.
+fn typed_type_expr(t: &crate::typed_hir::Type) -> TypeExpr {
+    use crate::typed_hir::Type as T;
+    match t {
+        T::Int => TypeExpr::Named("int".into()),
+        T::Float => TypeExpr::Named("float".into()),
+        T::Bool => TypeExpr::Named("bool".into()),
+        T::Str => TypeExpr::Named("str".into()),
+        T::Void => TypeExpr::Named("void".into()),
+        T::None => TypeExpr::Named("None".into()),
+        T::Any | T::Var(_) => TypeExpr::Named("any".into()),
+        T::Class(n) => TypeExpr::Named(n.clone()),
+        T::List(x) => TypeExpr::Generic("List".into(), vec![typed_type_expr(x)]),
+        T::Map(k, v) => {
+            TypeExpr::Generic("Map".into(), vec![typed_type_expr(k), typed_type_expr(v)])
+        }
+        T::Range(x) => TypeExpr::Generic("Range".into(), vec![typed_type_expr(x)]),
+        T::Optional(x) => TypeExpr::Optional(Box::new(typed_type_expr(x))),
+        T::Applied(n, a) => TypeExpr::Generic(n.clone(), a.iter().map(typed_type_expr).collect()),
+        T::Function(_, _) => TypeExpr::Named("any".into()),
+    }
+}
+
+fn kind_from_typed_type(t: &crate::typed_hir::Type) -> ValueKind {
+    kind_from_type(Some(&typed_type_expr(t)))
+}
+
+/// Signature-only `Function` descriptor built from a `TypedFunction`. The
+/// body is intentionally empty: compilation always uses the matching
+/// Typed-HIR body (`compile_typed_stmts`) and hard-errors when none exists,
+/// so no AST body can leak into the native pipeline.
+fn native_function_descriptor(tf: &crate::typed_hir::TypedFunction) -> Function {
+    Function {
+        name: tf.name.clone(),
+        type_params: tf.generic_params.clone(),
+        params: tf
+            .params
+            .iter()
+            .map(|(name, ty)| Parameter {
+                name: name.clone(),
+                ty: Some(typed_type_expr(ty)),
+                default: None,
+            })
+            .collect(),
+        return_type: Some(typed_type_expr(&tf.result)),
+        body: Vec::new(),
+        is_async: tf.is_async,
+        is_static: tf.is_static,
+        is_classmethod: tf.is_classmethod,
+        is_property: tf.is_property,
+        is_property_setter: tf.is_property_setter,
+        is_abstract: tf.is_abstract,
+        decorators: tf.decorators.clone(),
+    }
+}
+
+/// Optional native libraries the C runtime can be compiled against. Probed
+/// once per build (explicit `SWPL_*_CFLAGS/LIBS` env wins over pkg-config) and
+/// shared by the parallel runtime-cache compile and the final link, so both
+/// always agree on the feature defines.
+#[derive(Clone)]
+struct RuntimeFeatures {
+    openssl: Option<(String, String)>,
+    libcurl: Option<(String, String)>,
+    tk: Option<(String, String)>,
+}
+
+fn probe_runtime_features() -> Result<RuntimeFeatures, String> {
+    fn probe(
+        env_prefix: &str,
+        pkg: &str,
+        pkg_extra: Option<&str>,
+        hard_error_label: Option<&str>,
+    ) -> Result<Option<(String, String)>, String> {
+        if let (Some(cflags), Some(libs)) = (
+            std::env::var_os(format!("SWPL_{env_prefix}_CFLAGS")),
+            std::env::var_os(format!("SWPL_{env_prefix}_LIBS")),
+        ) {
+            return Ok(Some((
+                cflags.to_string_lossy().into_owned(),
+                libs.to_string_lossy().into_owned(),
+            )));
+        }
+        let mut cflags_cmd = Command::new("pkg-config");
+        cflags_cmd.arg("--cflags").arg(pkg);
+        if let Some(extra) = pkg_extra {
+            cflags_cmd.arg(extra);
+        }
+        let mut libs_cmd = Command::new("pkg-config");
+        libs_cmd.arg("--libs").arg(pkg);
+        if let Some(extra) = pkg_extra {
+            libs_cmd.arg(extra);
+        }
+        let cflags = cflags_cmd.output();
+        let libs = libs_cmd.output();
+        match (cflags, libs) {
+            (Ok(c), Ok(l)) if c.status.success() && l.status.success() => Ok(Some((
+                String::from_utf8_lossy(&c.stdout).into_owned(),
+                String::from_utf8_lossy(&l.stdout).into_owned(),
+            ))),
+            (Err(error), _) | (_, Err(error)) if error.kind() != std::io::ErrorKind::NotFound => {
+                match hard_error_label {
+                    Some(label) => Err(format!("failed to probe {label} with pkg-config: {error}")),
+                    None => Ok(None),
+                }
+            }
+            _ => Ok(None),
+        }
+    }
+    Ok(RuntimeFeatures {
+        openssl: probe("OPENSSL", "openssl", None, Some("OpenSSL"))?,
+        libcurl: probe("LIBCURL", "libcurl", None, Some("libcurl"))?,
+        tk: probe("TK", "tk", Some("tcl"), None)?,
+    })
+}
+
+impl RuntimeFeatures {
+    /// `-D…` plus CFLAGS tokens for compiling (not linking) the runtime:
+    /// library flags (`-lssl`) are meaningless during `-c` and belong to the
+    /// final link command only.
+    fn compile_args(&self) -> Vec<String> {
+        let mut args = Vec::new();
+        if let Some((cflags, _)) = &self.openssl {
+            args.push("-DSWPL_WITH_OPENSSL".to_string());
+            args.extend(cflags.split_whitespace().map(str::to_string));
+        }
+        if let Some((cflags, _)) = &self.libcurl {
+            args.push("-DSWPL_WITH_LIBCURL".to_string());
+            args.extend(cflags.split_whitespace().map(str::to_string));
+        }
+        if let Some((cflags, _)) = &self.tk {
+            args.push("-DSWPL_WITH_TK".to_string());
+            args.extend(cflags.split_whitespace().map(str::to_string));
+        }
+        args
+    }
+
+    /// Everything the link command needs: defines plus CFLAGS and LIBS.
+    fn link_args(&self) -> Vec<String> {
+        let mut args = Vec::new();
+        for (define, flags) in [
+            ("-DSWPL_WITH_OPENSSL", &self.openssl),
+            ("-DSWPL_WITH_LIBCURL", &self.libcurl),
+            ("-DSWPL_WITH_TK", &self.tk),
+        ] {
+            if let Some((cflags, libs)) = flags {
+                args.push(define.to_string());
+                args.extend(
+                    cflags
+                        .split_whitespace()
+                        .chain(libs.split_whitespace())
+                        .map(str::to_string),
+                );
+            }
+        }
+        args
+    }
+}
+
+/// Per-user directory for cached runtime objects. Honors `SWPL_CACHE_DIR`
+/// (explicit override) and `SWPL_NO_CACHE` (opt out entirely); otherwise the
+/// platform cache dir (`$XDG_CACHE_HOME`/`~/.cache`, `~/Library/Caches`, or
+/// `%LOCALAPPDATA%`) plus a `swpl` subdirectory.
+fn runtime_cache_dir() -> Option<PathBuf> {
+    if std::env::var_os("SWPL_NO_CACHE").is_some() {
+        return None;
+    }
+    if let Some(dir) = std::env::var_os("SWPL_CACHE_DIR") {
+        return Some(PathBuf::from(dir));
+    }
+    let base = if cfg!(windows) {
+        std::env::var_os("LOCALAPPDATA").map(PathBuf::from)?
+    } else if cfg!(target_os = "macos") {
+        PathBuf::from(std::env::var_os("HOME")?).join("Library/Caches")
+    } else {
+        match std::env::var_os("XDG_CACHE_HOME") {
+            Some(dir) if !dir.is_empty() => PathBuf::from(dir),
+            _ => PathBuf::from(std::env::var_os("HOME")?).join(".cache"),
+        }
+    };
+    Some(base.join("swpl"))
+}
+
+fn fnv1a_update(mut hash: u64, bytes: &[u8]) -> u64 {
+    for &byte in bytes {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
+/// Compile the C runtime to a content-addressed object in the cache (or
+/// reuse the cached object), returning the object to link. Runs on a
+/// background thread overlapped with Cranelift codegen. Every input that
+/// can change the resulting object is hashed: runtime source and header
+/// bytes, compiler identity (path and `--version` banner), optimization
+/// flags, target OS/arch, and feature defines/CFLAGS. Any failure returns
+/// `None` and the caller compiles the runtime source at link time instead,
+/// so caching can never break a build that worked before.
+fn prepare_runtime_object(
+    runtime_dir: &Path,
+    features: &RuntimeFeatures,
+    release: bool,
+) -> Option<PathBuf> {
+    let cache_dir = runtime_cache_dir()?;
+    if let Err(error) = fs::create_dir_all(&cache_dir) {
+        eprintln!("warning: runtime cache directory unavailable ({error}); compiling runtime at link time");
+        return None;
+    }
+    let runtime_c = runtime_dir.join("swpl_runtime.c");
+    let runtime_h = runtime_dir.join("swpl_runtime.h");
+    let (c_bytes, h_bytes) = match (fs::read(&runtime_c), fs::read(&runtime_h)) {
+        (Ok(c), Ok(h)) => (c, h),
+        _ => return None,
+    };
+    let compiler = std::env::var("CC").unwrap_or_else(|_| "cc".into());
+    let version_banner = Command::new(&compiler)
+        .arg("--version")
+        .output()
+        .map(|out| {
+            let text = String::from_utf8_lossy(&out.stdout).into_owned();
+            let text = if text.is_empty() {
+                String::from_utf8_lossy(&out.stderr).into_owned()
+            } else {
+                text
+            };
+            text.lines().next().unwrap_or("").to_string()
+        })
+        .unwrap_or_default();
+    let opt_args: &[&str] = if release {
+        &["-O3", "-DNDEBUG"]
+    } else {
+        &["-O1", "-g"]
+    };
+    let compile_args = features.compile_args();
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for part in [
+        &c_bytes[..],
+        b"\xff",
+        &h_bytes[..],
+        b"\xff",
+        compiler.as_bytes(),
+        b"\xff",
+        version_banner.as_bytes(),
+        b"\xff",
+        std::env::consts::OS.as_bytes(),
+        b"\xff",
+        std::env::consts::ARCH.as_bytes(),
+    ] {
+        hash = fnv1a_update(hash, part);
+        hash = fnv1a_update(hash, b"\xff");
+    }
+    for arg in opt_args
+        .iter()
+        .copied()
+        .chain(compile_args.iter().map(String::as_str))
+    {
+        hash = fnv1a_update(hash, arg.as_bytes());
+        hash = fnv1a_update(hash, b"\xff");
+    }
+    let object_name = format!("swpl_runtime-{hash:016x}.o");
+    let cached = cache_dir.join(&object_name);
+    if let Ok(meta) = fs::metadata(&cached) {
+        if meta.is_file() && meta.len() > 0 {
+            return Some(cached);
+        }
+    }
+    let tmp = cache_dir.join(format!(".{object_name}.{}.tmp", std::process::id()));
+    let mut cmd = Command::new(&compiler);
+    cmd.arg("-c")
+        .arg(&runtime_c)
+        .arg("-I")
+        .arg(runtime_dir)
+        .arg("-std=c11")
+        .args(&compile_args)
+        .args(opt_args)
+        .arg("-o")
+        .arg(&tmp);
+    match cmd.output() {
+        Ok(out) if out.status.success() => {}
+        Ok(out) => {
+            eprintln!(
+                "warning: runtime cache compile failed ({}); compiling runtime at link time\n{}",
+                out.status,
+                String::from_utf8_lossy(&out.stderr)
+            );
+            let _ = fs::remove_file(&tmp);
+            return None;
+        }
+        Err(error) => {
+            eprintln!(
+                "warning: runtime cache compile could not run '{compiler}': {error}; compiling runtime at link time"
+            );
+            return None;
+        }
+    }
+    match fs::rename(&tmp, &cached) {
+        Ok(()) => Some(cached),
+        // A concurrent build may have won the rename (or the platform
+        // refuses to overwrite). The temp object is complete and linkable.
+        Err(_) => Some(tmp),
+    }
+}
+
 fn is_gc_pointer_type(t: Option<&TypeExpr>) -> bool {
     match t {
         Some(TypeExpr::Named(n)) => !matches!(
@@ -2753,17 +2924,6 @@ fn type_expr_is_any_collection(ty: &TypeExpr) -> bool {
         TypeExpr::Generic(n, a) if (n == "List" || n == "list") && a.len() == 1 => is_any(&a[0]),
         TypeExpr::Generic(n, a) if (n == "Map" || n == "map") && a.len() == 2 => is_any(&a[1]),
         _ => false,
-    }
-}
-fn kind_from_expr(expr: &Expr) -> ValueKind {
-    match expr {
-        Expr::Literal(Literal::Int(_)) => ValueKind::Int,
-        Expr::Literal(Literal::Float(_)) => ValueKind::Float,
-        Expr::Literal(Literal::Bool(_)) => ValueKind::Bool,
-        Expr::Literal(Literal::Str(_)) => ValueKind::Str,
-        Expr::List(_) => ValueKind::List,
-        Expr::Map(_) => ValueKind::Map,
-        _ => ValueKind::Unknown,
     }
 }
 fn map_key_kind(t: Option<&TypeExpr>) -> ValueKind {

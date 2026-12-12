@@ -196,6 +196,8 @@ if [ -x "$ROOT/examples/v07/build/finally_control_flow" ]; then run "$ROOT/examp
 if [ -x "$ROOT/examples/v07/build/finally_exception" ]; then run "$ROOT/examples/v07/build/finally_exception"; fi
 if [ -x "$ROOT/examples/build/native_classes_end_to_end" ]; then run "$ROOT/examples/build/native_classes_end_to_end"; fi
 run bash scripts/test-package-manager.sh
+run bash scripts/test-small-to-large.sh
+run bash scripts/test-installer.sh
 printf '\n===== DIAGNOSTIC RUN COMPLETE =====\n' | tee -a "$LOG"
 printf 'Log file: %s\n' "$LOG"
 if [ "$FAILURES" -ne 0 ]; then printf 'FAILED COMMANDS: %s\n' "$FAILURES" | tee -a "$LOG"; exit 1; fi

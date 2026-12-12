@@ -6648,7 +6648,9 @@ void *swpl_base64_decode(int64_t text_id){
 /* release. Randomness fails closed (getrandom / /dev/urandom /       */
 /* rand_s) -- never the legacy xorshift generator used for WS masks.  */
 /* ------------------------------------------------------------------ */
-#if defined(__linux__) && !defined(_WIN32)
+/* getrandom() is used only on glibc Linux: bionic declares it only for
+ * newer Android APIs, so Android falls through to /dev/urandom below. */
+#if defined(__linux__) && !defined(__ANDROID__) && !defined(_WIN32)
 #include <sys/random.h>
 #endif
 #if defined(_WIN32)
@@ -6660,7 +6662,7 @@ static void swpl_crypto_wipe(void *ptr,size_t length){
 }
 static int swpl_crypto_secure_random(unsigned char *out,size_t count){
   size_t got=0;
-#if defined(__linux__) && !defined(_WIN32)
+#if defined(__linux__) && !defined(__ANDROID__) && !defined(_WIN32)
   while(got<count){
     ssize_t n=getrandom(out+got,count-got,0);
     if(n<0){if(errno==EINTR)continue;break;}

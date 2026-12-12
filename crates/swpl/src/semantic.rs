@@ -12,6 +12,8 @@ enum Ty {
     Float,
     Bool,
     Str,
+    /// Opaque native address (`ptr`); see `typed_hir::Type::Ptr`.
+    Ptr,
     Void,
     None,
     Any,
@@ -36,10 +38,11 @@ impl Ty {
                     Ty::GenericVar(n.clone())
                 } else {
                     match n.as_str() {
-                        "int" => Ty::Int,
-                        "float" => Ty::Float,
+                        "int" | "i32" | "i64" | "u32" | "u64" => Ty::Int,
+                        "float" | "f64" | "f32" => Ty::Float,
                         "bool" => Ty::Bool,
                         "str" | "string" => Ty::Str,
+                        "ptr" => Ty::Ptr,
                         "void" => Ty::Void,
                         "any" => Ty::Any,
                         "None" | "none" => Ty::None,
@@ -70,6 +73,7 @@ impl Ty {
             Ty::Float => "float".into(),
             Ty::Bool => "bool".into(),
             Ty::Str => "str".into(),
+            Ty::Ptr => "ptr".into(),
             Ty::Void => "void".into(),
             Ty::None => "None".into(),
             Ty::Any => "any".into(),
@@ -166,6 +170,8 @@ fn accepts_with_bases(expected: &Ty, actual: &Ty, bases: &HashMap<String, String
     }
     match (expected, actual) {
         (Ty::Float, Ty::Int) => true,
+        // `None` is the null pointer; plain ints are not (ffi_cast_ptr).
+        (Ty::Ptr, Ty::None) => true,
         (Ty::Optional(a), b) => {
             **a == *b || **a == Ty::Any || matches!(b, Ty::None) || accepts_with_bases(a, b, bases)
         }
@@ -256,7 +262,8 @@ fn builtin_result_ty(name: &str) -> Option<Ty> {
         | "os_getpid" | "sys_argc" | "time_unix_ns" | "time_monotonic_ns" | "str_to_int"
         | "ws_connect" | "ws_accept" | "ws_poll" | "ws_last_close_code" | "time_mktime"
         | "random_int_range" | "ord" | "int" | "hash" | "id" | "gc_collect" | "gc_live_objects"
-        | "os_system" | "os_popen_exit" => Ty::Int,
+        | "os_system" | "os_popen_exit" | "ffi_load_int" | "ffi_cast_int" | "os_exec_argv"
+        | "os_process_wait" | "os_spawn_argv" => Ty::Int,
         "str_contains"
         | "str_starts_with"
         | "str_ends_with"
@@ -286,6 +293,9 @@ fn builtin_result_ty(name: &str) -> Option<Ty> {
         | "tk_unregister_widget"
         | "env_present"
         | "env_unset"
+        | "os_process_write"
+        | "os_process_kill"
+        | "file_write_bytes"
         | "all"
         | "any"
         | "callable"
@@ -301,6 +311,7 @@ fn builtin_result_ty(name: &str) -> Option<Ty> {
         | "json_dump_indent"
         | "json_type_of"
         | "bytes_to_str"
+        | "bytes_to_str_lossy"
         | "env_get"
         | "os_getcwd"
         | "sys_argv"
@@ -330,6 +341,9 @@ fn builtin_result_ty(name: &str) -> Option<Ty> {
         | "ascii"
         | "type"
         | "type_of"
+        | "ffi_read_cstr"
+        | "os_popen_argv"
+        | "os_process_read_line"
         | "format" => Ty::Str,
         "str_to_float" | "time_unix_s" | "time_monotonic_s" | "random_float" | "math_sin"
         | "float" | "round" | "math_cos" | "math_tan" | "math_asin" | "math_acos" | "math_atan"
@@ -337,6 +351,7 @@ fn builtin_result_ty(name: &str) -> Option<Ty> {
         | "math_log10" | "math_log2" | "math_pow" => Ty::Float,
         "str_split" | "re_find_all" | "re_groups" | "re_split" | "os_listdir" => list_of(Ty::Str),
         "str_to_bytes"
+        | "file_read_bytes"
         | "ws_recv_bytes"
         | "http_request_bytes"
         | "http_request_bytes_h"
@@ -368,6 +383,9 @@ fn builtin_result_ty(name: &str) -> Option<Ty> {
         | "list_clear"
         | "list_sort"
         | "list_reverse_inplace" => Ty::Void,
+        "ffi_null" | "ffi_alloc_int" | "ffi_alloc_ptr" | "ffi_alloc_bytes" | "ffi_load_ptr"
+        | "ffi_cast_ptr" | "addr_of" => Ty::Ptr,
+        "ffi_store_int" | "ffi_store_ptr" | "ffi_write_cstr" | "ffi_free" => Ty::Void,
         "list_copy" => list_of(Ty::Any),
         "divmod" | "set" | "frozenset" => list_of(Ty::Any),
         "enumerate" | "zip" => list_of(list_of(Ty::Any)),
@@ -777,7 +795,52 @@ impl Checker {
             }
         }
     }
+    /// FFI contract for `extern fn`: top-level only, scalar signature.
+    /// Allowed boundary spellings: int/i32/i64/u32/u64, float/f64/f32,
+    /// bool, str, ptr (return also `void`). Codegen marshals exactly
+    /// these; anything else would need a struct/collection ABI first.
+    fn validate_extern(&mut self, f: &Function, class: Option<&str>) {
+        if class.is_some() {
+            self.error(format!(
+                "extern methods are not supported yet ('{}.{}'); declare `extern fn` at top level and wrap it in a method",
+                class.unwrap_or("?"),
+                f.name
+            ));
+            return;
+        }
+        if !f.type_params.is_empty() {
+            self.error(format!("extern function '{}' cannot be generic", f.name));
+        }
+        const PARAM_OK: [&str; 11] = [
+            "int", "i32", "i64", "u32", "u64", "float", "f64", "f32", "bool", "str", "ptr",
+        ];
+        for p in &f.params {
+            let ok = matches!(&p.ty, Some(TypeExpr::Named(n)) if PARAM_OK.contains(&n.as_str()))
+                && p.default.is_none();
+            if !ok {
+                self.error(format!(
+                    "extern parameter '{}' of '{}' must have a scalar FFI type (int, i32, i64, u32, u64, float, f64, f32, bool, str, ptr) and no default",
+                    p.name, f.name
+                ));
+            }
+        }
+        let ret_ok = match &f.return_type {
+            None => true,
+            Some(TypeExpr::Named(n)) => PARAM_OK.contains(&n.as_str()) || n == "void",
+            _ => false,
+        };
+        if !ret_ok {
+            self.error(format!(
+                "extern function '{}' must return a scalar FFI type (int, i32, i64, u32, u64, float, f64, f32, bool, str, ptr, void)",
+                f.name
+            ));
+        }
+    }
     fn check_function(&mut self, f: &Function, class: Option<&str>) {
+        if f.is_extern {
+            self.validate_extern(f, class);
+            return;
+        }
         if f.is_async && class.is_some() {
             self.error(format!(
                 "async methods are not supported yet ('{}.{}'); use a top-level async fn",
@@ -1451,6 +1514,31 @@ impl Checker {
                             .map(|b| b.ty.clone());
                         if let Some(t) = found {
                             t
+                        } else if name != "__getattr__" {
+                            // Generic fallback (Python `__getattr__`):
+                            // a class may define
+                            // `fn __getattr__(self, name: str) -> T` and
+                            // unknown member reads lower to
+                            // `recv.__getattr__("name")` in Typed-HIR.
+                            // Declared fields/properties/methods above
+                            // always win, exactly like Python.
+                            let fallback = self
+                                .classes
+                                .get(&c)
+                                .and_then(|m| m.get("__getattr__"))
+                                .map(|b| b.ty.clone());
+                            match fallback {
+                                Some(Ty::Function(params, result))
+                                    if params.len() == 2
+                                        && matches!(params[1], Ty::Str | Ty::Any) =>
+                                {
+                                    *result
+                                }
+                                _ => {
+                                    self.member_error(&c.clone(), name);
+                                    Ty::Unknown
+                                }
+                            }
                         } else {
                             self.member_error(&c.clone(), name);
                             Ty::Unknown

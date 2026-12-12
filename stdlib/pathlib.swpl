@@ -477,11 +477,11 @@ class Path {
     }
 
     fn read_bytes(self) -> List<int> {
-        return str_to_bytes(self.read_text());
+        return file_read_bytes(self.raw);
     }
 
     fn write_bytes(self, data: List<int>) -> bool {
-        return write_text(self.raw, bytes_to_str(data));
+        return file_write_bytes(self.raw, data);
     }
 
     static fn cwd() -> Path {

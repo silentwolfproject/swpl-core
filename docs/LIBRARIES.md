@@ -189,3 +189,22 @@ always require one.
 5. Verify locally before publishing:
    `swpl install --dry-run git+<url>@<tag>`, then a real install into a
    throwaway venv (`swpl venv /tmp/v && /tmp/v/bin/swpl install …`).
+6. Ship a `LICENSE` file (MIT for SWPL's own companion libraries)
+   and set `license = "MIT"` in `swpl.toml` to match.
+
+## Companion library repositories (`swpl-*`)
+
+Each SWPL companion library is its own git repository named
+`swpl-<import-name>` under the project owner (for example
+`silentwolfproject/swpl-requests`), while the *import* name stays the
+familiar Python-ecosystem one (`import requests`). The core repo
+(`swpl-core`) never vendors library sources — `libraries/*` is
+gitignored except `libraries/README.md`, which indexes the ecosystem.
+
+Current companion libraries: `swpl-requests`, `swpl-bs4`,
+`swpl-selenium`, `swpl-rich`, `swpl-numpy`, `swpl-customtkinter`,
+`swpl-database`, `swpl-excel`, `swpl-pdf`. The last three are the
+proof set for the generic foundation (see `docs/FOUNDATION.md`):
+pure-SWPL libraries built only on core primitives — FFI
+(`database`), stdlib `zipfile` + XML scanning (`excel`), and
+bytes/file I/O (`pdf`) — with zero library-specific core changes.

@@ -71,8 +71,16 @@ impl Parser {
     pub fn parse_module(mut self) -> Result<Module, Vec<Diagnostic>> {
         let mut items = Vec::new();
         while !self.check(&K::Eof) {
-            let result = if self.check(&K::Import) || self.check(&K::From) {
-                self.parse_import().map(Item::Import)
+            if self.check(&K::Import) || self.check(&K::From) {
+                // `import a, b.c as ab` yields one ImportDecl per entry.
+                match self.parse_import() {
+                    Ok(decls) => items.extend(decls.into_iter().map(Item::Import)),
+                    Err(e) => return Err(vec![e]),
+                }
+                continue;
+            }
+            let result = if self.check(&K::Extern) {
+                self.parse_extern_decl()
             } else if self.check(&K::At)
                 || self.check(&K::Async)
                 || self.check(&K::Fn)
@@ -173,31 +181,123 @@ impl Parser {
         Ok(Item::Function(f))
     }
 
-    fn parse_import(&mut self) -> Result<ImportDecl, Diagnostic> {
-        if self.eat(&K::Import) {
-            let mut level: u32 = 0;
+    fn string_literal(&mut self, what: &str) -> Result<String, Diagnostic> {
+        let token = self.advance();
+        match token.kind {
+            K::Str(s) => Ok(s),
+            _ => Err(Diagnostic::at(
+                &format!("expected string literal for {what}"),
+                token.line,
+                token.column,
+            )),
+        }
+    }
+
+    /// `extern fn name(p: ty, ...) [-> ty] [link "lib"] [as "c_name"]`
+    /// Generic FFI declaration: no body is parsed (or allowed); semantic
+    /// analysis validates the scalar signature and codegen emits a C
+    /// wrapper. `link`/`as` are contextual identifiers, not keywords.
+    fn parse_extern_decl(&mut self) -> Result<Item, Diagnostic> {
+        self.advance(); // `extern`
+        self.expect(&K::Fn, "expected 'fn' after 'extern'")?;
+        let name = self.ident()?;
+        self.expect(&K::LParen, "expected '(' after extern function name")?;
+        let mut params = Vec::new();
+        if !self.check(&K::RParen) {
             loop {
-                if self.eat(&K::DotDot) {
-                    level += 2;
-                } else if self.eat(&K::Dot) {
-                    level += 1;
+                let pname = self.ident()?;
+                let ty = if self.eat(&K::Colon) {
+                    Some(self.parse_type()?)
                 } else {
+                    None
+                };
+                if self.check(&K::Eq) {
+                    return Err(Diagnostic::at(
+                        "extern parameters cannot have default values",
+                        self.current().line,
+                        self.current().column,
+                    ));
+                }
+                params.push(Parameter {
+                    name: pname,
+                    ty,
+                    default: None,
+                });
+                if !self.eat(&K::Comma) {
                     break;
                 }
             }
-            let module = self.parse_path()?;
-            let alias = if self.eat(&K::As) {
-                Some(self.ident()?)
+        }
+        self.expect(&K::RParen, "expected ')' after extern parameters")?;
+        let return_type = if self.eat(&K::Arrow) {
+            Some(self.parse_type()?)
+        } else {
+            None
+        };
+        let mut extern_lib = None;
+        let mut extern_name = None;
+        loop {
+            if matches!(self.kind(), K::Ident(s) if s.as_str() == "link") {
+                self.advance();
+                extern_lib = Some(self.string_literal("extern link library")?);
+            } else if self.eat(&K::As) {
+                extern_name = Some(self.string_literal("extern C symbol name")?);
             } else {
-                None
-            };
+                break;
+            }
+        }
+        self.terminator();
+        Ok(Item::Function(Function {
+            name,
+            type_params: Vec::new(),
+            params,
+            return_type,
+            body: Vec::new(),
+            is_async: false,
+            is_static: false,
+            is_classmethod: false,
+            is_property: false,
+            is_property_setter: false,
+            is_abstract: false,
+            is_extern: true,
+            extern_lib,
+            extern_name,
+            decorators: Vec::new(),
+        }))
+    }
+
+    fn parse_import(&mut self) -> Result<Vec<ImportDecl>, Diagnostic> {
+        if self.eat(&K::Import) {
+            let mut decls = Vec::new();
+            loop {
+                let mut level: u32 = 0;
+                loop {
+                    if self.eat(&K::DotDot) {
+                        level += 2;
+                    } else if self.eat(&K::Dot) {
+                        level += 1;
+                    } else {
+                        break;
+                    }
+                }
+                let module = self.parse_path()?;
+                let alias = if self.eat(&K::As) {
+                    Some(self.ident()?)
+                } else {
+                    None
+                };
+                decls.push(ImportDecl {
+                    module,
+                    names: vec![],
+                    alias,
+                    level,
+                });
+                if !self.eat(&K::Comma) {
+                    break;
+                }
+            }
             self.terminator();
-            Ok(ImportDecl {
-                module,
-                names: vec![],
-                alias,
-                level,
-            })
+            Ok(decls)
         } else {
             self.expect(&K::From, "expected 'from'")?;
             let mut level: u32 = 0;
@@ -241,12 +341,12 @@ impl Parser {
                 self.expect(&K::RParen, "expected ')' after imported names")?;
             }
             self.terminator();
-            Ok(ImportDecl {
+            Ok(vec![ImportDecl {
                 module,
                 names,
                 alias: None,
                 level,
-            })
+            }])
         }
     }
     fn parse_path(&mut self) -> Result<Vec<String>, Diagnostic> {
@@ -303,6 +403,9 @@ impl Parser {
             is_property: false,
             is_property_setter: false,
             is_abstract: false,
+            is_extern: false,
+            extern_lib: None,
+            extern_name: None,
             decorators: Vec::new(),
         })
     }
@@ -354,6 +457,12 @@ impl Parser {
                     value,
                     is_static: is_static_kw,
                 }));
+            } else if self.check(&K::Extern) {
+                return Err(Diagnostic::at(
+                    "extern fn is top-level only; declare it outside the class and wrap it in a method",
+                    self.current().line,
+                    self.current().column,
+                ));
             } else {
                 return Err(Diagnostic::at(
                     "expected class field or method",

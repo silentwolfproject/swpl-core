@@ -258,6 +258,7 @@ impl ClassModel {
                 T::Float => TypeExpr::Named("float".into()),
                 T::Bool => TypeExpr::Named("bool".into()),
                 T::Str => TypeExpr::Named("str".into()),
+                T::Ptr => TypeExpr::Named("ptr".into()),
                 T::Void => TypeExpr::Named("void".into()),
                 T::None => TypeExpr::Named("None".into()),
                 T::Any | T::Var(_) => TypeExpr::Named("any".into()),

@@ -24,7 +24,7 @@ run() {
 }
 export RUST_MIN_STACK="${RUST_MIN_STACK:-134217728}"
 # Third-party libraries (libraries/, not stdlib) -- see libraries/README.md.
-export SWPL_PATH="${SWPL_PATH:+$SWPL_PATH:}$ROOT/libraries/requests:$ROOT/libraries/rich:$ROOT/libraries/bs4:$ROOT/libraries/numpy:$ROOT/libraries/selenium:$ROOT/libraries/customtkinter"
+export SWPL_PATH="${SWPL_PATH:+$SWPL_PATH:}$ROOT/libraries/requests:$ROOT/libraries/rich:$ROOT/libraries/bs4:$ROOT/libraries/numpy:$ROOT/libraries/selenium:$ROOT/libraries/customtkinter:$ROOT/libraries/database:$ROOT/libraries/excel:$ROOT/libraries/pdf"
 run cargo test --workspace
 run cargo build --workspace
 SWPL="$ROOT/target/debug/swpl"
@@ -52,6 +52,18 @@ for ex in customtkinter_probe customtkinter_gui selenium_probe rich_console bs4_
   fi
 done
 run "$SWPL" run examples/v07/collections_python_surface.swpl
+for ex in foundation_zip foundation_excel foundation_pdf; do
+  run "$SWPL" run "examples/v07/$ex.swpl"
+done
+# FFI examples link libsqlite3; skip cleanly where it is absent.
+if ldconfig -p 2>/dev/null | grep -q libsqlite3 || [ -e /usr/lib/libsqlite3.so ] || [ -e /usr/lib64/libsqlite3.so ]; then
+  for ex in foundation_database foundation_ffi_process; do
+    run "$SWPL" run "examples/v07/$ex.swpl"
+  done
+else
+  step "foundation_database/foundation_ffi_process (skipped: libsqlite3 not found)"
+fi
+run bash scripts/test-requests-bs4-snippet.sh "$SWPL"
 run "$SWPL" run examples/v07/python_batch2.swpl
 run "$SWPL" run examples/pkg_demo/main.swpl
 if [ -f examples/v07/requests_live.swpl ]; then

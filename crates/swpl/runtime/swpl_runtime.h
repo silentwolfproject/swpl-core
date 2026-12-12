@@ -37,6 +37,7 @@ double swpl_sqrt_f64(double x); int64_t swpl_floor_i64_from_f64(double x); int64
 void *swpl_list_new(void); void swpl_list_push(void *list,int64_t value); int64_t swpl_list_pop(void *list); int64_t swpl_list_len(void *list); int64_t swpl_list_get(void *list,int64_t index); void swpl_list_set(void *list,int64_t index,int64_t value); void *swpl_range_list(int64_t start,int64_t end,int64_t inclusive); void *swpl_map_new(void); void swpl_map_set(void *map,int64_t key,int64_t value); int64_t swpl_map_get(void *map,int64_t key); int64_t swpl_map_contains(void *map,int64_t key); int64_t swpl_map_remove(void *map,int64_t key); void swpl_map_set_str(void *map,int64_t key_id,int64_t value); int64_t swpl_map_get_str(void *map,int64_t key_id); int64_t swpl_map_contains_str(void *map,int64_t key_id); int64_t swpl_map_remove_str(void *map,int64_t key_id); int64_t swpl_map_len(void *map); int64_t swpl_map_key_at(void *map,int64_t index);
 char *swpl_input_line(void); int64_t swpl_len(const char *value);
 int64_t swpl_read_text_id(int64_t path_id); int64_t swpl_write_text_ids(int64_t path_id,int64_t text_id);
+void *swpl_file_read_bytes_ids(int64_t path_id); int64_t swpl_file_write_bytes_ids(int64_t path_id,void *data);
 int64_t swpl_append_text_ids(int64_t path_id,int64_t text_id); int64_t swpl_file_exists_id(int64_t path_id);
 int64_t swpl_file_open_ids(int64_t path_id,int64_t mode_id); int64_t swpl_file_read(int64_t handle,int64_t count);
 int64_t swpl_file_readline(int64_t handle); int64_t swpl_file_write(int64_t handle,int64_t text_id);
@@ -68,10 +69,22 @@ int64_t swpl_ws_is_closed(int64_t ws);
 int64_t swpl_ws_last_close_code(int64_t ws);
 int64_t swpl_ws_accept_key_id(int64_t key_id);
 void *swpl_http_request_ids(int64_t method_id,int64_t url_id,void *body,int64_t timeout_ms,int64_t ca_file_id);
-int64_t swpl_bytes_to_str(void *data); void *swpl_str_to_bytes(int64_t text_id);
+int64_t swpl_bytes_to_str(void *data); void *swpl_str_to_bytes(int64_t text_id); int64_t swpl_bytes_to_str_lossy(void *data);
 int64_t swpl_remove_file_id(int64_t path_id); int64_t swpl_file_size_id(int64_t path_id); int64_t swpl_is_dir_id(int64_t path_id); int64_t swpl_copy_file_ids(int64_t source_id,int64_t target_id); int64_t swpl_env_get_id(int64_t name_id);
 int64_t swpl_env_set_ids(int64_t name_id,int64_t value_id); int64_t swpl_env_exists_id(int64_t name_id); int64_t swpl_env_unset_id(int64_t name_id);
 int64_t swpl_os_system_id(int64_t command_id); int64_t swpl_os_popen_id(int64_t command_id); int64_t swpl_os_popen_exit(void);
+/* FFI helpers backing `extern fn` marshaling and the `ffi_*` builtins.
+   Pointers cross the boundary as int64_t addresses (0 == NULL). */
+const char *swpl_ffi_cstr(int64_t id); int64_t swpl_ffi_intern(const char *value);
+int64_t swpl_ffi_null(void); int64_t swpl_ffi_cast(int64_t value);
+int64_t swpl_ffi_alloc_int(int64_t value); int64_t swpl_ffi_alloc_ptr(int64_t value); int64_t swpl_ffi_alloc_bytes(int64_t count); void swpl_ffi_free(int64_t ptr);
+int64_t swpl_ffi_load_int(int64_t ptr); void swpl_ffi_store_int(int64_t ptr,int64_t value);
+int64_t swpl_ffi_load_ptr(int64_t ptr); void swpl_ffi_store_ptr(int64_t ptr,int64_t value);
+int64_t swpl_ffi_read_cstr(int64_t ptr); void swpl_ffi_write_cstr(int64_t ptr,int64_t text_id);
+/* Shell-free argv process execution (fork/execvp on POSIX). */
+int64_t swpl_os_exec_argv(void *argv); int64_t swpl_os_popen_argv(void *argv); int64_t swpl_os_spawn_argv(void *argv);
+int64_t swpl_os_process_read_line(int64_t handle); int64_t swpl_os_process_write(int64_t handle,int64_t text_id);
+int64_t swpl_os_process_wait(int64_t handle); int64_t swpl_os_process_kill(int64_t handle);
 int64_t swpl_os_getcwd_id(void); int64_t swpl_os_getpid(void); int64_t swpl_os_mkdir_id(int64_t path_id); int64_t swpl_os_chdir_id(int64_t path_id); int64_t swpl_os_rmdir_id(int64_t path_id); int64_t swpl_os_rename_ids(int64_t old_id,int64_t new_id);
 int64_t swpl_time_unix_ns(void); int64_t swpl_time_monotonic_ns(void); int64_t swpl_time_sleep_ms(int64_t milliseconds);
 int64_t swpl_int_to_str_id(int64_t value); int64_t swpl_float_to_str_id(double value); int64_t swpl_str_to_int_id(int64_t text_id); double swpl_str_to_float(int64_t text_id); int64_t swpl_str_to_int_base_id(int64_t text_id,int64_t base); int64_t swpl_any_to_int_base_id(int64_t value,int64_t base);

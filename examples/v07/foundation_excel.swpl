@@ -1,0 +1,26 @@
+# Foundation proof: .xlsx write/read in pure SWPL -- the stdlib
+# `zipfile` STORE container plus XML string scanning (libraries/excel).
+# Writes foundation_out.xlsx, reads it back, removes it.
+# Prints EXCEL_OK on success.
+from excel import Workbook, Sheet, load
+
+fn main() {
+    var wb: Workbook = Workbook();
+    var s: Sheet = wb.add_sheet("Data");
+    s.append_row(["id", "name"]);
+    s.append_row(["42", "swpl"]);
+    s.set_cell(2, 1, "sparse");
+    var s2: Sheet = wb.add_sheet("Second");
+    s2.append_row(["only"]);
+    assert(wb.save("foundation_out.xlsx"));
+
+    var wb2: Workbook = load("foundation_out.xlsx");
+    assert(wb2.sheet_count() == 2);
+    var a: Sheet = wb2.sheet_at(0);
+    assert(a.name == "Data");
+    assert(a.rows[1][0] == "42" and a.rows[1][1] == "swpl");
+    assert(a.cell(2, 1) == "sparse");
+    assert(wb2.sheet_at(1).cell(0, 0) == "only");
+    remove_file("foundation_out.xlsx");
+    print("EXCEL_OK");
+}

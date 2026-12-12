@@ -569,3 +569,70 @@ functions, classes, modules, exceptions — while making every type, block,
 and effect explicit. That explicitness is the migration: once the braces
 and types are in, the program you wrote is the program that ships.
 
+
+## Foundation updates: FFI, processes, bytes, and zip
+
+### Reaching native libraries: `extern fn` (FFI)
+
+Python leans on C extensions; SWPL's equivalent is a generic FFI
+declaration — no per-library compiler support:
+
+```swpl
+extern fn sqlite3_open(filename: str, ppDb: ptr) -> int link "sqlite3"
+extern fn sqlite3_exec(db: ptr, sql: str, cb: ptr, arg: ptr, err: ptr) -> int link "sqlite3"
+```
+
+- Boundary types are scalars only: `int/i32/i64/u32/u64`,
+  `float/f64/f32`, `bool`, `str`, `ptr` (and `void` return). A
+  generated C wrapper marshals SWPL's i64 slots (floats ride as f64
+  bits) to real C types; `str` crosses as NUL-terminated `char*`
+  (string-id ↔ `const char*` via runtime helpers), `ptr` is the raw
+  address (`ffi_null()` is NULL).
+- `link "sqlite3"` appends `-lsqlite3` to the link; `as "c_name"`
+  renames the C symbol. Out-parameters use `ffi_alloc_ptr`/
+  `ffi_alloc_int` cells or `addr_of(local)`; read/write them with
+  `ffi_load_ptr`/`ffi_store_int`/… and release with `ffi_free`.
+- The `database` companion library is exactly this, wrapped
+  DB-API-style — see `docs/FOUNDATION.md`.
+
+### Processes without a shell
+
+`os_system`/`os_popen` keep Python's shell-string convenience (and
+its injection risk). The safe foundation primitives take argv lists
+and never involve a shell — metacharacters are inert data:
+
+```swpl
+var out: str = os_popen_argv(["python3", "-c", "print(1+1)"]);  // "2\n"
+var h: int = os_spawn_argv(["cat"]);                            // piped stdin/stdout
+os_process_write(h, "hello\n");
+var line: str = os_process_read_line(h);                        // "hello"
+os_process_kill(h);
+var code: int = os_process_wait(h);                             // 143 (SIGTERM)
+```
+
+### Bytes are `List<int>`, text is UTF-8 — keep them apart
+
+`file_write_bytes(path, data)`/`file_read_bytes(path)` move raw
+`List<int>` (values 0..255) losslessly, NUL bytes included — this is
+how PNGs/PDFs/archives round-trip byte-identical. `str` I/O is
+UTF-8 text; `bytes_to_str_lossy` is for display only (invalid bytes
+and NUL become U+FFFD). Rule of thumb: if it came from the network
+or disk as binary, stay in `List<int>` until you mean text.
+
+### ZIP is stdlib now
+
+`import zipfile` (stdlib) reads/writes STORE entries with pure-SWPL
+CRC-32 — enough to carry `.xlsx`/`.docx` containers, which the
+`excel` library builds on. DEFLATE is the known next primitive
+(gaps list in `docs/FOUNDATION.md`).
+
+### Snippet-shaped code that just works
+
+The canonical combined snippet — comma imports, aliased from-import,
+`with` session, parsed response text — is regression-locked in
+`examples/v07/requests_bs4_snippet.swpl` +
+`scripts/test-requests-bs4-snippet.sh` (localhost fixture, `check`/
+`run`/`build` parity, byte-identical binary downloads). Python-idiom
+soup access (`soup.p.get_text()`, `soup.div.text`) works through the
+generic `__getattr__` fallback; the one deliberate divergence is
+`__exit__(exc)` taking a single argument.

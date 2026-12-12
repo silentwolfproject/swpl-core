@@ -220,3 +220,8 @@ Native builtins backing these modules are registered in `stdlib.rs`
 `codegen.rs` (direct lowering), and the C runtime — new builtins must be
 added at all of those sites. `input_prompt(prompt)` also lives at the
 native layer next to `input()`.
+- `zipfile.swpl` provides ZIP archive reading/writing (STORE entries,
+  pure-SWPL CRC-32) modeled on Python's `zipfile`: `ZipFile(path, "w"/"r")`
+  with `writestr`/`write`/`read`/`read_text`/`namelist`/`close`, plus
+  `crc32(data)`. It is the container primitive under `.xlsx` support
+  (see `libraries/excel`); DEFLATE compression is a known gap.

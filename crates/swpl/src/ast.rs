@@ -58,6 +58,12 @@ pub struct Function {
     pub is_property_setter: bool,
     /// `@abstractmethod`: subclasses must override; the class itself is abstract.
     pub is_abstract: bool,
+    /// `extern fn`: no SWPL body; the call binds to a native C symbol.
+    /// `extern_lib` is the link library (`link "sqlite3"`), `extern_name`
+    /// overrides the C symbol (`as "c_name"`), defaulting to `name`.
+    pub is_extern: bool,
+    pub extern_lib: Option<String>,
+    pub extern_name: Option<String>,
     /// Remaining user decorators (built-ins are consumed into the flags above).
     pub decorators: Vec<Decorator>,
 }

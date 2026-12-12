@@ -620,12 +620,45 @@ mod v07_syntax_foundation_tests {
     }
 
     #[test]
+    fn parses_comma_separated_imports() {
+        // Python-style `import a, b.c as ab, d;` must yield one decl each.
+        let m = Parser::new(
+            Lexer::new("import mod_a, net.http as http, mod_c;\nfn main() { print(1); }")
+                .tokenize()
+                .unwrap(),
+        )
+        .parse_module()
+        .unwrap();
+        let mods: Vec<Vec<String>> = m
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Import(d) => Some(d.module.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            mods,
+            vec![
+                vec!["mod_a".to_string()],
+                vec!["net".to_string(), "http".to_string()],
+                vec!["mod_c".to_string()]
+            ]
+        );
+        let alias = m.items.iter().find_map(|i| match i {
+            Item::Import(d) if d.module.len() == 2 => d.alias.clone(),
+            _ => None,
+        });
+        assert_eq!(alias.as_deref(), Some("http"));
+    }
+
+    #[test]
     fn parses_typed_except_alias_else_finally_and_raise() {
         let src = r#"fn work() { try { raise ValueError("bad"); } except ValueError as err { print(err); } else { print("ok"); } finally { print("cleanup"); } }"#;
         let m = Parser::new(Lexer::new(src).tokenize().unwrap())
             .parse_module()
             .unwrap();
-        let Item::Function(f) = &m.items[0] else {
+        let crate::ast::Item::Function(f) = &m.items[0] else {
             panic!("expected function")
         };
         let Stmt::Try {
@@ -660,7 +693,7 @@ mod v07_syntax_foundation_tests {
         let m = Parser::new(Lexer::new(src).tokenize().unwrap())
             .parse_module()
             .unwrap();
-        let Item::Function(f) = &m.items[0] else {
+        let crate::ast::Item::Function(f) = &m.items[0] else {
             panic!("expected function")
         };
         let Stmt::Var(decl) = &f.body[0] else {
@@ -676,7 +709,7 @@ mod v07_syntax_foundation_tests {
         let m = Parser::new(Lexer::new(src).tokenize().unwrap())
             .parse_module()
             .unwrap();
-        let Item::Function(f) = &m.items[0] else {
+        let crate::ast::Item::Function(f) = &m.items[0] else {
             panic!("expected function")
         };
         assert!(matches!(f.body[1], Stmt::If { .. }));
@@ -688,7 +721,7 @@ mod v07_syntax_foundation_tests {
         let m = Parser::new(Lexer::new(src).tokenize().unwrap())
             .parse_module()
             .unwrap();
-        let Item::Function(f) = &m.items[0] else {
+        let crate::ast::Item::Function(f) = &m.items[0] else {
             panic!("expected function")
         };
         let Stmt::Block(stmts) = &f.body[0] else {
@@ -752,6 +785,32 @@ mod typed_hir_materialization_tests {
         );
     }
     use crate::ast::Item;
+
+    #[test]
+    fn getattr_fallback_lowers_unknown_members_to_a_call() {
+        // Python `__getattr__`: unknown member reads on a class that
+        // defines `fn __getattr__(self, name: str) -> T` type-check and
+        // lower to `recv.__getattr__("name")`; declared fields win.
+        let source = r#"class Bag { var title: str; fn __init__(self) { self.title = "declared"; } fn __getattr__(self, name: str) -> str { return "dyn:" + name; } } fn main() { var b = Bag(); var a: str = b.title; var c: str = b.missing; print(a); print(c); }"#;
+        let parsed = Parser::new(Lexer::new(source).tokenize().unwrap())
+            .parse_module()
+            .unwrap();
+        assert!(crate::semantic::validate(&parsed).is_ok());
+        let hir = typed_hir::lower(&parsed);
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+        let rebuilt = typed_hir::materialize_ast(&hir).unwrap();
+        let text = format!("{:?}", rebuilt.items);
+        assert!(
+            text.contains("__getattr__"),
+            "unknown member must lower to a __getattr__ call: {text}"
+        );
+        // Without `__getattr__`, the same access stays an error.
+        let bare = r#"class Bag2 { var title: str; fn __init__(self) { self.title = "x"; } } fn main() { var b = Bag2(); print(b.missing); }"#;
+        let parsed2 = Parser::new(Lexer::new(bare).tokenize().unwrap())
+            .parse_module()
+            .unwrap();
+        assert!(crate::semantic::validate(&parsed2).is_err());
+    }
 }
 
 #[cfg(test)]
@@ -848,5 +907,150 @@ mod typed_class_hir_tests {
         let model = crate::class_model::ClassModel::build(&parsed).unwrap();
         let owner = &model.classes["Owner"];
         assert_eq!(owner.pointer_offsets, vec![0, 8, 16, 24, 32]);
+    }
+
+    fn parse_and_validate(src: &str) -> Result<(), String> {
+        let tokens = Lexer::new(src).tokenize().map_err(|e| format!("{e:?}"))?;
+        let module = Parser::new(tokens).parse_module().map_err(|es| {
+            format!(
+                "parse: {}",
+                es.iter()
+                    .map(|d| d.message.clone())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            )
+        })?;
+        crate::semantic::validate(&module).map_err(|ds| {
+            ds.iter()
+                .map(|d| d.message.clone())
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+    }
+
+    #[test]
+    fn extern_fn_parses_with_link_and_as() {
+        let src = r#"
+            extern fn sqlite3_open(filename: str, pp_db: ptr) -> int link "sqlite3"
+            extern fn renamed(x: i32) -> f32 link "mylib" as "c_renamed"
+            fn main() { }
+        "#;
+        let tokens = Lexer::new(src).tokenize().unwrap();
+        let module = Parser::new(tokens).parse_module().unwrap();
+        assert_eq!(module.items.len(), 3);
+        match &module.items[0] {
+            crate::ast::Item::Function(f) => {
+                assert!(f.is_extern);
+                assert_eq!(f.extern_lib.as_deref(), Some("sqlite3"));
+                assert_eq!(f.extern_name, None);
+                assert_eq!(f.params.len(), 2);
+                assert!(f.body.is_empty());
+            }
+            other => panic!("expected extern function, got {other:?}"),
+        }
+        match &module.items[1] {
+            crate::ast::Item::Function(f) => {
+                assert!(f.is_extern);
+                assert_eq!(f.extern_lib.as_deref(), Some("mylib"));
+                assert_eq!(f.extern_name.as_deref(), Some("c_renamed"));
+            }
+            other => panic!("expected extern function, got {other:?}"),
+        }
+        assert!(parse_and_validate(src).is_ok());
+    }
+
+    #[test]
+    fn extern_fn_rejects_non_scalar_and_class_signatures() {
+        // Collection parameter: not marshalable across the C boundary.
+        let err =
+            parse_and_validate("extern fn bad(xs: List<int>) -> int link \"x\" fn main() { }")
+                .unwrap_err();
+        assert!(err.contains("scalar FFI type"), "got: {err}");
+        // Class-typed return.
+        let err =
+            parse_and_validate("extern fn bad() -> Widget link \"x\" fn main() { }").unwrap_err();
+        assert!(err.contains("scalar FFI type"), "got: {err}");
+        // Parameter without a type cannot be marshaled.
+        let err =
+            parse_and_validate("extern fn bad(x) -> int link \"x\" fn main() { }").unwrap_err();
+        assert!(err.contains("scalar FFI type"), "got: {err}");
+    }
+
+    #[test]
+    fn extern_fn_rejects_defaults_and_class_body() {
+        let tokens = Lexer::new("extern fn bad(x: int = 1) -> int link \"x\"")
+            .tokenize()
+            .unwrap();
+        let err = Parser::new(tokens).parse_module().unwrap_err();
+        let err_text = err
+            .iter()
+            .map(|d| d.message.clone())
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(
+            err_text.contains("cannot have default values"),
+            "got: {err_text}"
+        );
+        // extern inside a class is rejected by semantic validation
+        // (parser may accept the syntax inside class bodies; the error
+        // must name the restriction either way).
+        let src = "class C { extern fn m(x: int) -> int link \"x\" } fn main() { }";
+        let tokens = Lexer::new(src).tokenize().unwrap();
+        match Parser::new(tokens).parse_module() {
+            Err(es) => {
+                let text = es
+                    .iter()
+                    .map(|d| d.message.clone())
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                assert!(
+                    text.contains("extern"),
+                    "parse error must mention extern: {text}"
+                );
+            }
+            Ok(module) => {
+                let err = crate::semantic::validate(&module)
+                    .map_err(|ds| {
+                        ds.iter()
+                            .map(|d| d.message.clone())
+                            .collect::<Vec<_>>()
+                            .join("\n")
+                    })
+                    .unwrap_err();
+                assert!(err.contains("extern"), "got: {err}");
+            }
+        }
+    }
+
+    #[test]
+    fn ffi_and_process_builtins_are_catalogued() {
+        for name in [
+            "ffi_null",
+            "ffi_alloc_int",
+            "ffi_alloc_ptr",
+            "ffi_alloc_bytes",
+            "ffi_free",
+            "ffi_load_int",
+            "ffi_store_int",
+            "ffi_load_ptr",
+            "ffi_store_ptr",
+            "ffi_read_cstr",
+            "ffi_write_cstr",
+            "ffi_cast_ptr",
+            "ffi_cast_int",
+            "addr_of",
+            "os_exec_argv",
+            "os_popen_argv",
+            "os_spawn_argv",
+            "os_process_read_line",
+            "os_process_write",
+            "os_process_wait",
+            "os_process_kill",
+            "file_read_bytes",
+            "file_write_bytes",
+            "bytes_to_str_lossy",
+        ] {
+            assert!(crate::stdlib::is_builtin(name), "missing builtin {name}");
+        }
     }
 }

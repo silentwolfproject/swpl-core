@@ -1,0 +1,280 @@
+# ZIP archives, modeled on Python's `zipfile` module but stored-only:
+# entries are written with compression method 0 (STORE) and read back
+# from method 0 entries, which is all that formats like .xlsx/.docx/
+# .odt need -- they are payload containers, and most readers (Excel
+# included) accept stored entries. CRC-32 is computed here in pure
+# SWPL (bitwise, table-free), so this module needs no new core
+# primitive: it is built entirely on List<int> bytes.
+#
+#     var z: ZipFile = ZipFile("book.xlsx", "w");
+#     z.writestr("xl/workbook.xml", "<workbook/>");
+#     z.write("docProps/core.xml", str_to_bytes("<cp/>"));
+#     z.close();
+#
+#     var r: ZipFile = ZipFile("book.xlsx", "r");
+#     var names: List<str> = r.namelist();
+#     var xml: str = r.read_text("xl/workbook.xml");
+#
+# Reading verifies each entry's CRC-32; a mismatch yields an empty
+# byte list (loud failure would need exceptions at every call site,
+# and empty is unambiguous for non-empty entries).
+
+fn crc32(data: List<int>) -> int {
+    var crc: int = 4294967295;
+    var i: int = 0;
+    while i < len(data) {
+        crc = crc ^ (data[i] & 255);
+        var bit: int = 0;
+        while bit < 8 {
+            if (crc & 1) != 0 {
+                crc = (crc >> 1) ^ 3988292384;
+            } else {
+                crc = crc >> 1;
+            }
+            bit += 1;
+        }
+        i += 1;
+    }
+    return (crc ^ 4294967295) & 4294967295;
+}
+
+fn _zip_u16(out: List<int>, value: int) -> void {
+    list_append(out, value & 255);
+    list_append(out, (value >> 8) & 255);
+}
+
+fn _zip_u32(out: List<int>, value: int) -> void {
+    list_append(out, value & 255);
+    list_append(out, (value >> 8) & 255);
+    list_append(out, (value >> 16) & 255);
+    list_append(out, (value >> 24) & 255);
+}
+
+fn _zip_rd16(data: List<int>, pos: int) -> int {
+    return (data[pos] & 255) | ((data[pos + 1] & 255) << 8);
+}
+
+fn _zip_rd32(data: List<int>, pos: int) -> int {
+    return (data[pos] & 255) | ((data[pos + 1] & 255) << 8) | ((data[pos + 2] & 255) << 16) | ((data[pos + 3] & 255) << 24);
+}
+
+fn _zip_slice(data: List<int>, start: int, length: int) -> List<int> {
+    var out: List<int> = [];
+    var i: int = 0;
+    while i < length {
+        list_append(out, data[start + i]);
+        i += 1;
+    }
+    return out;
+}
+
+fn _zip_extend(out: List<int>, extra: List<int>) -> void {
+    var i: int = 0;
+    while i < len(extra) {
+        list_append(out, extra[i]);
+        i += 1;
+    }
+}
+
+# DOS date for 2024-01-01 00:00:00 -- fixed so archives are byte-stable.
+var _ZIP_DOSTIME: int = 0;
+var _ZIP_DOSDATE: int = 22561;
+
+class ZipReader {
+    var names: List<str>;
+    var datas: List<List<int> >;
+
+    fn __init__(self, data: List<int>) {
+        self.names = [];
+        self.datas = [];
+        var pos: int = 0;
+        var n: int = len(data);
+        while pos + 4 <= n {
+            var sig: int = _zip_rd32(data, pos);
+            if sig == 67324752 {
+                # Local file header PK\003\004; method must be STORE.
+                if pos + 30 > n {
+                    return;
+                }
+                var method: int = _zip_rd16(data, pos + 8);
+                var crc: int = _zip_rd32(data, pos + 14);
+                var comp_size: int = _zip_rd32(data, pos + 18);
+                var name_len: int = _zip_rd16(data, pos + 26);
+                var extra_len: int = _zip_rd16(data, pos + 28);
+                var data_start: int = pos + 30 + name_len + extra_len;
+                if data_start + comp_size > n {
+                    return;
+                }
+                var name_bytes: List<int> = _zip_slice(data, pos + 30, name_len);
+                var payload: List<int> = _zip_slice(data, data_start, comp_size);
+                if method == 0 and crc32(payload) == crc {
+                    list_append(self.names, bytes_to_str(name_bytes));
+                    list_append(self.datas, payload);
+                }
+                pos = data_start + comp_size;
+            } else {
+                # Central directory (PK\001\002) or end record
+                # (PK\005\006): sequential local parsing is done.
+                return;
+            }
+        }
+    }
+
+    fn namelist(self) -> List<str> {
+        return self.names;
+    }
+
+    fn read(self, name: str) -> List<int> {
+        var i: int = 0;
+        while i < len(self.names) {
+            if self.names[i] == name {
+                return self.datas[i];
+            }
+            i += 1;
+        }
+        return [];
+    }
+
+    fn read_text(self, name: str) -> str {
+        return bytes_to_str_lossy(self.read(name));
+    }
+}
+
+class ZipFile {
+    var path: str;
+    var mode: str;
+    var names: List<str>;
+    var datas: List<List<int> >;
+    var reader: ZipReader;
+
+    fn __init__(self, path: str, mode: str) {
+        self.path = path;
+        self.mode = mode;
+        self.names = [];
+        self.datas = [];
+        self.reader = ZipReader([]);
+        if mode == "r" {
+            self.reader = ZipReader(file_read_bytes(path));
+            self.names = self.reader.names;
+            self.datas = self.reader.datas;
+        }
+    }
+
+    fn writestr(self, name: str, text: str) -> void {
+        list_append(self.names, name);
+        list_append(self.datas, str_to_bytes(text));
+    }
+
+    fn write(self, name: str, data: List<int>) -> void {
+        list_append(self.names, name);
+        list_append(self.datas, data);
+    }
+
+    fn namelist(self) -> List<str> {
+        return self.names;
+    }
+
+    fn read(self, name: str) -> List<int> {
+        var i: int = 0;
+        while i < len(self.names) {
+            if self.names[i] == name {
+                return self.datas[i];
+            }
+            i += 1;
+        }
+        return [];
+    }
+
+    fn read_text(self, name: str) -> str {
+        return bytes_to_str_lossy(self.read(name));
+    }
+
+    fn to_bytes(self) -> List<int> {
+        var out: List<int> = [];
+        var central: List<int> = [];
+        var i: int = 0;
+        while i < len(self.names) {
+            var name_bytes: List<int> = str_to_bytes(self.names[i]);
+            var payload: List<int> = self.datas[i];
+            var crc: int = crc32(payload);
+            var offset: int = len(out);
+            # Local file header.
+            list_append(out, 80);
+            list_append(out, 75);
+            list_append(out, 3);
+            list_append(out, 4);
+            _zip_u16(out, 20);
+            _zip_u16(out, 0);
+            _zip_u16(out, 0);
+            _zip_u16(out, _ZIP_DOSTIME);
+            _zip_u16(out, _ZIP_DOSDATE);
+            _zip_u32(out, crc);
+            _zip_u32(out, len(payload));
+            _zip_u32(out, len(payload));
+            _zip_u16(out, len(name_bytes));
+            _zip_u16(out, 0);
+            _zip_extend(out, name_bytes);
+            _zip_extend(out, payload);
+            # Central directory entry.
+            list_append(central, 80);
+            list_append(central, 75);
+            list_append(central, 1);
+            list_append(central, 2);
+            _zip_u16(central, 20);
+            _zip_u16(central, 20);
+            _zip_u16(central, 0);
+            _zip_u16(central, 0);
+            _zip_u16(central, _ZIP_DOSTIME);
+            _zip_u16(central, _ZIP_DOSDATE);
+            _zip_u32(central, crc);
+            _zip_u32(central, len(payload));
+            _zip_u32(central, len(payload));
+            _zip_u16(central, len(name_bytes));
+            _zip_u16(central, 0);
+            _zip_u16(central, 0);
+            _zip_u16(central, 0);
+            _zip_u16(central, 0);
+            _zip_u32(central, 0);
+            _zip_u32(central, offset);
+            _zip_extend(central, name_bytes);
+            i += 1;
+        }
+        var cd_offset: int = len(out);
+        _zip_extend(out, central);
+        # End of central directory.
+        list_append(out, 80);
+        list_append(out, 75);
+        list_append(out, 5);
+        list_append(out, 6);
+        _zip_u16(out, 0);
+        _zip_u16(out, 0);
+        _zip_u16(out, len(self.names));
+        _zip_u16(out, len(self.names));
+        _zip_u32(out, len(central));
+        _zip_u32(out, cd_offset);
+        _zip_u16(out, 0);
+        return out;
+    }
+
+    fn close(self) -> bool {
+        if self.mode == "w" {
+            return file_write_bytes(self.path, self.to_bytes());
+        }
+        return true;
+    }
+}
+
+# Convenience one-shot writer: parallel name/data lists, STORE entries.
+fn zip_write(path: str, names: List<str>, datas: List<List<int> >) -> bool {
+    var z: ZipFile = ZipFile(path, "w");
+    var i: int = 0;
+    while i < len(names) {
+        z.write(names[i], datas[i]);
+        i += 1;
+    }
+    return z.close();
+}
+
+fn zip_read_all(path: str) -> ZipReader {
+    return ZipReader(file_read_bytes(path));
+}

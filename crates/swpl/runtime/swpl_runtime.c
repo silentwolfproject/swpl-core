@@ -62,6 +62,7 @@ typedef SOCKET SwplSocket;
 #include <arpa/inet.h>
 #include <netinet/tcp.h>
 #include <sys/time.h>
+#include <signal.h>
 #include <fcntl.h>
 #include <sys/select.h>
 #include <sys/wait.h>
@@ -1290,6 +1291,50 @@ if(swpl_winsock_started)WSACleanup();
 int64_t swpl_read_text_id(int64_t path_id){const char*path=swpl_string_lookup(path_id);if(!path)return -1;FILE*f=fopen(path,"rb");if(!f)return -1;if(fseek(f,0,SEEK_END)!=0){fclose(f);return -1;}long end=ftell(f);if(end<0||fseek(f,0,SEEK_SET)!=0){fclose(f);return -1;}size_t size=(size_t)end;char*buf=(char*)malloc(size+1);if(!buf){fclose(f);return -1;}size_t got=fread(buf,1,size,f);int failed=ferror(f);fclose(f);if(failed||got!=size){free(buf);return -1;}buf[size]='\0';return swpl_string_store_owned_len(buf,size);}
 static int64_t swpl_write_mode(int64_t path_id,int64_t text_id,const char*mode){const char*path=swpl_string_lookup(path_id);const char*text=swpl_string_lookup(text_id);if(!path||!text)return 0;FILE*f=fopen(path,mode);if(!f)return 0;size_t n=strlen(text);size_t written=fwrite(text,1,n,f);int close_status=fclose(f);return written==n&&close_status==0?1:0;}
 int64_t swpl_write_text_ids(int64_t p,int64_t t){return swpl_write_mode(p,t,"wb");}
+/* Binary-safe file I/O: bytes are carried as List<int> values 0..255, so
+   arbitrary files (images, PDFs, archives) round-trip 1:1 including NUL
+   bytes -- unlike the text path, which is UTF-8 validated. */
+void *swpl_file_read_bytes_ids(int64_t path_id){
+  const char *path=swpl_string_lookup(path_id);
+  void *list=swpl_list_new();
+  if(!list)return NULL;
+  if(!path){swpl_exception_raise_named("ValueError","read_bytes expects a valid path string");return list;}
+  FILE *f=fopen(path,"rb");
+  if(!f){swpl_exception_raise_named("OSError","unable to open file for binary read");return list;}
+  unsigned char chunk[8192];
+  size_t got;
+  while((got=fread(chunk,1,sizeof(chunk),f))>0){
+    for(size_t i=0;i<got;i++){
+      swpl_list_push(list,(int64_t)chunk[i]);
+      if(swpl_exception_pending()){fclose(f);return list;}
+    }
+  }
+  int failed=ferror(f);
+  fclose(f);
+  if(failed){swpl_exception_raise_named("OSError","binary file read failed");}
+  return list;
+}
+int64_t swpl_file_write_bytes_ids(int64_t path_id,void *data){
+  const char *path=swpl_string_lookup(path_id);
+  SwplNativeList *bytes=swpl_find_native_list(data);
+  if(!path){swpl_exception_raise_named("ValueError","write_bytes expects a valid path string");return 0;}
+  if(!bytes){swpl_exception_raise_named("TypeError","write_bytes expects a native byte list");return 0;}
+  /* Validate everything BEFORE opening, so a bad value can never truncate
+     an existing file. */
+  for(size_t i=0;i<bytes->len;i++){
+    int64_t value=bytes->items[i];
+    if(value<0||value>255){swpl_exception_raise_named("ValueError","byte values must be in 0..255");return 0;}
+  }
+  FILE *f=fopen(path,"wb");
+  if(!f){swpl_exception_raise_named("OSError","unable to open file for binary write");return 0;}
+  int ok=1;
+  for(size_t i=0;i<bytes->len;i++){
+    if(fputc((int)bytes->items[i],f)==EOF){ok=0;break;}
+  }
+  if(fclose(f)!=0)ok=0;
+  if(!ok){swpl_exception_raise_named("OSError","binary file write failed");return 0;}
+  return 1;
+}
 int64_t swpl_append_text_ids(int64_t p,int64_t t){return swpl_write_mode(p,t,"ab");}
 int64_t swpl_file_exists_id(int64_t path_id){const char*path=swpl_string_lookup(path_id);if(!path)return 0;FILE*f=fopen(path,"rb");if(!f)return 0;fclose(f);return 1;}
 int64_t swpl_remove_file_id(int64_t path_id){const char*path=swpl_string_lookup(path_id);return path&&remove(path)==0?1:0;}
@@ -1354,6 +1399,269 @@ int64_t swpl_os_popen_id(int64_t command_id){
   return swpl_string_store_owned(buf);
 }
 int64_t swpl_os_popen_exit(void){return swpl_last_popen_exit;}
+
+/* ---- Generic FFI support -------------------------------------------------
+   `extern fn` declarations marshal scalars at the C boundary (see the
+   wrappers codegen generates); these helpers cover the two things C
+   cannot do itself: SWPL string id <-> const char*, and opaque
+   cells/buffers for out-parameters and native-owned handles. Pointer
+   values are SWPL `ptr` = the raw address in an i64 slot (0 == NULL).
+   Lifetime rule: ffi_alloc_* memory is caller-owned -- release it with
+   ffi_free once the native side is done with it. */
+const char *swpl_ffi_cstr(int64_t id){
+  const char *value=swpl_string_lookup(id);
+  if(!value){swpl_exception_raise_named("ValueError","invalid string identifier in FFI call");return "";}
+  return value;
+}
+int64_t swpl_ffi_intern(const char *value){
+  if(!value)return -1;
+  return swpl_string_store_borrowed_len(value,strlen(value));
+}
+int64_t swpl_ffi_null(void){return 0;}
+int64_t swpl_ffi_cast(int64_t value){return value;}
+static void *swpl_ffi_require(int64_t ptr,const char *what){
+  if(!ptr){swpl_exception_raise_named("ValueError",what);return NULL;}
+  return (void *)(uintptr_t)(uint64_t)ptr;
+}
+int64_t swpl_ffi_alloc_int(int64_t value){
+  int64_t *cell=(int64_t *)malloc(sizeof(int64_t));
+  if(!cell){swpl_exception_raise_named("MemoryError","unable to allocate FFI int cell");return 0;}
+  *cell=value;
+  return (int64_t)(uintptr_t)cell;
+}
+int64_t swpl_ffi_alloc_ptr(int64_t value){
+  void **cell=(void **)malloc(sizeof(void *));
+  if(!cell){swpl_exception_raise_named("MemoryError","unable to allocate FFI pointer cell");return 0;}
+  *cell=(void *)(uintptr_t)(uint64_t)value;
+  return (int64_t)(uintptr_t)cell;
+}
+int64_t swpl_ffi_alloc_bytes(int64_t count){
+  if(count<0){swpl_exception_raise_named("ValueError","ffi_alloc_bytes expects a non-negative size");return 0;}
+  void *buffer=calloc((size_t)(count?count:1),1);
+  if(!buffer){swpl_exception_raise_named("MemoryError","unable to allocate FFI byte buffer");return 0;}
+  return (int64_t)(uintptr_t)buffer;
+}
+void swpl_ffi_free(int64_t ptr){free((void *)(uintptr_t)(uint64_t)ptr);}
+int64_t swpl_ffi_load_int(int64_t ptr){
+  void *cell=swpl_ffi_require(ptr,"ffi_load_int expects a non-null pointer");
+  return cell?*(int64_t *)cell:0;
+}
+void swpl_ffi_store_int(int64_t ptr,int64_t value){
+  void *cell=swpl_ffi_require(ptr,"ffi_store_int expects a non-null pointer");
+  if(cell)*(int64_t *)cell=value;
+}
+int64_t swpl_ffi_load_ptr(int64_t ptr){
+  void *cell=swpl_ffi_require(ptr,"ffi_load_ptr expects a non-null pointer");
+  return cell?(int64_t)(uintptr_t)(*(void **)cell):0;
+}
+void swpl_ffi_store_ptr(int64_t ptr,int64_t value){
+  void *cell=swpl_ffi_require(ptr,"ffi_store_ptr expects a non-null pointer");
+  if(cell)*(void **)cell=(void *)(uintptr_t)(uint64_t)value;
+}
+int64_t swpl_ffi_read_cstr(int64_t ptr){
+  void *cell=swpl_ffi_require(ptr,"ffi_read_cstr expects a non-null pointer");
+  if(!cell)return -1;
+  return swpl_string_store_borrowed_len((const char *)cell,strlen((const char *)cell));
+}
+/* The caller owns the buffer size: ffi_alloc_bytes(len(text)+1) first.
+   This is the one deliberately unsafe helper -- C has no lengths. */
+void swpl_ffi_write_cstr(int64_t ptr,int64_t text_id){
+  void *cell=swpl_ffi_require(ptr,"ffi_write_cstr expects a non-null pointer");
+  const char *text=swpl_string_lookup(text_id);
+  if(!cell)return;
+  if(!text){swpl_exception_raise_named("ValueError","ffi_write_cstr expects a valid string");return;}
+  strcpy((char *)cell,text);
+}
+
+/* ---- Shell-free argv process execution -----------------------------------
+   No shell is ever involved: argv[0] is exec'd directly (execvp PATH
+   search), so arguments containing spaces, quotes, `;`, `$()` etc. are
+   inert data, never parsed. This is the safe counterpart of the legacy
+   shell-string os_system/os_popen primitives, which remain only for
+   compatibility. */
+static char **swpl_argv_from_list(void *list_value){
+  SwplNativeList *list=swpl_find_native_list(list_value);
+  if(!list){swpl_exception_raise_named("TypeError","process execution expects a List<str> argv");return NULL;}
+  if(list->len==0){swpl_exception_raise_named("ValueError","argv must not be empty");return NULL;}
+  char **argv=(char **)malloc((list->len+1)*sizeof(char *));
+  if(!argv){swpl_exception_raise_named("MemoryError","unable to allocate argv");return NULL;}
+  for(size_t i=0;i<list->len;i++){
+    const char *entry=swpl_string_lookup(list->items[i]);
+    if(!entry){free(argv);swpl_exception_raise_named("TypeError","argv entries must all be strings");return NULL;}
+    argv[i]=(char *)entry;
+  }
+  argv[list->len]=NULL;
+  return argv;
+}
+#if defined(_WIN32)
+/* Windows has no fork/execvp. exec/spawn go through the CRT spawn family
+   (still no shell); capture quotes each argument for _popen's command
+   line, which the CRT then parses back apart. Interactive spawned
+   processes (stdin/stdout pipes) are POSIX-only for now. */
+int64_t swpl_os_exec_argv(void *list_value){
+  char **argv=swpl_argv_from_list(list_value);
+  if(!argv)return -1;
+  int status=_spawnvp(_P_WAIT,argv[0],(const char *const *)argv);
+  free(argv);
+  return (int64_t)status;
+}
+int64_t swpl_os_popen_argv(void *list_value){
+  char **argv=swpl_argv_from_list(list_value);
+  if(!argv)return -1;
+  size_t cap=256,len=0;char *command=(char *)malloc(cap);
+  if(!command){free(argv);swpl_exception_raise_named("MemoryError","unable to allocate command line");return -1;}
+  for(size_t i=0;argv[i];i++){
+    size_t n=strlen(argv[i])*2+4;
+    if(len+n+2>cap){while(len+n+2>cap){if(cap>SIZE_MAX/2){free(command);free(argv);swpl_exception_raise_named("OverflowError","command line too large");return -1;}cap*=2;}char *nb=(char *)realloc(command,cap);if(!nb){free(command);free(argv);swpl_exception_raise_named("MemoryError","unable to allocate command line");return -1;}command=nb;}
+    if(i)command[len++]=' ';
+    command[len++]='"';
+    for(const char *p=argv[i];*p;p++){if(*p=='"'||*p=='\\')command[len++]='\\';command[len++]=*p;}
+    command[len++]='"';
+  }
+  command[len]='\0';
+  free(argv);
+  fflush(stdout);
+  FILE *f=SWPL_POPEN(command,"r");
+  free(command);
+  if(!f){swpl_last_popen_exit=-1;swpl_exception_raise_named("OSError","unable to start process");return -1;}
+  size_t cap2=8192,len2=0;char *buf=(char *)malloc(cap2);
+  if(!buf){SWPL_PCLOSE(f);return -1;}
+  for(;;){if(len2+4096+1>cap2){size_t nc=cap2*2;char *nb=(char *)realloc(buf,nc);if(!nb){free(buf);SWPL_PCLOSE(f);return -1;}buf=nb;cap2=nc;}size_t got=fread(buf+len2,1,4096,f);len2+=got;if(got<4096)break;}
+  int status=SWPL_PCLOSE(f);
+  swpl_last_popen_exit=swpl_normalize_exit_status(status);
+  buf[len2]='\0';
+  return swpl_string_store_owned(buf);
+}
+typedef struct SwplProcess { int64_t id; int64_t pid; FILE *in,*out; int waited; int64_t status; struct SwplProcess *next; } SwplProcess;
+static SwplProcess *swpl_processes; static int64_t swpl_next_process_id=1;
+static SwplProcess *swpl_process_lookup(int64_t id){for(SwplProcess*p=swpl_processes;p;p=p->next)if(p->id==id)return p;return NULL;}
+int64_t swpl_os_spawn_argv(void *list_value){
+  (void)list_value;
+  swpl_exception_raise_named("OSError","interactive spawned processes are not available on Windows yet");
+  return -1;
+}
+int64_t swpl_os_process_read_line(int64_t handle){(void)handle;swpl_exception_raise_named("ValueError","invalid process handle");return swpl_string_store_borrowed_len("",0);}
+int64_t swpl_os_process_write(int64_t handle,int64_t text_id){(void)handle;(void)text_id;return 0;}
+int64_t swpl_os_process_wait(int64_t handle){SwplProcess*p=swpl_process_lookup(handle);return p?p->status:-1;}
+int64_t swpl_os_process_kill(int64_t handle){(void)handle;return 0;}
+#else
+typedef struct SwplProcess { int64_t id; pid_t pid; FILE *in,*out; int waited; int64_t status; struct SwplProcess *next; } SwplProcess;
+static SwplProcess *swpl_processes; static int64_t swpl_next_process_id=1;
+static SwplProcess *swpl_process_lookup(int64_t id){for(SwplProcess*p=swpl_processes;p;p=p->next)if(p->id==id)return p;return NULL;}
+static SwplProcess *swpl_process_require(int64_t id){
+  SwplProcess *p=swpl_process_lookup(id);
+  if(!p)swpl_exception_raise_named("ValueError","invalid process handle");
+  return p;
+}
+static int64_t swpl_wait_pid(pid_t pid){
+  int status=0;
+  while(waitpid(pid,&status,0)<0){if(errno!=EINTR)return -1;}
+  return swpl_normalize_exit_status(status);
+}
+int64_t swpl_os_exec_argv(void *list_value){
+  char **argv=swpl_argv_from_list(list_value);
+  if(!argv)return -1;
+  fflush(NULL);
+  pid_t pid=fork();
+  if(pid==0){execvp(argv[0],argv);_exit(127);}
+  free(argv);
+  if(pid<0){swpl_exception_raise_named("OSError","unable to fork process");return -1;}
+  return swpl_wait_pid(pid);
+}
+int64_t swpl_os_popen_argv(void *list_value){
+  char **argv=swpl_argv_from_list(list_value);
+  if(!argv)return -1;
+  int pipes[2];
+  if(pipe(pipes)!=0){free(argv);swpl_exception_raise_named("OSError","unable to create pipe");return -1;}
+  fflush(NULL);
+  pid_t pid=fork();
+  if(pid==0){
+    close(pipes[0]);
+    if(dup2(pipes[1],STDOUT_FILENO)<0)_exit(127);
+    close(pipes[1]);
+    execvp(argv[0],argv);
+    _exit(127);
+  }
+  free(argv);
+  close(pipes[1]);
+  if(pid<0){close(pipes[0]);swpl_exception_raise_named("OSError","unable to fork process");swpl_last_popen_exit=-1;return -1;}
+  size_t cap=8192,len=0;char *buf=(char *)malloc(cap);
+  if(!buf){close(pipes[0]);(void)swpl_wait_pid(pid);swpl_last_popen_exit=-1;return -1;}
+  for(;;){
+    if(len+4096+1>cap){size_t nc=cap*2;char *nb=(char *)realloc(buf,nc);if(!nb){free(buf);close(pipes[0]);(void)swpl_wait_pid(pid);return -1;}buf=nb;cap=nc;}
+    ssize_t got=read(pipes[0],buf+len,4096);
+    if(got<0){if(errno==EINTR)continue;break;}
+    if(got==0)break;
+    len+=(size_t)got;
+  }
+  close(pipes[0]);
+  swpl_last_popen_exit=swpl_wait_pid(pid);
+  buf[len]='\0';
+  return swpl_string_store_owned(buf);
+}
+/* Spawned child: stdin/stdout are pipes owned by the returned handle,
+   stderr is inherited. SIGPIPE is ignored process-wide once (a dead
+   child must turn writes into errors, not kill this process). */
+static int swpl_sigpipe_ignored;
+int64_t swpl_os_spawn_argv(void *list_value){
+  char **argv=swpl_argv_from_list(list_value);
+  if(!argv)return -1;
+  int inpipe[2],outpipe[2];
+  if(pipe(inpipe)!=0||pipe(outpipe)!=0){free(argv);swpl_exception_raise_named("OSError","unable to create pipes");return -1;}
+  if(!swpl_sigpipe_ignored){signal(SIGPIPE,SIG_IGN);swpl_sigpipe_ignored=1;}
+  fflush(NULL);
+  pid_t pid=fork();
+  if(pid==0){
+    if(dup2(inpipe[0],STDIN_FILENO)<0||dup2(outpipe[1],STDOUT_FILENO)<0)_exit(127);
+    close(inpipe[0]);close(inpipe[1]);close(outpipe[0]);close(outpipe[1]);
+    execvp(argv[0],argv);
+    _exit(127);
+  }
+  free(argv);
+  close(inpipe[0]);close(outpipe[1]);
+  if(pid<0){close(inpipe[1]);close(outpipe[0]);swpl_exception_raise_named("OSError","unable to fork process");return -1;}
+  SwplProcess *proc=(SwplProcess *)calloc(1,sizeof(SwplProcess));
+  if(!proc){close(inpipe[1]);close(outpipe[0]);swpl_exception_raise_named("MemoryError","unable to register process");return -1;}
+  proc->id=swpl_next_process_id++;
+  proc->pid=pid;
+  proc->in=fdopen(inpipe[1],"w");
+  proc->out=fdopen(outpipe[0],"r");
+  if(!proc->in||!proc->out){kill(pid,SIGKILL);free(proc);swpl_exception_raise_named("OSError","unable to open process pipes");return -1;}
+  proc->next=swpl_processes;swpl_processes=proc;
+  return proc->id;
+}
+int64_t swpl_os_process_read_line(int64_t handle){
+  SwplProcess *proc=swpl_process_require(handle);
+  if(!proc)return swpl_string_store_borrowed_len("",0);
+  char *line=NULL;size_t cap=0;
+  ssize_t got=getline(&line,&cap,proc->out);
+  if(got<0){free(line);return swpl_string_store_borrowed_len("",0);}
+  size_t len=(size_t)got;
+  if(len&&line[len-1]=='\n')len--;
+  if(len&&line[len-1]=='\r')len--;
+  int64_t id=swpl_string_store_borrowed_len(line,len);
+  free(line);
+  return id;
+}
+int64_t swpl_os_process_write(int64_t handle,int64_t text_id){
+  SwplProcess *proc=swpl_process_require(handle);
+  const char *text=swpl_string_lookup(text_id);
+  if(!proc||!text||!proc->in){if(text&&proc)swpl_exception_raise_named("ValueError","process stdin is closed");return 0;}
+  size_t len=swpl_cached_bytelen(text_id,text);
+  return fwrite(text,1,len,proc->in)==len&&fflush(proc->in)==0?1:0;
+}
+int64_t swpl_os_process_wait(int64_t handle){
+  SwplProcess *proc=swpl_process_require(handle);
+  if(!proc)return -1;
+  if(proc->in){fclose(proc->in);proc->in=NULL;}
+  if(!proc->waited){proc->status=swpl_wait_pid(proc->pid);proc->waited=1;}
+  return proc->status;
+}
+int64_t swpl_os_process_kill(int64_t handle){
+  SwplProcess *proc=swpl_process_require(handle);
+  return proc&&kill(proc->pid,SIGTERM)==0?1:0;
+}
+#endif
 
 /* Python print(float) uses repr(float): shortest round-trip decimal. */
 void swpl_print_f64(double x){int64_t id=swpl_float_to_str_id(x);const char*s=id>=0?swpl_string_lookup(id):NULL;if(s){puts(s);return;}printf("%.15g\n",x);} double swpl_abs_f64(double x){return fabs(x);} double swpl_min_f64(double a,double b){return a<b?a:b;} double swpl_max_f64(double a,double b){return a>b?a:b;}
@@ -4544,6 +4852,37 @@ void *swpl_str_to_bytes(int64_t text_id){
     if(swpl_exception_pending())return list;
   }
   return list;
+}
+/* Lossy UTF-8 decode for display/text views of binary data: every invalid
+   byte (and every NUL, which SWPL strings cannot contain) becomes U+FFFD.
+   The raw bytes themselves stay available losslessly as List<int>. */
+int64_t swpl_bytes_to_str_lossy(void *data){
+  SwplNativeList *bytes=swpl_find_native_list(data);
+  if(!bytes){swpl_exception_raise_named("TypeError","bytes_to_str_lossy expects a native byte list");return -1;}
+  if(bytes->len>SIZE_MAX/3-1){swpl_exception_raise_named("OverflowError","byte list too large to decode");return -1;}
+  char *out=(char*)malloc(bytes->len*3+1);
+  if(!out){swpl_exception_raise_named("MemoryError","unable to allocate decoded string");return -1;}
+  size_t o=0;
+  for(size_t i=0;i<bytes->len;){
+    uint32_t c=(uint8_t)bytes->items[i];
+    int valid=0;
+    size_t take=0;
+    if(c>=0x01&&c<0x80){out[o++]=(char)c;valid=1;take=1;}
+    else if(c>=0xC2&&c<0xE0&&i+1<bytes->len){
+      uint32_t c1=(uint8_t)bytes->items[i+1];
+      if(c1>=0x80&&c1<0xC0){out[o++]=(char)c;out[o++]=(char)c1;valid=1;take=2;}
+    }else if(c>=0xE0&&c<0xF0&&i+2<bytes->len){
+      uint32_t c1=(uint8_t)bytes->items[i+1],c2=(uint8_t)bytes->items[i+2];
+      if(c1>=0x80&&c1<0xC0&&c2>=0x80&&c2<0xC0&&!(c==0xE0&&c1<0xA0)&&!(c==0xED&&c1>0x9F)){out[o++]=(char)c;out[o++]=(char)c1;out[o++]=(char)c2;valid=1;take=3;}
+    }else if(c>=0xF0&&c<0xF5&&i+3<bytes->len){
+      uint32_t c1=(uint8_t)bytes->items[i+1],c2=(uint8_t)bytes->items[i+2],c3=(uint8_t)bytes->items[i+3];
+      if(c1>=0x80&&c1<0xC0&&c2>=0x80&&c2<0xC0&&c3>=0x80&&c3<0xC0&&!(c==0xF0&&c1<0x90)&&!(c==0xF4&&c1>0x8F)){out[o++]=(char)c;out[o++]=(char)c1;out[o++]=(char)c2;out[o++]=(char)c3;valid=1;take=4;}
+    }
+    if(valid){i+=take;}
+    else{out[o++]=(char)0xEF;out[o++]=(char)0xBF;out[o++]=(char)0xBD;i++;}
+  }
+  out[o]='\0';
+  return swpl_string_store_owned_len(out,o);
 }
 static int64_t swpl_store_cstr(const char *s);
 /* ---- Python-basics batch: chr/ord/round, conversions, list helpers, exit ---- */

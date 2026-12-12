@@ -7,6 +7,11 @@ pub enum Type {
     Float,
     Bool,
     Str,
+    /// Raw native address (`ptr`): an opaque i64 underneath, marshalled
+    /// as `void*` across the FFI boundary. Values come from `ffi_*`
+    /// helpers or `ptr`-returning extern calls, never from int literals
+    /// (use `ffi_null()` / `ffi_cast_ptr`).
+    Ptr,
     Void,
     None,
     Any,
@@ -51,6 +56,22 @@ pub struct TypedFunction {
     pub static_class: Option<String>,
     /// Original (pre-mangling) method name for lifted statics / overloads.
     pub original_name: Option<String>,
+    /// FFI binding (`extern fn`): codegen skips the (empty) body, emits
+    /// a C conversion wrapper under the `swpl_fn_<name>` symbol and
+    /// links `lib`. Type spellings are preserved verbatim (`i32` vs
+    /// `i64` pick different C widths at the boundary; both are SWPL
+    /// `int` inside the program).
+    pub ffi: Option<ExternInfo>,
+}
+
+/// C-boundary signature of an `extern fn` declaration.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExternInfo {
+    pub lib: Option<String>,
+    /// C symbol to call (the SWPL name unless `as "..."` overrode it).
+    pub c_name: String,
+    pub param_tys: Vec<String>,
+    pub return_ty: String,
 }
 
 #[derive(Clone, Debug)]
@@ -293,10 +314,11 @@ fn class_bases_from_typed(module: &TypedModule) -> HashMap<String, String> {
 fn lower_type(t: &TypeExpr) -> Type {
     match t {
         TypeExpr::Named(n) => match n.as_str() {
-            "int" => Type::Int,
-            "float" => Type::Float,
+            "int" | "i32" | "i64" | "u32" | "u64" => Type::Int,
+            "float" | "f64" | "f32" => Type::Float,
             "bool" => Type::Bool,
             "str" | "string" => Type::Str,
+            "ptr" => Type::Ptr,
             "void" => Type::Void,
             "None" | "none" => Type::None,
             "any" => Type::Any,
@@ -367,6 +389,24 @@ pub fn lower(module: &Module) -> TypedModule {
                 None
             },
             original_name: None,
+            ffi: if f.is_extern {
+                let spelling = |t: &Option<TypeExpr>| match t {
+                    Some(TypeExpr::Named(n)) => n.clone(),
+                    _ => "int".to_string(),
+                };
+                Some(ExternInfo {
+                    lib: f.extern_lib.clone(),
+                    c_name: f.extern_name.clone().unwrap_or_else(|| f.name.clone()),
+                    param_tys: f.params.iter().map(|p| spelling(&p.ty)).collect(),
+                    return_ty: match &f.return_type {
+                        Some(TypeExpr::Named(n)) => n.clone(),
+                        None => "void".to_string(),
+                        _ => "int".to_string(),
+                    },
+                })
+            } else {
+                None
+            },
         }
     }
     /// Normalize a method AST before `lower_fn`: property setters get an
@@ -1696,6 +1736,31 @@ fn infer_builtin_call(
             unifier,
         ),
         "os_listdir" => simple(vec![str_type()], T::List(Box::new(str_type())), unifier),
+        // FFI helpers (see stdlib catalog "ffi"): opaque cells/buffers
+        // for out-parameters and native handles. `addr_of` takes the
+        // variable itself; codegen special-cases it to the stack slot.
+        "ffi_null" => simple(vec![], T::Ptr, unifier),
+        "ffi_alloc_int" => simple(vec![int_type()], T::Ptr, unifier),
+        "ffi_alloc_ptr" => simple(vec![T::Ptr], T::Ptr, unifier),
+        "ffi_alloc_bytes" => simple(vec![int_type()], T::Ptr, unifier),
+        "ffi_load_int" => simple(vec![T::Ptr], int_type(), unifier),
+        "ffi_load_ptr" => simple(vec![T::Ptr], T::Ptr, unifier),
+        "ffi_store_int" => simple(vec![T::Ptr, int_type()], void_type(), unifier),
+        "ffi_store_ptr" => simple(vec![T::Ptr, T::Ptr], void_type(), unifier),
+        "ffi_read_cstr" => simple(vec![T::Ptr], str_type(), unifier),
+        "ffi_write_cstr" => simple(vec![T::Ptr, str_type()], void_type(), unifier),
+        "ffi_free" => simple(vec![T::Ptr], void_type(), unifier),
+        "ffi_cast_ptr" => simple(vec![int_type()], T::Ptr, unifier),
+        "ffi_cast_int" => simple(vec![T::Ptr], int_type(), unifier),
+        "addr_of" => simple(vec![T::Any], T::Ptr, unifier),
+        // Shell-free process execution: argv lists, never a shell string.
+        "os_exec_argv" => simple(vec![T::List(Box::new(str_type()))], int_type(), unifier),
+        "os_popen_argv" => simple(vec![T::List(Box::new(str_type()))], str_type(), unifier),
+        "os_spawn_argv" => simple(vec![T::List(Box::new(str_type()))], int_type(), unifier),
+        "os_process_read_line" => simple(vec![int_type()], str_type(), unifier),
+        "os_process_write" => simple(vec![int_type(), str_type()], bool_type(), unifier),
+        "os_process_wait" => simple(vec![int_type()], int_type(), unifier),
+        "os_process_kill" => simple(vec![int_type()], bool_type(), unifier),
         "random_seed" => simple(vec![int_type()], void_type(), unifier),
         "random_int_range" => simple(vec![int_type(), int_type()], int_type(), unifier),
         "base64_encode" => simple(vec![T::List(Box::new(int_type()))], str_type(), unifier),
@@ -2178,6 +2243,13 @@ fn infer_builtin_call(
             unifier,
         ),
         "bytes_to_str" => simple(vec![T::List(Box::new(int_type()))], str_type(), unifier),
+        "bytes_to_str_lossy" => simple(vec![T::List(Box::new(int_type()))], str_type(), unifier),
+        "file_read_bytes" => simple(vec![str_type()], T::List(Box::new(int_type())), unifier),
+        "file_write_bytes" => simple(
+            vec![str_type(), T::List(Box::new(int_type()))],
+            bool_type(),
+            unifier,
+        ),
         "str_to_bytes" => simple(vec![str_type()], T::List(Box::new(int_type())), unifier),
         "file_exists" | "remove_file" | "is_dir" | "os_chdir" | "os_rmdir" | "env_present"
         | "env_unset" => simple(vec![str_type()], bool_type(), unifier),
@@ -2795,6 +2867,47 @@ fn obj_member_type(recv: &TypedExpr, name: &str, ctx: &LowerCtx) -> Type {
         }
     }
     Type::Any
+}
+
+/// True when `cn` declares `name` as a field, static field/property,
+/// property, method, or static method (the lookup order of
+/// `obj_member_type`). Used by the `__getattr__` fallback: only
+/// otherwise-unknown members route to it, mirroring Python.
+fn class_declares_member(cn: &str, name: &str, ctx: &LowerCtx) -> bool {
+    ctx.class_fields
+        .get(cn)
+        .map(|f| f.contains_key(name))
+        .unwrap_or(false)
+        || ctx
+            .class_statics
+            .get(cn)
+            .map(|m| m.contains_key(name))
+            .unwrap_or(false)
+        || ctx
+            .class_properties
+            .get(cn)
+            .map(|m| m.contains_key(name))
+            .unwrap_or(false)
+        || ctx
+            .class_methods
+            .contains_key(&(cn.to_string(), name.to_string()))
+        || ctx
+            .class_static_methods
+            .contains_key(&(cn.to_string(), name.to_string()))
+}
+
+/// Result type of `fn __getattr__(self, name: str) -> T` on `cn`, if the
+/// class declares it with exactly that shape (self + one str parameter).
+fn getattr_result_type(cn: &str, ctx: &LowerCtx) -> Option<Type> {
+    let method = ctx
+        .class_methods
+        .get(&(cn.to_string(), "__getattr__".to_string()))
+        .and_then(|v| v.first())?;
+    if method.params.len() == 2 && matches!(method.params[1].1, Type::Str | Type::Any) {
+        Some(method.result.clone())
+    } else {
+        None
+    }
 }
 
 /// If `member` (a typed Member expr on a class receiver) names a static
@@ -3591,6 +3704,29 @@ fn infer_expr(
                         let member = static_member_rewrite(member, ctx);
                         (member.ty.clone(), member.kind)
                     }
+                } else if name != "__getattr__"
+                    && !class_declares_member(cn, name, ctx)
+                    && getattr_result_type(cn, ctx).is_some()
+                {
+                    let result_ty = getattr_result_type(cn, ctx).unwrap();
+                    // Python `__getattr__` fallback: an unknown member
+                    // read lowers to `recv.__getattr__("name")`, exactly
+                    // like a property-getter rewrite above. Declared
+                    // members (checked first) always shadow it.
+                    let call_kind = TypedExprKind::Call {
+                        callee: Box::new(TypedExpr {
+                            ty: Type::Function(vec![Type::Str], Box::new(result_ty.clone())),
+                            kind: TypedExprKind::Member {
+                                object: Box::new(o),
+                                name: "__getattr__".to_string(),
+                            },
+                        }),
+                        args: vec![TypedExpr {
+                            ty: Type::Str,
+                            kind: TypedExprKind::Literal(AstLiteral::Str(name.clone())),
+                        }],
+                    };
+                    (result_ty, call_kind)
                 } else {
                     let member = TypedExpr {
                         ty: obj_member_type(&o, name, ctx),
@@ -4556,6 +4692,7 @@ fn materialize_ast_impl(module: &TypedModule, native_specialize: bool) -> Result
             Type::Float => TypeExpr::Named("float".into()),
             Type::Bool => TypeExpr::Named("bool".into()),
             Type::Str => TypeExpr::Named("str".into()),
+            Type::Ptr => TypeExpr::Named("ptr".into()),
             Type::Void => TypeExpr::Named("void".into()),
             Type::None => TypeExpr::Named("None".into()),
             Type::Any | Type::Var(_) => TypeExpr::Named("any".into()),
@@ -4716,6 +4853,9 @@ fn materialize_ast_impl(module: &TypedModule, native_specialize: bool) -> Result
             is_property: f.is_property,
             is_property_setter: f.is_property_setter,
             is_abstract: f.is_abstract,
+            is_extern: f.ffi.is_some(),
+            extern_lib: f.ffi.as_ref().and_then(|x| x.lib.clone()),
+            extern_name: f.ffi.as_ref().map(|x| x.c_name.clone()),
             decorators: f.decorators.clone(),
         }
     }
@@ -5149,6 +5289,7 @@ mod native_hir_validation_tests {
                 default_exprs: vec![],
                 static_class: None,
                 original_name: None,
+                ffi: None,
             }],
             classes: vec![],
             globals: vec![],
@@ -5178,6 +5319,7 @@ mod native_hir_validation_tests {
                 default_exprs: vec![],
                 static_class: None,
                 original_name: None,
+                ffi: None,
             }],
             classes: vec![],
             globals: vec![],
@@ -5207,6 +5349,7 @@ mod native_hir_validation_tests {
             default_exprs: vec![],
             static_class: None,
             original_name: None,
+            ffi: None,
         };
         let ok = TypedModule {
             functions: vec![f.clone()],
@@ -5349,6 +5492,7 @@ mod specialization_tests {
             default_exprs: vec![],
             static_class: None,
             original_name: None,
+            ffi: None,
         };
         let mut w = SpecializationWorklist::default();
         assert!(w.enqueue(&f, vec![Type::Int], 0).unwrap());
@@ -5377,6 +5521,7 @@ mod specialization_tests {
             default_exprs: vec![],
             static_class: None,
             original_name: None,
+            ffi: None,
         };
         let mut w = SpecializationWorklist::default();
         w.max_depth = 2;

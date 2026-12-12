@@ -470,6 +470,11 @@ pub fn analyze(module: &Module, config: &LintConfig) -> Vec<Diagnostic> {
         }
     }
     fn analyze_function(f: &crate::ast::Function, config: &LintConfig, out: &mut Vec<Diagnostic>) {
+        // `extern fn` parameters are consumed by native code, never by a
+        // SWPL body -- unused-parameter warnings would be pure noise.
+        if f.is_extern {
+            return;
+        }
         let mut declared = Vec::new();
         let mut referenced = HashSet::new();
         declarations(&f.body, &mut declared);

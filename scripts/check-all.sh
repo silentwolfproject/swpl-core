@@ -8,7 +8,7 @@ mkdir -p logs
 # Third-party libraries live outside stdlib (see libraries/README.md);
 # put their installable roots on SWPL_PATH so examples can import them
 # from this checkout without installing into a prefix/venv.
-export SWPL_PATH="${SWPL_PATH:+$SWPL_PATH:}$ROOT/libraries/requests:$ROOT/libraries/rich:$ROOT/libraries/bs4:$ROOT/libraries/numpy:$ROOT/libraries/selenium:$ROOT/libraries/customtkinter"
+export SWPL_PATH="${SWPL_PATH:+$SWPL_PATH:}$ROOT/libraries/requests:$ROOT/libraries/rich:$ROOT/libraries/bs4:$ROOT/libraries/numpy:$ROOT/libraries/selenium:$ROOT/libraries/customtkinter:$ROOT/libraries/database:$ROOT/libraries/excel:$ROOT/libraries/pdf"
 # Cranelift can exhaust rustc worker stack on Android/Termux ARM64; rustc requested 128 MiB after the 64 MiB retry in the latest Termux ARM64 log.
 export RUST_MIN_STACK="${RUST_MIN_STACK:-134217728}"
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-1}"
@@ -83,6 +83,12 @@ run cargo run --quiet -- check examples/v07/input_prompt.swpl
 run cargo run --quiet -- check examples/v07/websocket_probe.swpl
 run cargo run --quiet -- check examples/v07/rich_console.swpl
 run cargo run --quiet -- check examples/v07/bs4_soup.swpl
+run cargo run --quiet -- check examples/v07/foundation_zip.swpl
+run cargo run --quiet -- check examples/v07/foundation_excel.swpl
+run cargo run --quiet -- check examples/v07/foundation_pdf.swpl
+run cargo run --quiet -- check examples/v07/foundation_database.swpl
+run cargo run --quiet -- check examples/v07/foundation_ffi_process.swpl
+run cargo run --quiet -- check examples/v07/requests_bs4_snippet.swpl
 run cargo run --quiet -- check examples/v07/requests_extended.swpl
 run cargo run --quiet -- check examples/pkg_demo/main.swpl
 run cargo run --quiet -- ast examples/native_smoke.swpl
@@ -116,6 +122,12 @@ run cargo run --quiet -- build examples/v07/input_prompt.swpl
 run cargo run --quiet -- build examples/v07/websocket_probe.swpl
 run cargo run --quiet -- build examples/v07/rich_console.swpl
 run cargo run --quiet -- build examples/v07/bs4_soup.swpl
+run cargo run --quiet -- build examples/v07/foundation_zip.swpl
+run cargo run --quiet -- build examples/v07/foundation_excel.swpl
+run cargo run --quiet -- build examples/v07/foundation_pdf.swpl
+run cargo run --quiet -- build examples/v07/foundation_database.swpl
+run cargo run --quiet -- build examples/v07/foundation_ffi_process.swpl
+run cargo run --quiet -- build examples/v07/requests_bs4_snippet.swpl
 run cargo run --quiet -- build examples/v07/requests_extended.swpl
 run cargo run --quiet -- build examples/v07/typed_field_init.swpl
 run cargo run --quiet -- build examples/v07/typed_hir_direct.swpl
@@ -161,6 +173,12 @@ if [ -x "$ROOT/examples/v07/build/requests_live" ]; then run bash scripts/test-r
 if [ -x "$ROOT/examples/v07/build/requests_extended" ]; then run bash scripts/test-requests-extended-smoke.sh examples/v07/build/requests_extended; fi
 if [ -x "$ROOT/examples/v07/build/rich_console" ]; then run "$ROOT/examples/v07/build/rich_console"; fi
 if [ -x "$ROOT/examples/v07/build/bs4_soup" ]; then run "$ROOT/examples/v07/build/bs4_soup"; fi
+if [ -x "$ROOT/examples/v07/build/foundation_zip" ]; then run "$ROOT/examples/v07/build/foundation_zip"; fi
+if [ -x "$ROOT/examples/v07/build/foundation_excel" ]; then run "$ROOT/examples/v07/build/foundation_excel"; fi
+if [ -x "$ROOT/examples/v07/build/foundation_pdf" ]; then run "$ROOT/examples/v07/build/foundation_pdf"; fi
+if [ -x "$ROOT/examples/v07/build/foundation_database" ]; then run "$ROOT/examples/v07/build/foundation_database"; fi
+if [ -x "$ROOT/examples/v07/build/foundation_ffi_process" ]; then run "$ROOT/examples/v07/build/foundation_ffi_process"; fi
+if [ -x "$ROOT/examples/v07/build/requests_bs4_snippet" ]; then run bash scripts/test-requests-bs4-snippet.sh "$ROOT/target/debug/swpl"; fi
 if [ -x "$ROOT/examples/v07/build/subprocess_os" ]; then run "$ROOT/examples/v07/build/subprocess_os"; fi
 if [ -x "$ROOT/examples/v07/build/asyncio_tasks" ]; then run "$ROOT/examples/v07/build/asyncio_tasks"; fi
 if [ -x "$ROOT/examples/v07/build/async_coroutines" ]; then run "$ROOT/examples/v07/build/async_coroutines"; fi

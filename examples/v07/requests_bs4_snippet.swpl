@@ -1,0 +1,26 @@
+# The canonical user snippet shape, kept regression-green under
+# scripts/test-requests-bs4-snippet.sh: comma import, module alias,
+# `with` Session, Response.text property, BeautifulSoup(text, parser).
+# The URL comes from SWPL_SNIPPET_URL (default: the same localhost
+# fixture server the regression script starts) so the identical
+# source runs against example.com interactively and localhost in CI.
+# Also downloads /img.png and /doc.pdf next to the working directory
+# as snippet_out.png / snippet_out.pdf for byte-parity checks.
+import requests, os, time
+from bs4 import BeautifulSoup as bs
+
+fn main() {
+    var base: str = os.getenv("SWPL_SNIPPET_URL", "http://127.0.0.1:18994");
+    var started: int = time.monotonic_ns();
+    with requests.Session() as r {
+        var response = bs(r.get(base + "/index.html").text, "html.parser");
+        print("title=" + response.find("title").text_content());
+        print("para=" + response.p.get_text());
+        assert(file_write_bytes("snippet_out.png", r.get(base + "/img.png").content));
+        assert(file_write_bytes("snippet_out.pdf", r.get(base + "/doc.pdf").content));
+    }
+    var waited: int = (time.monotonic_ns() - started) // 1000000;
+    assert(file_exists("snippet_out.png"));
+    assert(waited >= 0);
+    print("SNIPPET_OK");
+}

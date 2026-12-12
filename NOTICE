@@ -1,0 +1,17 @@
+SWPL
+Copyright (c) 2026 silentwolfproject
+
+This product is licensed under the MIT License (see LICENSE).
+
+Third-party companion libraries under libraries/ are separate
+repositories (swpl-requests, swpl-bs4, swpl-selenium, swpl-rich,
+swpl-numpy, swpl-customtkinter, swpl-database, swpl-excel, swpl-pdf),
+each distributed under its own LICENSE (MIT) and importable under the
+familiar Python-ecosystem names (requests, bs4, selenium, ...).
+The core repository never vendors library sources: libraries/* is
+gitignored here except libraries/README.md.
+
+The SWPL runtime links system libraries only as required by the
+program being built (e.g. libsqlite3 for programs declaring
+`extern fn ... link "sqlite3"`, OpenSSL/libcurl when the http/TLS
+features are compiled in). Those remain under their own licenses.

@@ -255,6 +255,7 @@ fn build_native_with_hir(
         if !field_initializers.is_empty() {
             native_typed_functions.push(crate::typed_hir::TypedFunction {
                 name: format!("__swpl_{}_fields_init", mangle(&class.name)),
+                ffi: None,
                 generic_params: Vec::new(),
                 params: vec![(
                     "self".into(),
@@ -298,6 +299,7 @@ fn build_native_with_hir(
             .collect();
         native_typed_functions.push(crate::typed_hir::TypedFunction {
             name: "__swpl_init_globals".into(),
+            ffi: None,
             generic_params: Vec::new(),
             params: Vec::new(),
             result: crate::typed_hir::Type::Void,
@@ -453,6 +455,9 @@ fn build_native_with_hir(
                 is_property: false,
                 is_property_setter: false,
                 is_abstract: false,
+                is_extern: false,
+                extern_lib: None,
+                extern_name: None,
                 decorators: Vec::new(),
             });
         }
@@ -472,6 +477,9 @@ fn build_native_with_hir(
             is_property: false,
             is_property_setter: false,
             is_abstract: false,
+            is_extern: false,
+            extern_lib: None,
+            extern_name: None,
             decorators: Vec::new(),
         });
     }
@@ -912,6 +920,9 @@ fn build_native_with_hir(
     let tls_connect = declare_runtime(&mut object, "swpl_tls_connect_ids", 4, true)?;
     let http_request_bytes = declare_runtime(&mut object, "swpl_http_request_ids", 5, true)?;
     let bytes_to_str = declare_runtime(&mut object, "swpl_bytes_to_str", 1, true)?;
+    let bytes_to_str_lossy = declare_runtime(&mut object, "swpl_bytes_to_str_lossy", 1, true)?;
+    let file_read_bytes = declare_runtime(&mut object, "swpl_file_read_bytes_ids", 1, true)?;
+    let file_write_bytes = declare_runtime(&mut object, "swpl_file_write_bytes_ids", 2, true)?;
     let str_to_bytes = declare_runtime(&mut object, "swpl_str_to_bytes", 1, true)?;
     let file_exists = declare_runtime(&mut object, "swpl_file_exists_id", 1, true)?;
     let remove_file = declare_runtime(&mut object, "swpl_remove_file_id", 1, true)?;
@@ -931,6 +942,26 @@ fn build_native_with_hir(
     let os_system = declare_runtime(&mut object, "swpl_os_system_id", 1, true)?;
     let os_popen = declare_runtime(&mut object, "swpl_os_popen_id", 1, true)?;
     let os_popen_exit = declare_runtime(&mut object, "swpl_os_popen_exit", 0, true)?;
+    // FFI cell/buffer helpers and shell-free argv process execution.
+    let ffi_null = declare_runtime(&mut object, "swpl_ffi_null", 0, true)?;
+    let ffi_cast = declare_runtime(&mut object, "swpl_ffi_cast", 1, true)?;
+    let ffi_alloc_int = declare_runtime(&mut object, "swpl_ffi_alloc_int", 1, true)?;
+    let ffi_alloc_ptr = declare_runtime(&mut object, "swpl_ffi_alloc_ptr", 1, true)?;
+    let ffi_alloc_bytes = declare_runtime(&mut object, "swpl_ffi_alloc_bytes", 1, true)?;
+    let ffi_free = declare_runtime(&mut object, "swpl_ffi_free", 1, true)?;
+    let ffi_load_int = declare_runtime(&mut object, "swpl_ffi_load_int", 1, true)?;
+    let ffi_store_int = declare_runtime(&mut object, "swpl_ffi_store_int", 2, true)?;
+    let ffi_load_ptr = declare_runtime(&mut object, "swpl_ffi_load_ptr", 1, true)?;
+    let ffi_store_ptr = declare_runtime(&mut object, "swpl_ffi_store_ptr", 2, true)?;
+    let ffi_read_cstr = declare_runtime(&mut object, "swpl_ffi_read_cstr", 1, true)?;
+    let ffi_write_cstr = declare_runtime(&mut object, "swpl_ffi_write_cstr", 2, true)?;
+    let os_exec_argv = declare_runtime(&mut object, "swpl_os_exec_argv", 1, true)?;
+    let os_popen_argv = declare_runtime(&mut object, "swpl_os_popen_argv", 1, true)?;
+    let os_spawn_argv = declare_runtime(&mut object, "swpl_os_spawn_argv", 1, true)?;
+    let os_process_read_line = declare_runtime(&mut object, "swpl_os_process_read_line", 1, true)?;
+    let os_process_write = declare_runtime(&mut object, "swpl_os_process_write", 2, true)?;
+    let os_process_wait = declare_runtime(&mut object, "swpl_os_process_wait", 1, true)?;
+    let os_process_kill = declare_runtime(&mut object, "swpl_os_process_kill", 1, true)?;
     let time_unix = declare_runtime(&mut object, "swpl_time_unix_ns", 0, true)?;
     let time_monotonic = declare_runtime(&mut object, "swpl_time_monotonic_ns", 0, true)?;
     let time_sleep = declare_runtime(&mut object, "swpl_time_sleep_ms", 1, true)?;
@@ -973,6 +1004,12 @@ fn build_native_with_hir(
         ids.keys().cloned().collect();
     direct_function_names.extend(class_ids.keys().cloned());
     for f in &functions {
+        if f.is_extern {
+            // `extern fn`: no Cranelift body — the generated C wrapper
+            // (emitted below) defines `swpl_fn_<name>` against the real
+            // native symbol and marshals scalar arguments/results.
+            continue;
+        }
         let id = ids[&f.name];
         let mut ctx = object.make_context();
         ctx.func.signature = object.make_signature();
@@ -1549,6 +1586,27 @@ fn build_native_with_hir(
             ),
         );
         refs.insert(
+            "bytes_to_str_lossy".into(),
+            (
+                object.declare_func_in_func(bytes_to_str_lossy, &mut ctx.func),
+                true,
+            ),
+        );
+        refs.insert(
+            "file_read_bytes".into(),
+            (
+                object.declare_func_in_func(file_read_bytes, &mut ctx.func),
+                true,
+            ),
+        );
+        refs.insert(
+            "file_write_bytes".into(),
+            (
+                object.declare_func_in_func(file_write_bytes, &mut ctx.func),
+                true,
+            ),
+        );
+        refs.insert(
             "str_to_bytes".into(),
             (
                 object.declare_func_in_func(str_to_bytes, &mut ctx.func),
@@ -1636,6 +1694,35 @@ fn build_native_with_hir(
                 true,
             ),
         );
+        for (name, func) in [
+            ("ffi_null", ffi_null),
+            ("ffi_alloc_int", ffi_alloc_int),
+            ("ffi_alloc_ptr", ffi_alloc_ptr),
+            ("ffi_alloc_bytes", ffi_alloc_bytes),
+            ("ffi_free", ffi_free),
+            ("ffi_load_int", ffi_load_int),
+            ("ffi_store_int", ffi_store_int),
+            ("ffi_load_ptr", ffi_load_ptr),
+            ("ffi_store_ptr", ffi_store_ptr),
+            ("ffi_read_cstr", ffi_read_cstr),
+            ("ffi_write_cstr", ffi_write_cstr),
+            // Identity at the ABI level; the distinct names exist purely
+            // for type checking (int <-> ptr).
+            ("ffi_cast_ptr", ffi_cast),
+            ("ffi_cast_int", ffi_cast),
+            ("os_exec_argv", os_exec_argv),
+            ("os_popen_argv", os_popen_argv),
+            ("os_spawn_argv", os_spawn_argv),
+            ("os_process_read_line", os_process_read_line),
+            ("os_process_write", os_process_write),
+            ("os_process_wait", os_process_wait),
+            ("os_process_kill", os_process_kill),
+        ] {
+            refs.insert(
+                name.to_string(),
+                (object.declare_func_in_func(func, &mut ctx.func), true),
+            );
+        }
         refs.insert(
             "time_unix_ns".into(),
             (object.declare_func_in_func(time_unix, &mut ctx.func), true),
@@ -2197,6 +2284,29 @@ fn build_native_with_hir(
             ));
         }
     }
+    // FFI: one C wrapper per `extern fn` (prototypes + swpl_fn_<name>
+    // definitions marshaling scalars), plus its link library.
+    let mut ffi_link_libs: Vec<String> = Vec::new();
+    {
+        let mut seen_wrappers: std::collections::HashSet<String> = std::collections::HashSet::new();
+        for tf in native_typed_functions.iter().filter(|tf| tf.ffi.is_some()) {
+            let wrapper = if tf.name == "main" {
+                "swpl_user_main".to_string()
+            } else {
+                format!("swpl_fn_{}", mangle(&tf.name))
+            };
+            if !seen_wrappers.insert(wrapper) {
+                continue;
+            }
+            c.push_str(&ffi_wrapper_c(tf)?);
+            if let Some(lib) = tf.ffi.as_ref().and_then(|info| info.lib.as_ref()) {
+                let arg = ffi_link_arg(lib)?;
+                if !ffi_link_libs.contains(&arg) {
+                    ffi_link_libs.push(arg);
+                }
+            }
+        }
+    }
     for (i, s) in strings.values.iter().enumerate() {
         c.push_str(&format!(
             "static const char swpl_lit_{i}[] = \"{}\";\n",
@@ -2333,6 +2443,9 @@ fn build_native_with_hir(
         );
     }
     cmd.args(runtime_features.link_args());
+    // `extern fn ... link "lib"` libraries, after all objects so the
+    // linker resolves the native symbols the wrappers call.
+    cmd.args(&ffi_link_libs);
     if release {
         cmd.arg("-O3").arg("-DNDEBUG");
     } else {
@@ -2370,6 +2483,7 @@ fn typed_type_expr(t: &crate::typed_hir::Type) -> TypeExpr {
         T::Float => TypeExpr::Named("float".into()),
         T::Bool => TypeExpr::Named("bool".into()),
         T::Str => TypeExpr::Named("str".into()),
+        T::Ptr => TypeExpr::Named("ptr".into()),
         T::Void => TypeExpr::Named("void".into()),
         T::None => TypeExpr::Named("None".into()),
         T::Any | T::Var(_) => TypeExpr::Named("any".into()),
@@ -2414,6 +2528,9 @@ fn native_function_descriptor(tf: &crate::typed_hir::TypedFunction) -> Function 
         is_property: tf.is_property,
         is_property_setter: tf.is_property_setter,
         is_abstract: tf.is_abstract,
+        is_extern: tf.ffi.is_some(),
+        extern_lib: tf.ffi.as_ref().and_then(|x| x.lib.clone()),
+        extern_name: tf.ffi.as_ref().map(|x| x.c_name.clone()),
         decorators: tf.decorators.clone(),
     }
 }
@@ -2828,6 +2945,155 @@ fn c_escape(s: &str) -> String {
         .collect()
 }
 
+/// C type for one FFI boundary spelling. `int` is C `int` (32-bit);
+/// the fixed-width spellings keep their exact widths. All SWPL-side
+/// values arrive as i64 slots, floats as f64 bits.
+fn ffi_c_type(spelling: &str) -> &'static str {
+    match spelling {
+        "int" => "int",
+        "i32" => "int32_t",
+        "i64" => "int64_t",
+        "u32" => "uint32_t",
+        "u64" => "uint64_t",
+        "float" | "f64" => "double",
+        "f32" => "float",
+        "bool" => "_Bool",
+        "str" => "const char *",
+        "ptr" => "void *",
+        "void" => "void",
+        _ => "int",
+    }
+}
+
+fn ffi_valid_c_ident(s: &str) -> bool {
+    let mut chars = s.chars();
+    matches!(chars.next(), Some(c) if c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// C code for one `extern fn`: prototype of the native symbol plus the
+/// `swpl_fn_<name>` wrapper Cranelift call sites link against. Scalar
+/// marshaling only (semantic checks the signature): ints narrow/widen
+/// exactly, floats move through memcpy bit patterns (SWPL slots hold
+/// f64 bits), strings go id <-> const char* via the runtime helpers,
+/// pointers are raw addresses.
+fn ffi_wrapper_c(tf: &crate::typed_hir::TypedFunction) -> Result<String, String> {
+    let info = tf
+        .ffi
+        .as_ref()
+        .ok_or_else(|| format!("internal: '{}' has no FFI info", tf.name))?;
+    if !ffi_valid_c_ident(&info.c_name) {
+        return Err(format!(
+            "extern '{}': C symbol '{}' is not a valid C identifier",
+            tf.name, info.c_name
+        ));
+    }
+    let ret = ffi_c_type(&info.return_ty);
+    let params: Vec<&str> = info.param_tys.iter().map(|s| s.as_str()).collect();
+    let proto_params = if params.is_empty() {
+        "void".to_string()
+    } else {
+        params
+            .iter()
+            .map(|p| ffi_c_type(p).to_string())
+            .collect::<Vec<_>>()
+            .join(",")
+    };
+    let mut out = format!("extern {ret} {}({proto_params});\n", info.c_name);
+    let wrapper_args = (0..params.len())
+        .map(|i| format!("int64_t a{i}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    let symbol = if tf.name == "main" {
+        "swpl_user_main".to_string()
+    } else {
+        format!("swpl_fn_{}", mangle(&tf.name))
+    };
+    out.push_str(&format!(
+        "int64_t {symbol}({}) {{\n",
+        if wrapper_args.is_empty() {
+            "void".to_string()
+        } else {
+            wrapper_args
+        }
+    ));
+    let mut call_args: Vec<String> = Vec::new();
+    for (i, spelling) in params.iter().enumerate() {
+        match *spelling {
+            "float" | "f64" => {
+                out.push_str(&format!("double v{i}; memcpy(&v{i},&a{i},sizeof(v{i}));\n"));
+                call_args.push(format!("v{i}"));
+            }
+            "f32" => {
+                // SWPL slots hold f64 bits for every float spelling, so
+                // narrow through double (not a 32-bit truncation).
+                out.push_str(&format!(
+                    "double d{i}; memcpy(&d{i},&a{i},sizeof(d{i})); float v{i}=(float)d{i};\n"
+                ));
+                call_args.push(format!("v{i}"));
+            }
+            "str" => call_args.push(format!("swpl_ffi_cstr(a{i})")),
+            "ptr" => call_args.push(format!("(void *)(uintptr_t)(uint64_t)a{i}")),
+            "bool" => call_args.push(format!("a{i}!=0")),
+            _ => call_args.push(format!("({})a{i}", ffi_c_type(spelling))),
+        }
+    }
+    let call = format!("{}({})", info.c_name, call_args.join(","));
+    match info.return_ty.as_str() {
+        "void" => {
+            out.push_str(&format!("{call};\nreturn 0;\n"));
+        }
+        "float" | "f64" => {
+            out.push_str(&format!(
+                "double r0={call}; int64_t out; memcpy(&out,&r0,sizeof(out)); return out;\n"
+            ));
+        }
+        "f32" => {
+            out.push_str(&format!(
+                "float r0={call}; double d=(double)r0; int64_t out; memcpy(&out,&d,sizeof(out)); return out;\n"
+            ));
+        }
+        "str" => {
+            out.push_str(&format!("return swpl_ffi_intern({call});\n"));
+        }
+        "ptr" => {
+            out.push_str(&format!("return (int64_t)(uintptr_t)({call});\n"));
+        }
+        "bool" => {
+            out.push_str(&format!("return ({call})?1:0;\n"));
+        }
+        "u32" => {
+            out.push_str(&format!("return (int64_t)(uint32_t)({call});\n"));
+        }
+        _ => {
+            out.push_str(&format!("return (int64_t)({call});\n"));
+        }
+    }
+    out.push_str("}\n");
+    Ok(out)
+}
+
+/// Link argument for one `extern fn` library: a bare name becomes
+/// `-l<name>`; a path (contains a separator or a library suffix) is
+/// passed through verbatim.
+fn ffi_link_arg(lib: &str) -> Result<String, String> {
+    if lib.is_empty() || lib.chars().any(|c| c.is_whitespace()) {
+        return Err(format!("extern: invalid link library '{lib}'"));
+    }
+    let is_path = lib.contains('/')
+        || lib.contains('\\')
+        || lib.ends_with(".so")
+        || lib.ends_with(".a")
+        || lib.ends_with(".dylib")
+        || lib.ends_with(".dll")
+        || lib.ends_with(".lib");
+    Ok(if is_path {
+        lib.to_string()
+    } else {
+        format!("-l{lib}")
+    })
+}
+
 fn declare_runtime(
     m: &mut ObjectModule,
     name: &str,
@@ -2865,8 +3131,14 @@ fn kind_from_type(t: Option<&TypeExpr>) -> ValueKind {
         Some(TypeExpr::Optional(inner)) => kind_from_type(Some(inner.as_ref())),
         Some(TypeExpr::Named(n)) if n == "str" => ValueKind::Str,
         Some(TypeExpr::Named(n)) if n == "bool" => ValueKind::Bool,
-        Some(TypeExpr::Named(n)) if n == "int" => ValueKind::Int,
-        Some(TypeExpr::Named(n)) if n == "float" => ValueKind::Float,
+        Some(TypeExpr::Named(n))
+            if matches!(n.as_str(), "int" | "i32" | "i64" | "u32" | "u64" | "ptr") =>
+        {
+            ValueKind::Int
+        }
+        Some(TypeExpr::Named(n)) if matches!(n.as_str(), "float" | "f64" | "f32") => {
+            ValueKind::Float
+        }
         Some(TypeExpr::Named(n)) if n == "any" => ValueKind::Any,
         Some(TypeExpr::Named(n)) if !matches!(n.as_str(), "void" | "None" | "none" | "any") => {
             ValueKind::Object
@@ -2885,10 +3157,11 @@ fn typed_type_from_type_expr(ty: &TypeExpr) -> Option<crate::typed_hir::Type> {
     use crate::typed_hir::Type as T;
     Some(match ty {
         TypeExpr::Named(n) => match n.as_str() {
-            "int" => T::Int,
-            "float" => T::Float,
+            "int" | "i32" | "i64" | "u32" | "u64" => T::Int,
+            "float" | "f64" | "f32" => T::Float,
             "bool" => T::Bool,
             "str" => T::Str,
+            "ptr" => T::Ptr,
             "void" => T::Void,
             "None" | "none" => T::None,
             "any" => T::Any,
@@ -2942,6 +3215,7 @@ fn typed_scalar_type(ty: &crate::typed_hir::Type) -> bool {
             | crate::typed_hir::Type::Float
             | crate::typed_hir::Type::Bool
             | crate::typed_hir::Type::Str
+            | crate::typed_hir::Type::Ptr
             | crate::typed_hir::Type::Void
             | crate::typed_hir::Type::None
     )
@@ -3065,7 +3339,10 @@ fn typed_builtin_has_direct_scalar_lowering(name: &str) -> bool {
             | "floor"
             | "ceil"
             | "read_text"
+            | "file_read_bytes"
+            | "bytes_to_str_lossy"
             | "write_text"
+            | "file_write_bytes"
             | "append_text"
             | "file_open"
             | "file_read"
@@ -3135,6 +3412,27 @@ fn typed_builtin_has_direct_scalar_lowering(name: &str) -> bool {
             | "os_system"
             | "os_popen"
             | "os_popen_exit"
+            | "ffi_null"
+            | "ffi_cast_ptr"
+            | "ffi_cast_int"
+            | "ffi_alloc_int"
+            | "ffi_alloc_ptr"
+            | "ffi_alloc_bytes"
+            | "ffi_free"
+            | "ffi_load_int"
+            | "ffi_store_int"
+            | "ffi_load_ptr"
+            | "ffi_store_ptr"
+            | "ffi_read_cstr"
+            | "ffi_write_cstr"
+            | "addr_of"
+            | "os_exec_argv"
+            | "os_popen_argv"
+            | "os_spawn_argv"
+            | "os_process_read_line"
+            | "os_process_write"
+            | "os_process_wait"
+            | "os_process_kill"
             | "time_unix_ns"
             | "time_monotonic_ns"
             | "time_sleep_ms"
@@ -3788,6 +4086,8 @@ impl FnCompiler<'_, '_> {
             T::Float => ValueKind::Float,
             T::Bool => ValueKind::Bool,
             T::Str => ValueKind::Str,
+            // A raw address rides in an i64 slot everywhere in SWPL code.
+            T::Ptr => ValueKind::Int,
             T::Any => ValueKind::Any,
             T::Function(_, _) => ValueKind::Function,
             T::Class(_) => ValueKind::Object,
@@ -3808,6 +4108,9 @@ impl FnCompiler<'_, '_> {
             T::Float => 2,
             T::Bool => 3,
             T::Str => 4,
+            // Raw addresses box with the int tag: the representation is
+            // an i64 either way (see `typed_kind`).
+            T::Ptr => 1,
             T::None => 5,
             T::Class(_) => 6,
             T::List(_) | T::Range(_) => 7,
@@ -6096,10 +6399,75 @@ impl FnCompiler<'_, '_> {
                         let _ = self.b.ins().call(self.refs["sys_exit"].0, &[zero]);
                         return Ok((zero, ValueKind::Unknown));
                     }
+                    if name == "addr_of" {
+                        // The argument must be a bare local variable: its
+                        // stack slot address is the value (out-params).
+                        // Globals/fields: use ffi_alloc_* cells instead.
+                        let slot = match args.as_slice() {
+                            [a] => match &a.kind {
+                                crate::typed_hir::TypedExprKind::Name(n) => {
+                                    self.locals.get(n).map(|(s, _)| *s).ok_or_else(|| {
+                                        format!("addr_of: '{n}' is not a local variable")
+                                    })?
+                                }
+                                _ => {
+                                    return Err("addr_of expects a local variable name".to_string());
+                                }
+                            },
+                            _ => return Err("addr_of expects exactly one argument".into()),
+                        };
+                        let addr = self.b.ins().stack_addr(types::I64, slot, 0);
+                        return Ok((addr, ValueKind::Int));
+                    }
                     let wrong_args =
                         || format!("invalid argument types or count for direct builtin '{name}'");
                     let (key, float_args) = match name.as_str() {
                         "input" if args.is_empty() => ("input", false),
+                        // FFI helpers: ptr values ride in i64 slots, so
+                        // the ABI kinds below are all Int/Str at this layer.
+                        "ffi_null" if args.is_empty() => ("ffi_null", false),
+                        "ffi_alloc_int" | "ffi_alloc_bytes" | "ffi_load_int" | "ffi_cast_int"
+                        | "ffi_read_cstr"
+                            if args.len() == 1 && kinds[0] == ValueKind::Int =>
+                        {
+                            (name.as_str(), false)
+                        }
+                        "ffi_alloc_ptr" | "ffi_load_ptr" | "ffi_cast_ptr" | "ffi_free"
+                            if args.len() == 1 && kinds[0] == ValueKind::Int =>
+                        {
+                            (name.as_str(), false)
+                        }
+                        "ffi_store_int" | "ffi_store_ptr"
+                            if args.len() == 2
+                                && kinds.iter().all(|kind| *kind == ValueKind::Int) =>
+                        {
+                            (name.as_str(), false)
+                        }
+                        "ffi_write_cstr"
+                            if args.len() == 2
+                                && kinds[0] == ValueKind::Int
+                                && kinds[1] == ValueKind::Str =>
+                        {
+                            (name.as_str(), false)
+                        }
+                        // Shell-free argv process execution.
+                        "os_exec_argv" | "os_popen_argv" | "os_spawn_argv"
+                            if args.len() == 1 && kinds[0] == ValueKind::List =>
+                        {
+                            (name.as_str(), false)
+                        }
+                        "os_process_read_line" | "os_process_wait" | "os_process_kill"
+                            if args.len() == 1 && kinds[0] == ValueKind::Int =>
+                        {
+                            (name.as_str(), false)
+                        }
+                        "os_process_write"
+                            if args.len() == 2
+                                && kinds[0] == ValueKind::Int
+                                && kinds[1] == ValueKind::Str =>
+                        {
+                            (name.as_str(), false)
+                        }
                         "str_contains" | "str_starts_with" | "str_ends_with" | "str_find_bytes"
                             if args.len() == 2
                                 && kinds.iter().all(|kind| *kind == ValueKind::Str) =>
@@ -6904,13 +7272,35 @@ impl FnCompiler<'_, '_> {
                             self.pop_temporary_roots(frame);
                             return Ok((result, ValueKind::List));
                         }
-                        "bytes_to_str" if args.len() == 1 && kinds[0] == ValueKind::List => {
+                        "bytes_to_str" | "bytes_to_str_lossy"
+                            if args.len() == 1 && kinds[0] == ValueKind::List =>
+                        {
                             let (roots, frame) = self.push_temporary_roots(1);
                             self.store_temporary_root(roots, 0, values[0]);
                             let call = self.b.ins().call(self.refs[name].0, &values);
                             let result = self.b.inst_results(call)[0];
                             self.pop_temporary_roots(frame);
                             return Ok((result, ValueKind::Str));
+                        }
+                        "file_read_bytes" if args.len() == 1 && kinds[0] == ValueKind::Str => {
+                            let (roots, frame) = self.push_temporary_roots(1);
+                            self.store_temporary_root(roots, 0, values[0]);
+                            let call = self.b.ins().call(self.refs[name].0, &values);
+                            let result = self.b.inst_results(call)[0];
+                            self.pop_temporary_roots(frame);
+                            return Ok((result, ValueKind::List));
+                        }
+                        "file_write_bytes"
+                            if args.len() == 2
+                                && kinds[0] == ValueKind::Str
+                                && kinds[1] == ValueKind::List =>
+                        {
+                            let (roots, frame) = self.push_temporary_roots(1);
+                            self.store_temporary_root(roots, 0, values[1]);
+                            let call = self.b.ins().call(self.refs[name].0, &values);
+                            let result = self.b.inst_results(call)[0];
+                            self.pop_temporary_roots(frame);
+                            return Ok((result, ValueKind::Bool));
                         }
                         "str_to_bytes" if args.len() == 1 && kinds[0] == ValueKind::Str => {
                             (name.as_str(), false)
@@ -9246,6 +9636,26 @@ impl FnCompiler<'_, '_> {
                 args,
                 kwargs: _,
             } => {
+                if let Expr::Name(callee_name) = callee.as_ref() {
+                    if callee_name == "addr_of" {
+                        // Stack-slot address of a bare local (out-params).
+                        let slot = match args.as_slice() {
+                            [a] => match a {
+                                Expr::Name(n) => {
+                                    self.locals.get(n).map(|(s, _)| *s).ok_or_else(|| {
+                                        format!("addr_of: '{n}' is not a local variable")
+                                    })?
+                                }
+                                _ => {
+                                    return Err("addr_of expects a local variable name".to_string());
+                                }
+                            },
+                            _ => return Err("addr_of expects exactly one argument".into()),
+                        };
+                        let addr = self.b.ins().stack_addr(types::I64, slot, 0);
+                        return Ok((addr, ValueKind::Int));
+                    }
+                }
                 if let Expr::Member {
                     object,
                     name: method,
@@ -9562,6 +9972,52 @@ impl FnCompiler<'_, '_> {
                         }
                         (name.clone(), true)
                     }
+                    "ffi_null" => {
+                        if !av.is_empty() {
+                            return Err("ffi_null expects no arguments".into());
+                        }
+                        (name.clone(), true)
+                    }
+                    "ffi_alloc_int" | "ffi_alloc_bytes" | "ffi_load_int" | "ffi_cast_int"
+                    | "ffi_read_cstr" | "ffi_alloc_ptr" | "ffi_load_ptr" | "ffi_cast_ptr"
+                    | "ffi_free" => {
+                        if av.len() != 1 || kinds[0] != ValueKind::Int {
+                            return Err(format!("{name} expects one integer/pointer argument"));
+                        }
+                        (name.clone(), true)
+                    }
+                    "ffi_store_int" | "ffi_store_ptr" => {
+                        if av.len() != 2 || kinds.iter().any(|k| *k != ValueKind::Int) {
+                            return Err(format!("{name} expects two integer/pointer arguments"));
+                        }
+                        (name.clone(), true)
+                    }
+                    "ffi_write_cstr" => {
+                        if av.len() != 2 || kinds[0] != ValueKind::Int || kinds[1] != ValueKind::Str
+                        {
+                            return Err("ffi_write_cstr expects a pointer and a string".into());
+                        }
+                        (name.clone(), true)
+                    }
+                    "os_exec_argv" | "os_popen_argv" | "os_spawn_argv" => {
+                        if av.len() != 1 || kinds[0] != ValueKind::List {
+                            return Err(format!("{name} expects one List<str> argv argument"));
+                        }
+                        (name.clone(), true)
+                    }
+                    "os_process_read_line" | "os_process_wait" | "os_process_kill" => {
+                        if av.len() != 1 || kinds[0] != ValueKind::Int {
+                            return Err(format!("{name} expects one process handle argument"));
+                        }
+                        (name.clone(), true)
+                    }
+                    "os_process_write" => {
+                        if av.len() != 2 || kinds[0] != ValueKind::Int || kinds[1] != ValueKind::Str
+                        {
+                            return Err("os_process_write expects a handle and a string".into());
+                        }
+                        (name.clone(), true)
+                    }
                     "re_search" | "re_match" | "re_fullmatch" | "re_find" | "re_find_all"
                     | "re_groups" | "re_split" => {
                         if av.len() != 2 || kinds.iter().any(|kind| *kind != ValueKind::Str) {
@@ -9803,9 +10259,9 @@ impl FnCompiler<'_, '_> {
                         }
                         (name.clone(), true)
                     }
-                    "read_text" | "file_exists" | "remove_file" | "env_get" | "file_size"
-                    | "is_dir" | "os_chdir" | "os_rmdir" | "os_system" | "os_popen"
-                    | "env_present" | "env_unset" => {
+                    "read_text" | "file_read_bytes" | "file_exists" | "remove_file" | "env_get"
+                    | "file_size" | "is_dir" | "os_chdir" | "os_rmdir" | "os_system"
+                    | "os_popen" | "env_present" | "env_unset" => {
                         if av.len() != 1 || kinds[0] != ValueKind::Str {
                             return Err(format!("{name} expects one string path/name"));
                         }
@@ -9814,6 +10270,17 @@ impl FnCompiler<'_, '_> {
                     "write_text" | "append_text" | "env_set" | "os_rename" | "copy_file" => {
                         if av.len() != 2 || kinds.iter().any(|k| *k != ValueKind::Str) {
                             return Err(format!("{name} expects two string arguments"));
+                        }
+                        (name.clone(), true)
+                    }
+                    "file_write_bytes" => {
+                        if av.len() != 2
+                            || kinds[0] != ValueKind::Str
+                            || kinds[1] != ValueKind::List
+                        {
+                            return Err(
+                                "file_write_bytes expects a path string and a byte list".into()
+                            );
                         }
                         (name.clone(), true)
                     }
@@ -10080,7 +10547,7 @@ impl FnCompiler<'_, '_> {
                         }
                         (name.clone(), true)
                     }
-                    "bytes_to_str" => {
+                    "bytes_to_str" | "bytes_to_str_lossy" => {
                         if av.len() != 1 || kinds[0] != ValueKind::List {
                             return Err("bytes_to_str expects a byte list".into());
                         }
@@ -10534,52 +11001,64 @@ impl FnCompiler<'_, '_> {
                 self.pop_temporary_roots(temporary_frame);
                 if returns {
                     let raw = call_result.unwrap();
-                    let k =
-                        match name.as_str() {
-                            "input"
-                            | "input_prompt"
-                            | "int_to_str"
-                            | "float_to_str"
-                            | "fernet_generate_key"
-                            | "base64_encode" => ValueKind::Str,
-                            "crypto_compare_digest" => ValueKind::Bool,
-                            "crypto_hash"
-                            | "crypto_hmac"
-                            | "crypto_random_bytes"
-                            | "fernet_encrypt"
-                            | "fernet_encrypt_at"
-                            | "fernet_decrypt"
-                            | "fernet_decrypt_at" => ValueKind::List,
-                            "str_to_int" | "time_mktime" | "random_int_range" => ValueKind::Int,
-                            "str_to_float" | "time_unix_s" | "time_monotonic_s"
-                            | "random_float" | "math_sin" | "math_cos" | "math_tan"
-                            | "math_asin" | "math_acos" | "math_atan" | "math_atan2"
-                            | "math_sinh" | "math_cosh" | "math_tanh" | "math_exp" | "math_log"
-                            | "math_log10" | "math_log2" | "math_pow" => ValueKind::Float,
-                            "len" | "floor" | "ceil" => ValueKind::Int,
-                            "sqrt" => ValueKind::Float,
-                            "read_text" | "env_get" | "os_getcwd" | "sys_argv" | "sys_platform"
-                            | "sys_version" | "os_popen" => ValueKind::Str,
-                            "os_getpid" | "time_unix_ns" | "time_monotonic_ns" | "sys_argc"
-                            | "os_system" | "os_popen_exit" => ValueKind::Int,
-                            "os_mkdir" | "os_rename" | "os_chdir" | "os_rmdir"
-                            | "time_sleep_ms" => ValueKind::Bool,
-                            "file_exists" | "remove_file" | "write_text" | "append_text"
-                            | "env_set" | "env_present" | "env_unset" | "is_dir" | "copy_file" => {
-                                ValueKind::Bool
-                            }
-                            "file_size" => ValueKind::Int,
-                            "abs" | "min" | "max" if float_call => ValueKind::Float,
-                            "abs" | "min" | "max" => ValueKind::Int,
-                            _ => self
-                                .generic_return_params
-                                .get(name)
-                                .and_then(|i| kinds.get(*i))
-                                .copied()
-                                .unwrap_or_else(|| {
-                                    *self.result_kinds.get(name).unwrap_or(&ValueKind::Unknown)
-                                }),
-                        };
+                    let k = match name.as_str() {
+                        "input"
+                        | "input_prompt"
+                        | "int_to_str"
+                        | "float_to_str"
+                        | "fernet_generate_key"
+                        | "base64_encode" => ValueKind::Str,
+                        "crypto_compare_digest" => ValueKind::Bool,
+                        "crypto_hash"
+                        | "crypto_hmac"
+                        | "crypto_random_bytes"
+                        | "fernet_encrypt"
+                        | "fernet_encrypt_at"
+                        | "fernet_decrypt"
+                        | "fernet_decrypt_at"
+                        | "file_read_bytes" => ValueKind::List,
+                        "str_to_int" | "time_mktime" | "random_int_range" => ValueKind::Int,
+                        "str_to_float" | "time_unix_s" | "time_monotonic_s" | "random_float"
+                        | "math_sin" | "math_cos" | "math_tan" | "math_asin" | "math_acos"
+                        | "math_atan" | "math_atan2" | "math_sinh" | "math_cosh" | "math_tanh"
+                        | "math_exp" | "math_log" | "math_log10" | "math_log2" | "math_pow" => {
+                            ValueKind::Float
+                        }
+                        "len" | "floor" | "ceil" => ValueKind::Int,
+                        "sqrt" => ValueKind::Float,
+                        "read_text"
+                        | "bytes_to_str_lossy"
+                        | "env_get"
+                        | "os_getcwd"
+                        | "sys_argv"
+                        | "sys_platform"
+                        | "sys_version"
+                        | "os_popen"
+                        | "ffi_read_cstr"
+                        | "os_popen_argv"
+                        | "os_process_read_line" => ValueKind::Str,
+                        "os_getpid" | "time_unix_ns" | "time_monotonic_ns" | "sys_argc"
+                        | "os_system" | "os_popen_exit" | "ffi_load_int" | "ffi_cast_int"
+                        | "ffi_null" | "ffi_alloc_int" | "ffi_alloc_ptr" | "ffi_alloc_bytes"
+                        | "ffi_load_ptr" | "ffi_cast_ptr" | "os_exec_argv" | "os_process_wait"
+                        | "os_spawn_argv" => ValueKind::Int,
+                        "os_mkdir" | "os_rename" | "os_chdir" | "os_rmdir" | "os_process_write"
+                        | "os_process_kill" | "time_sleep_ms" => ValueKind::Bool,
+                        "file_exists" | "remove_file" | "write_text" | "file_write_bytes"
+                        | "append_text" | "env_set" | "env_present" | "env_unset" | "is_dir"
+                        | "copy_file" => ValueKind::Bool,
+                        "file_size" => ValueKind::Int,
+                        "abs" | "min" | "max" if float_call => ValueKind::Float,
+                        "abs" | "min" | "max" => ValueKind::Int,
+                        _ => self
+                            .generic_return_params
+                            .get(name)
+                            .and_then(|i| kinds.get(*i))
+                            .copied()
+                            .unwrap_or_else(|| {
+                                *self.result_kinds.get(name).unwrap_or(&ValueKind::Unknown)
+                            }),
+                    };
                     let value = if matches!(
                         key.as_str(),
                         "sqrt"

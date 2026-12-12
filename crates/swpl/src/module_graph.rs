@@ -800,6 +800,9 @@ impl ModuleGraph {
                                                     is_property: false,
                                                     is_property_setter: false,
                                                     is_abstract: false,
+                                                    is_extern: false,
+                                                    extern_lib: None,
+                                                    extern_name: None,
                                                     decorators: Vec::new(),
                                                 },
                                                 Origin {

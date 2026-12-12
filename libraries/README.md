@@ -15,6 +15,9 @@ installed with pip.
 | `numpy/numpy`       | `numpy`     | Python `numpy`        |
 | `selenium/selenium` | `selenium`  | Python `selenium`     |
 | `customtkinter/customtkinter` | `customtkinter` | Python `customtkinter` |
+| `database/database` | `database`        | Python `sqlite3` (DB-API) |
+| `excel/excel`       | `excel`           | Python `openpyxl` (subset) |
+| `pdf/pdf`           | `pdf`             | Python `fpdf2`/`pypdf` (subset) |
 
 Each directory here is an installable source tree (`swpl.toml` plus the
 importable package) AND its own git repository, so it can be maintained,
@@ -91,3 +94,20 @@ this way. Note the flat-namespace linker shared with stdlib modules
 (see `requests/requests/__init__.swpl`): import one of `http` /
 `requests` per program, and library helpers are prefixed (`_html_*`,
 `_numeric_*`, `_requests_*`, ...) to avoid collisions.
+
+- `database` — pure SWPL over the core FFI: `connect(path)` ->
+  `Connection` with `execute`/`query` (bound `?` TEXT parameters),
+  `executescript`, `close`, context-manager support. Errors report
+  via `last_error_msg()` + sentinel returns instead of exceptions
+  (documented divergence in the module header). Needs libsqlite3.
+- `excel` — minimal `.xlsx` writer/reader: `Workbook`/`Sheet` rows,
+  inline-string cells, built on stdlib `zipfile`. Round-trips its
+  own files; shared-strings tables are not decoded (see library
+  header for the exact scope).
+- `pdf` — minimal PDF writer (`PdfDocument.add_page([...])`, correct
+  xref) and text extractor for uncompressed streams. FlateDecode
+  streams are skipped (no zlib primitive yet; see docs/FOUNDATION.md).
+- `selenium` — W3C/Remote webdriver surface; the fake-transport
+  probe (`examples/v07/selenium_probe.swpl`) is the CI proof, and a
+  real browser needs a matching driver binary (e.g. geckodriver),
+  launchable through the shell-free `os_spawn_argv` core primitive.

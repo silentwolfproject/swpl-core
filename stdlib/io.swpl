@@ -8,6 +8,17 @@ fn write_file(path: str, contents: str) -> bool {
     return write_text(path, contents);
 }
 
+# Binary I/O: raw bytes (List<int> values 0..255) round-trip 1:1 for any
+# file content -- images, PDFs, archives -- including NUL bytes. This is
+# the lossless counterpart of read_file/write_file (UTF-8 text).
+fn read_bytes_file(path: str) -> List<int> {
+    return file_read_bytes(path);
+}
+
+fn write_bytes_file(path: str, data: List<int>) -> bool {
+    return file_write_bytes(path, data);
+}
+
 fn append_file(path: str, contents: str) -> bool {
     return append_text(path, contents);
 }

@@ -1,0 +1,19 @@
+# Foundation proof: a complete database library in pure SWPL over the
+# generic core FFI -- `extern fn` declarations for libsqlite3, no
+# per-library core code (libraries/database). Requires libsqlite3 at
+# build time. Prints DATABASE_OK on success.
+from database import connect, Connection
+
+fn main() {
+    var db: Connection = connect(":memory:");
+    assert(db.ok());
+    assert(db.executescript("CREATE TABLE t(id INTEGER, name TEXT);"));
+    assert(db.execute("INSERT INTO t VALUES(?, ?)", ["42", "swpl"]) == 1);
+    var rows: List<List<str> > = db.query("SELECT id, name FROM t", []);
+    assert(len(rows) == 1);
+    assert(rows[0][0] == "42" and rows[0][1] == "swpl");
+    assert(len(db.query("SELECT nope FROM t", [])) == 0);
+    assert(len(db.last_error_msg()) > 0);
+    db.close();
+    print("DATABASE_OK");
+}

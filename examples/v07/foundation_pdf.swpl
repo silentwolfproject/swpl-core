@@ -1,0 +1,19 @@
+# Foundation proof: minimal PDF write/read in pure SWPL over
+# List<int> bytes (libraries/pdf). Writes foundation_out.pdf, extracts
+# its text back, removes it. Prints PDF_OK on success.
+from pdf import PdfDocument, extract_text_file
+
+fn main() {
+    var doc: PdfDocument = PdfDocument();
+    doc.add_page(["Hello from SWPL", "parens (and) backslash \\ here", "42"]);
+    doc.add_page(["Page two"]);
+    assert(doc.write_file("foundation_out.pdf"));
+    var bytes: List<int> = doc.to_bytes();
+    assert(len(bytes) > 200);
+    var text: str = extract_text_file("foundation_out.pdf");
+    assert(str_contains(text, "Hello from SWPL\n"));
+    assert(str_contains(text, "parens (and) backslash \\ here\n"));
+    assert(str_contains(text, "Page two\n"));
+    remove_file("foundation_out.pdf");
+    print("PDF_OK");
+}

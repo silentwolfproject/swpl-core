@@ -55,18 +55,18 @@ venv/
 .DS_Store
 Thumbs.db
 
-# --- Third-party companion libraries ------------------------------------------
-# libraries/ holds integration packages (requests, rich, bs4, numpy,
-# selenium, customtkinter, swplxl, swplpdf). Each library is its OWN GitHub repository with
-# separate maintenance and versioning, so it is NOT part of swpl-core.
-# Only libraries/README.md (the ecosystem index) is tracked here.
-# Install a library with the SWPL package manager, e.g.:
-#   swpl install git+https://github.com/<owner>/requests@v0.1.0
-#   swpl install -e ../requests
+# --- Third-party packages (separate repositories) ------------------------------
+# libraries/ may hold local checkouts of third-party SWPL packages for
+# development convenience. Each package is its OWN project with its own
+# repository, documentation and releases, so it is NOT part of swpl-core.
+# Only libraries/README.md (a short separation stub) is tracked here.
+# Install a package with the SWPL package manager, e.g.:
+#   swpl install git+https://github.com/<owner>/<package>@v0.1.0
+#   swpl install -e <checkout>
 /libraries/*
 !/libraries/README.md
 
-# --- Examples that depend on companion libraries ------------------------------
+# --- Examples that depend on third-party packages ------------------------------
 # These examples need a libraries/ checkout (separate repositories), so they
 # are not shipped in swpl-core. They remain available locally / in the
 # libraries' own repositories. scripts/smoke.sh and scripts/check-all.sh

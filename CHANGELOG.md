@@ -24,9 +24,9 @@ Post-0.1.0 hardening pass (to be included in the next tagged release;
   `zipfile` (STORE entries + pure-SWPL CRC-32) and `sqlite3`
   (Python-stdlib-named, in `stdlib/` over the FFI — stdlib ships with
   the toolchain, it is not a companion library).
-- Companion libraries `swplxl` (.xlsx, modeled on Python `openpyxl`)
-  and `swplpdf` (PDF, modeled on Python `pypdf`/`fpdf2`): SWPL-native
-  names with no `py` element, each its own repository when published.
+- Third-party SWPL packages (document formats and similar) are developed
+  as pure SWPL against this foundation in their own repositories with
+  their own documentation and releases; none ship in `swpl-core`.
 
 - **`base64` stdlib module completed to CPython parity, pure SWPL**
   (`stdlib/base64.swpl`): standard/URL-safe base64, base32, base32hex,
@@ -105,9 +105,8 @@ Post-0.1.0 hardening pass (to be included in the next tagged release;
 
 - Naming/positioning corrected: invented placeholder names
   (`database`, `excel`, `pdf` — none are Python import names) retired.
-  `import sqlite3` is stdlib; third-party import names are the
-  original Python library names, except the maintainer-chosen
-  SWPL-native `swplxl`/`swplpdf` above.
+  `import sqlite3` is stdlib; third-party packages live in their own
+  repositories under import names chosen by their authors.
 
 ### Fixed
 

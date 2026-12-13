@@ -33,9 +33,6 @@ aliases, and import cycles are diagnosed rather than silently omitted.
 
 The public naming/API direction is to provide familiar modules where they make sense:
 
-- `requests`: HTTP client, sessions, headers, query parameters, body encoders, timeouts,
-  TLS verification, streaming, and structured response errors.
-- `bs4`: HTML parsing tree, selectors/navigation, text extraction, and parser backends.
 - `json`: parse/stringify, typed decoding, streaming where practical.
 - `pathlib` / `fs`: path values, metadata, directory traversal, safe file operations.
 - `re`, `datetime`, `time`, `random`, `csv`, `sqlite`, `logging`, `argparse`, `subprocess`.
@@ -54,7 +51,7 @@ used invented spellings (`os.getenv`, `sys.exit`, `math.isnan`,
 spellings remain as compatibility aliases and are never renamed away.
 The native collections foundation currently includes integer- and string-key maps; string keys
 compare by UTF-8 contents and provide the key/value lookup needed for HTTP headers and parser
-attributes. This is a prerequisite surface, not an implementation of `requests` or `bs4`.
+attributes in general.
 The source `strings` module also exposes byte-sequence substring and prefix/suffix operations;
 its `find_bytes` offset is explicitly not Python's Unicode code-point index. Literal-separator
 `split`, list-based `join`, and literal `replace` are available; empty split separators and empty
@@ -71,7 +68,8 @@ UDP receive records the last peer address for replies. The source `http` module 
 minimal HTTP/1.1 GET/POST primitive over TCP or verified OpenSSL-backed TLS and returns the raw
 response bytes. It has fixed headers, a 16 MiB response limit, and no response parser, chunk
 decoder, redirects, sessions, proxies, or custom headers. This is a working transport/protocol
-foundation, not yet the full `requests` API.
+foundation; higher-level HTTP clients are third-party packages with their own repositories
+and documentation, not stdlib (see `docs/LIBRARIES.md`).
 
 ## Low-level completeness contract
 

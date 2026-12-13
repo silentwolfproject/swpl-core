@@ -272,9 +272,10 @@ The import syntax is Python's, including dotted packages (`import pkg.sub`),
 relative imports, `import *`, and packages as directories with
 `__init__.swpl` re-exporting names. Two professional caveats:
 
-- Modules share **one flat namespace** once imported. Importing both
-  `http` and `requests` collides on `get`/`post`; import one per program
-  (private helpers are prefixed, e.g. `_requests_*`, to avoid collisions).
+- Modules share **one flat namespace** once imported. If two imported
+  modules export the same flat name, importing both into one program
+  collides; import one per program (private helpers are prefixed,
+  e.g. `_mylib_*`, to avoid collisions).
 - There is no `if __name__ == "__main__":` guard. The entry point is a
   top-level `fn main()`. Library code should export functions/classes;
   executable code defines `main`.
@@ -457,96 +458,25 @@ Verified examples: `examples/v07/async_coroutines.swpl` (native) and
 | `KeyError` at runtime | Map read of absent key | Guard with `map_contains_str` |
 | invalid string value after read | Failed `read_text` returns a negative id | Check `fs.exists(path)` first |
 
-## 18. Popular Python libraries in SWPL: `requests`, `rich`, `bs4`, `websocket`
+## 18. Python's popular third-party libraries: separate SWPL packages
 
-SWPL ships Python-shaped surfaces for the libraries below; names and
-roles match Python, with SWPL-only extensions called out. The three
-third-party packages live in `libraries/` (installable with
-`swpl install`, see `libraries/README.md`); `websocket` is stdlib.
+This guide documents the SWPL language and standard library only.
+Python's popular third-party libraries (HTTP clients, terminal
+rendering, HTML parsing, browser automation, GUI widget sets,
+numeric/document tooling, and so on) are **not** part of swpl-core:
+each is developed as a separate SWPL repository with its own
+documentation, releases, versioning and readiness, and is installed
+through the generic package mechanism (`swpl.toml` format, validated
+`swpl install`, `git+` specs — see `docs/LIBRARIES.md`). Core makes
+no coverage or readiness claims about them; consult each package's
+own repository for its API and maturity.
 
-### `requests` (Python `requests`, plus extensions)
-
-```swpl
-import requests
-
-fn main() {
-    var page = requests.get("https://example.com", timeout=10.0);
-    var session = requests.session(10000, "");
-    var files: Map<str, str> = {};
-    files["upload"] = "hello";
-    var reply = session.post("https://example.com/up", files=files, data="x=1");
-    var async_page = await requests.get_async("https://example.com");
-}
-```
-
-- Verbs (`get`/`post`/`put`/`patch`/`delete`/`head`/`options`/
-  `request`), `Session`, `Response`, `Request`, `PreparedRequest`,
-  and `Codes` keep Python's names. `codes.ok`-style lookup is spelled
-  `lookup_status_code("not_found")` because SWPL has no dict-attribute
-  access on the codes object.
-- Typed SWPL spellings: `headers`/`params`/`cookies` are
-  `Map<str, str>`, `timeout` is float **seconds**, and `json=` takes a
-  pre-serialized JSON string. The default timeout is 30 seconds
-  (Python's default is "wait forever") so a hung server cannot block a
-  program indefinitely; pass `timeout=` explicitly when you need
-  Python's exact behavior.
-- `files=` is real `multipart/form-data`: a `Map<str, str>` value is
-  raw content (filename = field name), `"@path"` uploads that file,
-  and `FilePart(filename, content, content_type)` (via
-  `file_part_spec`) sets an explicit filename/content type. A
-  form-string `data=` (`"a=1&b=2"`) becomes regular multipart fields,
-  like Python's `data={...}` dict.
-- SWPL-only supersets (Python `requests` has neither): top-level
-  async helpers (`request_async`, `get_async`, ..., and
-  `session_get_async(sess, url, ...)` taking the session first —
-  async *methods* are rejected by the compiler, §15), and an
-  `http_version` parameter (1 = native HTTP/1.1, 0 = auto negotiation,
-  2, 3) on every verb, `Session`, `Request`, and `PreparedRequest`.
-- `Response` mirrors Python: `status`, `ok()`, `text()`, `json()`,
-  `header(name)`, `raise_for_status()`, redirect `history`,
-  `req_method`/`req_url`, and timing (`elapsed` seconds float,
-  `elapsed_ms` exact) — Python's `rel_url`/`timedelta` shapes become
-  strings/numbers in SWPL.
-
-### `rich` (Python `rich`)
-
-`Console(w, h, force_terminal, safe_box, legacy_windows, tab_size,
-color_system, quiet, record, markup, highlight, soft_wrap)` keeps
-Python's parameter names and order for the common prefix; rendering
-methods (`rule`, `panel`, `status_line`, `print`, `print_json`,
-`columns`, `status`, `inspect_value`) **return strings** instead of
-writing to stdout, which makes them directly testable (use
-`export_text()`/`save_text(path)` with recording enabled to capture
-output). `Text` carries `spans` (`Span` records from `stylize`) and
-the Python helpers `pad`/`pad_left`/`pad_right`, `fit`, `truncate`,
-`divide`, `join`, `wrap`, `render`, `cell_len`, and the
-`Text.styled()` classmethod. `Panel` supports the named box styles
-(`rounded`/`heavy`/`double`/`square`/`normal`/`horizontal`, default
-ASCII), `Table` adds footers and `column_count`/`row_count`,
-`Progress` exposes the start/update/task lifecycle, and `Status`,
-`Spinner`, `Markdown`, `Syntax`, `Live`, and `Columns` renderables
-are available as classes and `make_*` factories.
-
-### `bs4` (Python `beautifulsoup4`)
-
-`BeautifulSoup(html)` parses lenient HTML (implied end tags like
-`<li>`/`<p>` follow HTML5, unlike Python's `html.parser` nesting).
-Navigation mirrors Python: `find`/`find_all`/`find_by_id`, `text`/
-`stripped_text()`, `prettify()`, and parent/sibling traversal —
-`parent`, `parents()`, `next_sibling`, `previous_sibling`,
-`next_element`, `previous_element`, `find_parent(s)`,
-`find_next_sibling(s)`, `find_previous_sibling(s)`, `extract()`,
-`decompose()`, plus `insert()`/`replace_with()` mutation. Where
-Python returns `None`, SWPL returns an empty sentinel `SoupTag`
-(test it with `is_missing()`); `parent` of the document root is that
-same sentinel. `select()`/`select_one()` implement the soupsieve
-subset Python users reach for: selector groups (`p, div`), `>`/`+`/`~`
-and descendant combinators, attribute operators (`~= |= ^= $= *= !=`
-with optional `i` flag), and pseudo-classes (`:first-child`,
-`:nth-child(an+b)`, `:only-of-type`, `:empty`, `:root`, `:not(...)`,
-`:is(...)`, `:where(...)`, `:has(...)`, `:contains("...")`).
-Subtree `select` still sees ancestors above the search root, exactly
-like soupsieve.
+What core does provide is the foundation such packages build on:
+stdlib `http`/`net` transport primitives, `json`, binary-safe
+`List<int>` I/O, shell-free processes, generic FFI, classes with
+inheritance and `__getattr__` fallback, packages and nested imports
+— inventoried in `docs/FOUNDATION.md`. The one Python-ecosystem
+surface documented here is stdlib, not third-party:
 
 ### `websocket` (Python `websocket-client`, stdlib)
 
@@ -625,8 +555,8 @@ or disk as binary, stay in `List<int>` until you mean text.
 ### ZIP is stdlib now
 
 `import zipfile` (stdlib) reads/writes STORE entries with pure-SWPL
-CRC-32 — enough to carry `.xlsx`/`.docx` containers, which the
-`swplxl` library builds on. DEFLATE is the known next primitive
+CRC-32 — enough to carry archive-based document containers
+(`.xlsx`, `.docx`, ...). DEFLATE is the known next primitive
 (gaps list in `docs/FOUNDATION.md`).
 
 ### More Python-named stdlib: traceback, mmap, fileinput, optparse, cmd, socket
@@ -664,13 +594,13 @@ programmers first:
   `$HOSTNAME` with a `localhost` fallback. `makefile`/`dup`/`fileno`/
   `shutdown` are not provided.
 
-### Snippet-shaped code that just works
+### Language forms that just work
 
-The canonical combined snippet — comma imports, aliased from-import,
-`with` session, parsed response text — is regression-locked in
-`examples/v07/requests_bs4_snippet.swpl` +
-`scripts/test-requests-bs4-snippet.sh` (localhost fixture, `check`/
-`run`/`build` parity, byte-identical binary downloads). Python-idiom
-soup access (`soup.p.get_text()`, `soup.div.text`) works through the
-generic `__getattr__` fallback; the one deliberate divergence is
-`__exit__(exc)` taking a single argument.
+Core language forms Python programmers rely on are regression-locked
+by the examples wired into `scripts/check-all.sh`: comma-separated
+imports (`import os, time`), aliased from-imports, `with` blocks over
+the context-manager protocol, and dynamic member fallback through a
+generic `fn __getattr__(self, name: str) -> T` (declared members
+always win). The one deliberate divergence from Python's protocols
+is `__exit__(exc)` taking a single argument instead of Python's
+`(type, value, tb)` triple.

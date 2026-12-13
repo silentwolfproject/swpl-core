@@ -303,32 +303,21 @@ Method-level parity is extensive: Python-style `str` methods
 (`copy`, `extend`, `pop`, `insert`, `remove`, `index`, `count`, `clear`,
 `reverse`, `sort(reverse=)`).
 
-## Companion libraries (separate repositories)
+## Third-party packages (separate repositories)
 
-Integration packages live **outside** this repository, each in its own
-repository with independent versioning and maintenance. They are not vendored
-into `swpl-core` and are not covered by this repository's releases. Install
-them with the SWPL package manager (`swpl install -e <checkout>` for a local
-editable checkout, or `swpl install git+<url>@<ref>`), or add their checkout
-to `SWPL_PATH`.
+SWPL packages written for the ecosystem live **outside** this
+repository, each in its own repository with its own documentation,
+versioning and readiness. They are not vendored into `swpl-core`, not
+covered by this repository's releases, and not documented here — this
+repository documents only the language, the standard library, and the
+generic package mechanism. Install a package with the SWPL package
+manager (`swpl install -e <checkout>` for a local editable checkout, or
+`swpl install git+<url>@<ref>`), or add its checkout to `SWPL_PATH`;
+see [docs/LIBRARIES.md](docs/LIBRARIES.md) for the package format
+(`swpl.toml`) and install rules every package follows.
 
-| Package | Provides |
-|---|---|
-| `requests` | Python-`requests`-compatible HTTP client: verbs, `Session`, `Response`, sync + async helpers, multipart `files=` uploads, `http_version` (1/2/3) |
-| `rich` | Terminal rendering: `Console`, `Text`, `Panel`, `Table`, `Progress`, `Tree`, renderables (`Markdown`, `Syntax`, `Live`, ...) |
-| `bs4` | BeautifulSoup4-style HTML parsing, navigation, and a CSS selector engine |
-| `numpy` | Array-oriented numeric helpers in SWPL idiom |
-| `selenium` | WebDriver client (`Chrome`/`Firefox`/`Edge`/`Safari`/`RemoteWebDriver`), `WebDriverOptions`, waits, cookies, frames |
-| `customtkinter` | Theme layer over stdlib `tkinter` (appearance modes, `CTk` widgets) |
-| `swplxl` | Spreadsheet (.xlsx) writer/reader modeled on Python's `openpyxl` (SWPL-native name) |
-| `swplpdf` | PDF writer/text extractor modeled on Python's `pypdf`/`fpdf2` (SWPL-native name) |
-
-Examples that use these libraries (for example the Facebook parity examples
-and the `customtkinter` GUI probes) are likewise kept with the libraries, not
-in this repository. The core smoke scripts skip them automatically when they
-are absent. Note: modules share one flat namespace — importing both `http`
-and `requests` in one program collides on `get`/`post`/`request`; import one
-of them.
+Note: modules share one flat namespace — if two imported modules export
+the same flat name, import only one of them in a program.
 
 ## Performance
 

@@ -6,7 +6,7 @@ makes the ecosystem predictable:
 | Kind | Where it lives | How you get it |
 | --- | --- | --- |
 | **Standard library** | `stdlib/` inside the SWPL installation itself | Built in. `import` it directly; the package manager never touches it. |
-| **Companion libraries** | One separate GitHub repository per library (for example `requests`, `rich`, `bs4`) | `swpl install git+https://github.com/<owner>/<library>@<version>`, or clone the repo and `swpl install -e <path>`. Each companion library is its own repository with its own releases; it is *not* part of the `swpl-core` repository. |
+| **Third-party packages** | One separate GitHub repository per package | `swpl install git+https://github.com/<owner>/<package>@<version>`, or clone the repo and `swpl install -e <path>`. Each third-party package is its own repository with its own documentation, releases and readiness; it is *not* part of the `swpl-core` repository and is not documented here. |
 | **Your own / third-party packages** | Any directory with a valid `swpl.toml`, or any `git+` repository that has one | `swpl install <path>`, `swpl install git+<url>[@<ref>][#subdir=<path>]`, `swpl install -r requirements.txt` |
 
 Every installable package — local or from git — goes through the
@@ -27,7 +27,7 @@ version = "0.1.0"         # required, SemVer x.y.z
 description = "What mylib does"   # optional, non-empty when present
 license = "MIT"           # optional, non-empty when present
 packages = ["mylib"]      # optional: importable top-level modules/packages
-dependencies = ["requests"]       # optional: plain package names (see note)
+dependencies = ["somepackage"]    # optional: plain package names (see note)
 ```
 
 Generate a starter manifest with:
@@ -55,7 +55,7 @@ swpl init myproj          # writes myproj/swpl.toml (+ main.swpl) and prints it
 - `dependencies` entries must be plain package names.
   **Current honesty note:** dependencies are parsed, validated, and
   reported, but they are *not* resolved or fetched automatically yet.
-  Install them separately (`swpl install requests`, …). A lockfile and
+  Install them separately (`swpl install <name>`, …). A lockfile and
   real resolution are future work; until then the installer says so.
 - Unknown keys inside `[package]` are a hard error — `versoin = "2"`
   will not silently pass. Unknown keys/tables *outside* `[package]`
@@ -189,30 +189,25 @@ always require one.
 5. Verify locally before publishing:
    `swpl install --dry-run git+<url>@<tag>`, then a real install into a
    throwaway venv (`swpl venv /tmp/v && /tmp/v/bin/swpl install …`).
-6. Ship a `LICENSE` file (MIT for SWPL's own companion libraries)
-   and set `license = "MIT"` in `swpl.toml` to match.
+6. Ship a `LICENSE` file matching the license you chose
+   and set `license = "..."` in `swpl.toml` to match.
 
-## Companion library repositories (`swpl-*`)
+## Third-party packages live in their own repositories
 
-Each SWPL companion library is its own git repository named
-`swpl-<import-name>` under the project owner (for example
-`silentwolfproject/swpl-requests`), while the *import* name stays the
-familiar Python-ecosystem one (`import requests`). The core repo
-(`swpl-core`) never vendors library sources — `libraries/*` is
-gitignored except `libraries/README.md`, which indexes the ecosystem.
+A third-party package is its own project: its own git repository
+(maintainer convention: `swpl-<import-name>`), its own documentation,
+releases, versioning and readiness — completely separate from
+`swpl-core`. This core documentation describes only the generic
+mechanism above (manifest format, validated installs, `git+` specs);
+it never enumerates third-party packages or claims their readiness.
+The import name a package registers is the package author's choice,
+made in that package's own repository.
 
-Current companion libraries: `swpl-requests`, `swpl-bs4`,
-`swpl-selenium`, `swpl-rich`, `swpl-numpy`, `swpl-customtkinter`,
-`swplxl`, and `swplpdf` (for those two, repository and import
-name are both the maintainer-chosen SWPL-native name). Import
-names are otherwise always the original
-Python library names — invented names (`database`, `excel`, `pdf`)
-are not Python import names and are not used. SQLite is **not** a
-companion library: `import sqlite3` is stdlib (see
-`docs/FOUNDATION.md` positioning). The proof set for the generic
-foundation (see `docs/FOUNDATION.md`) is built only on core
-primitives — stdlib `sqlite3` over FFI, stdlib `zipfile` + XML
-scanning for `swplxl`, and bytes/file I/O for `swplpdf` — with
-zero library-specific core changes. Libraries are published one at
-a time, after the core foundation is mature (requests first); each
-repo gets its own detailed README and assets before its push.
+The core repo (`swpl-core`) never vendors third-party sources. A
+maintainer may keep local checkouts of external packages under
+`libraries/` for development convenience; that directory is
+gitignored except for a short separation stub (`libraries/README.md`),
+so pushing `swpl-core` never includes package sources. Stdlib
+modules under `stdlib/` are the opposite case: they ship inside
+swpl-core with the toolchain and are documented here like the rest
+of the core (see `docs/FOUNDATION.md` positioning).

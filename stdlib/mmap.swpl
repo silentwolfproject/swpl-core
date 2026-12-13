@@ -1,0 +1,146 @@
+# Memory-mapped files (subset), modeled on Python's `mmap`.
+# Documented divergences: there is no OS mmap binding, so the bytes of
+# a file are loaded into memory once (`mmap_file`) and all operations
+# work on that in-memory `List<int>` buffer with the same observable
+# read/seek/write semantics as a private mapping. CPython's
+# `mmap.mmap(fileno, length, flags=..., prot=..., access=...)`
+# constructor signature is adapted to `mmap_file(path)` (plus direct
+# `mmap(data)` construction); `access`/`prot` mode enforcement is not
+# simulated. Reads after `close()` return empty results instead of
+# raising ValueError. Python `bytes` == SWPL `List<int>` throughout.
+
+var ACCESS_READ: int = 1;
+var ACCESS_WRITE: int = 2;
+var ACCESS_COPY: int = 3;
+var PROT_READ: int = 1;
+var PROT_WRITE: int = 2;
+var PROT_EXEC: int = 4;
+var PROT_NONE: int = 0;
+var SEEK_SET: int = 0;
+var SEEK_CUR: int = 1;
+var SEEK_END: int = 2;
+
+class mmap {
+    var _data: List<int>;
+    var _pos: int;
+    var _closed: bool;
+
+    fn __init__(self, data: List<int>) {
+        self._data = data;
+        self._pos = 0;
+        self._closed = false;
+    }
+
+    fn read(self, count: int = -1) -> List<int> {
+        var out: List<int> = [];
+        if self._closed { return out; }
+        var stop: int = len(self._data);
+        if count >= 0 and self._pos + count < stop { stop = self._pos + count; }
+        var i: int = self._pos;
+        while i < stop {
+            list_append(out, self._data[i]);
+            i += 1;
+        }
+        self._pos = stop;
+        return out;
+    }
+
+    fn readline(self) -> List<int> {
+        var out: List<int> = [];
+        if self._closed { return out; }
+        var i: int = self._pos;
+        while i < len(self._data) {
+            var b: int = self._data[i];
+            list_append(out, b);
+            i += 1;
+            if b == 10 { break; }
+        }
+        self._pos = i;
+        return out;
+    }
+
+    fn seek(self, position: int, whence: int = 0) -> bool {
+        var target: int = position;
+        if whence == SEEK_CUR { target = self._pos + position; }
+        else if whence == SEEK_END { target = len(self._data) + position; }
+        if target < 0 { raise ValueError("negative seek position"); }
+        self._pos = target;
+        return true;
+    }
+
+    fn tell(self) -> int { return self._pos; }
+
+    fn write(self, data: List<int>) -> int {
+        if self._closed { return 0; }
+        var i: int = 0;
+        while i < len(data) {
+            var at: int = self._pos + i;
+            while len(self._data) <= at { list_append(self._data, 0); }
+            self._data[at] = data[i];
+            i += 1;
+        }
+        self._pos += len(data);
+        return len(data);
+    }
+
+    fn find(self, sub: List<int>, start: int = 0) -> int {
+        if self._closed { return -1; }
+        var i: int = start;
+        if i < 0 { i = 0; }
+        while i + len(sub) <= len(self._data) {
+            var ok: bool = true;
+            var j: int = 0;
+            while j < len(sub) {
+                if self._data[i + j] != sub[j] { ok = false; break; }
+                j += 1;
+            }
+            if ok { return i; }
+            i += 1;
+        }
+        return -1;
+    }
+
+    fn size(self) -> int { return len(self._data); }
+
+    fn slice_bytes(self, start: int, stop: int = -1) -> List<int> {
+        var out: List<int> = [];
+        var end: int = stop;
+        if end < 0 or end > len(self._data) { end = len(self._data); }
+        var i: int = start;
+        if i < 0 { i = 0; }
+        while i < end {
+            list_append(out, self._data[i]);
+            i += 1;
+        }
+        return out;
+    }
+
+    fn truncate(self, new_size: int = -1) -> bool {
+        if self._closed { return false; }
+        var target: int = new_size;
+        if target < 0 { target = self._pos; }
+        while len(self._data) > target {
+            var kept: List<int> = [];
+            var i: int = 0;
+            while i < target {
+                list_append(kept, self._data[i]);
+                i += 1;
+            }
+            self._data = kept;
+        }
+        while len(self._data) < target { list_append(self._data, 0); }
+        return true;
+    }
+
+    fn close(self) -> bool {
+        self._closed = true;
+        return true;
+    }
+
+    fn closed(self) -> bool { return self._closed; }
+}
+
+fn mmap_file(path: str) -> mmap {
+    if not file_exists(path) { raise ValueError("file not found: " + path); }
+    return mmap(file_read_bytes(path));
+}

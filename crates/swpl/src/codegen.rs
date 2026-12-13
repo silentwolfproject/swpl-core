@@ -598,6 +598,15 @@ fn build_native_with_hir(
         declare_runtime(&mut object, "swpl_str_starts_with_list_id", 3, true)?;
     let str_ends_with_list = declare_runtime(&mut object, "swpl_str_ends_with_list_id", 3, true)?;
     let str_format_any_list = declare_runtime(&mut object, "swpl_str_format_any_list", 3, true)?;
+    let str_swapcase = declare_runtime(&mut object, "swpl_str_swapcase_id", 1, true)?;
+    let str_justify = declare_runtime(&mut object, "swpl_str_justify_id", 4, true)?;
+    let str_expandtabs = declare_runtime(&mut object, "swpl_str_expandtabs_id", 2, true)?;
+    let str_pred = declare_runtime(&mut object, "swpl_str_pred_id", 2, true)?;
+    let str_partition = declare_runtime(&mut object, "swpl_str_partition_id", 3, true)?;
+    let str_translate = declare_runtime(&mut object, "swpl_str_translate_id", 3, true)?;
+    let str_maketrans = declare_runtime(&mut object, "swpl_str_maketrans_id", 3, true)?;
+    let str_maketrans_map = declare_runtime(&mut object, "swpl_str_maketrans_map_id", 2, true)?;
+    let str_format_map = declare_runtime(&mut object, "swpl_str_format_map_id", 3, true)?;
     let percent_format_list = declare_runtime(&mut object, "swpl_percent_format_list", 3, true)?;
     let percent_format_any = declare_runtime(&mut object, "swpl_percent_format_any", 2, true)?;
     let re_search = declare_runtime(&mut object, "swpl_re_search", 2, true)?;
@@ -865,6 +874,19 @@ fn build_native_with_hir(
     let map_update = declare_runtime(&mut object, "swpl_map_update", 2, false)?;
     let map_update_mode = declare_runtime(&mut object, "swpl_map_update_mode", 5, false)?;
     let list_extend_mode = declare_runtime(&mut object, "swpl_list_extend_mode", 5, false)?;
+    let map_get_or = declare_runtime(&mut object, "swpl_map_get_or", 3, true)?;
+    let map_get_or_str = declare_runtime(&mut object, "swpl_map_get_or_str", 3, true)?;
+    let map_pop_or = declare_runtime(&mut object, "swpl_map_pop_or", 3, true)?;
+    let map_pop_or_str = declare_runtime(&mut object, "swpl_map_pop_or_str", 3, true)?;
+    let map_setdefault = declare_runtime(&mut object, "swpl_map_setdefault", 3, true)?;
+    let map_setdefault_str = declare_runtime(&mut object, "swpl_map_setdefault_str", 3, true)?;
+    let map_clear = declare_runtime(&mut object, "swpl_map_clear", 1, false)?;
+    let map_copy = declare_runtime(&mut object, "swpl_map_copy_raw", 1, true)?;
+    let map_keys = declare_runtime(&mut object, "swpl_map_keys_list", 1, true)?;
+    let map_values = declare_runtime(&mut object, "swpl_map_values_list", 1, true)?;
+    let map_items = declare_runtime(&mut object, "swpl_map_items_list", 3, true)?;
+    let map_popitem = declare_runtime(&mut object, "swpl_map_popitem_list", 3, true)?;
+    let map_fromkeys = declare_runtime(&mut object, "swpl_map_fromkeys_list", 3, true)?;
     let map_len = declare_runtime(&mut object, "swpl_map_len", 1, true)?;
     let map_key_at = declare_runtime(&mut object, "swpl_map_key_at", 2, true)?;
     let read_text = declare_runtime(&mut object, "swpl_read_text_id", 1, true)?;
@@ -1018,11 +1040,11 @@ fn build_native_with_hir(
         }
         ctx.func.signature.returns.push(AbiParam::new(types::I64));
         let mut refs: HashMap<String, (FuncRef, bool)> = HashMap::new();
+        let mut user_refs: HashMap<String, (FuncRef, bool)> = HashMap::new();
         for (name, fid) in &ids {
-            refs.insert(
-                name.clone(),
-                (object.declare_func_in_func(*fid, &mut ctx.func), true),
-            );
+            let user_ref = object.declare_func_in_func(*fid, &mut ctx.func);
+            user_refs.insert(name.clone(), (user_ref, true));
+            refs.insert(name.clone(), (user_ref, true));
         }
         refs.insert(
             "print_i64".into(),
@@ -1273,6 +1295,16 @@ fn build_native_with_hir(
             ("str_removesuffix", str_removesuffix, true),
             ("str_starts_with_list", str_starts_with_list, true),
             ("str_ends_with_list", str_ends_with_list, true),
+            ("str_swapcase", str_swapcase, true),
+            ("str_justify", str_justify, true),
+            ("str_expandtabs", str_expandtabs, true),
+            ("str_pred", str_pred, true),
+            ("str_partition", str_partition, true),
+            ("str_rpartition", str_partition, true),
+            ("str_translate", str_translate, true),
+            ("str_maketrans", str_maketrans, true),
+            ("str_maketrans_map", str_maketrans_map, true),
+            ("str_format_map", str_format_map, true),
             ("__swpl_str_format__", str_format_any_list, true),
             ("percent_format_list", percent_format_list, true),
             ("percent_format_any", percent_format_any, true),
@@ -1382,6 +1414,26 @@ fn build_native_with_hir(
             "map_key_at".into(),
             (object.declare_func_in_func(map_key_at, &mut ctx.func), true),
         );
+        for (key, func, ret) in [
+            ("map_get_or", map_get_or, true),
+            ("map_get_or_str", map_get_or_str, true),
+            ("map_pop_or", map_pop_or, true),
+            ("map_pop_or_str", map_pop_or_str, true),
+            ("map_setdefault", map_setdefault, true),
+            ("map_setdefault_str", map_setdefault_str, true),
+            ("map_clear", map_clear, false),
+            ("map_copy", map_copy, true),
+            ("map_keys", map_keys, true),
+            ("map_values", map_values, true),
+            ("map_items", map_items, true),
+            ("map_popitem", map_popitem, true),
+            ("map_fromkeys", map_fromkeys, true),
+        ] {
+            refs.insert(
+                key.into(),
+                (object.declare_func_in_func(func, &mut ctx.func), ret),
+            );
+        }
         refs.insert(
             "read_text".into(),
             (object.declare_func_in_func(read_text, &mut ctx.func), true),
@@ -2160,6 +2212,7 @@ fn build_native_with_hir(
                 box_literal_elements: false,
                 async_functions: &async_function_names,
                 refs,
+                user_refs,
                 strings: &mut strings,
                 root_array,
                 frame_slot,
@@ -3307,6 +3360,29 @@ fn typed_builtin_has_direct_scalar_lowering(name: &str) -> bool {
             | "str_removesuffix"
             | "str_starts_with_list"
             | "str_ends_with_list"
+            | "str_swapcase"
+            | "str_justify"
+            | "str_expandtabs"
+            | "str_pred"
+            | "str_partition"
+            | "str_rpartition"
+            | "str_translate"
+            | "str_maketrans"
+            | "str_maketrans_map"
+            | "str_format_map"
+            | "map_get_or"
+            | "map_get_or_str"
+            | "map_pop_or"
+            | "map_pop_or_str"
+            | "map_setdefault"
+            | "map_setdefault_str"
+            | "map_clear"
+            | "map_copy"
+            | "map_keys"
+            | "map_values"
+            | "map_items"
+            | "map_popitem"
+            | "map_fromkeys"
             | "__swpl_str_format__"
             | "list_pop_at"
             | "list_extend"
@@ -3540,14 +3616,17 @@ fn typed_expr_has_direct_scalar_lowering(
     functions: &std::collections::HashSet<String>,
 ) -> bool {
     use crate::typed_hir::TypedExprKind as K;
-    let empty_collection = matches!(
-        (&expr.kind, &expr.ty),
-        (K::List(items), crate::typed_hir::Type::List(_)) if items.is_empty()
-    ) || matches!(
-        (&expr.kind, &expr.ty),
-        (K::Map(entries), crate::typed_hir::Type::Map(_, _)) if entries.is_empty()
-    );
-    if !typed_direct_type(&expr.ty) && !empty_collection {
+    // An empty collection literal lowers to a fresh list/map regardless of
+    // the (possibly not-yet-propagated) element type, so assignments like
+    // `self._map = {};` or `self._items = [];` work in any position.
+    let empty_collection = matches!(&expr.kind, K::List(items) if items.is_empty())
+        || matches!(&expr.kind, K::Map(entries) if entries.is_empty());
+    // An assignment's own result type is the value type, which for an
+    // empty map literal is still `Map<Var, Var>` at this stage; the
+    // target/value sub-expressions are checked recursively below, so the
+    // outer guard must not reject the assignment itself.
+    let is_assign = matches!(&expr.kind, K::Assign { .. });
+    if !typed_direct_type(&expr.ty) && !empty_collection && !is_assign {
         return false;
     }
     match &expr.kind {
@@ -3863,16 +3942,28 @@ fn typed_raise_has_direct_lowering(
     match &value.kind {
         K::Literal(crate::ast::Literal::Str(_)) => true,
         K::Call { callee, args } => {
-            matches!(&callee.kind, K::Name(_))
-                && args.len() <= 1
-                && args.first().is_none_or(|message| {
-                    message.ty == crate::typed_hir::Type::Str
-                        && typed_expr_has_direct_scalar_lowering(message, functions)
-                })
+            // `raise SomeError(msg, extra, ...)` and qualified
+            // `raise mod.SomeError(msg)`: every argument is evaluated and
+            // the first string argument (if any) becomes the message.
+            let callee_supported = match &callee.kind {
+                K::Name(_) => true,
+                K::Member { object, .. } => {
+                    typed_expr_has_direct_scalar_lowering(object, functions)
+                }
+                _ => false,
+            };
+            callee_supported
+                && args
+                    .iter()
+                    .all(|arg| typed_expr_has_direct_scalar_lowering(arg, functions))
         }
+        // Bare `raise SomeError` (class name with no call).
+        K::Name(_) => true,
         _ => {
-            value.ty == crate::typed_hir::Type::Str
-                && typed_expr_has_direct_scalar_lowering(value, functions)
+            matches!(
+                value.ty,
+                crate::typed_hir::Type::Str | crate::typed_hir::Type::Class(_)
+            ) && typed_expr_has_direct_scalar_lowering(value, functions)
         }
     }
 }
@@ -4030,6 +4121,13 @@ struct FnCompiler<'a, 'b> {
     result_kinds: &'a HashMap<String, ValueKind>,
     generic_return_params: &'a HashMap<String, usize>,
     refs: HashMap<String, (FuncRef, bool)>,
+    /// User-defined functions by flat name, kept separate from `refs` so a
+    /// user function sharing a runtime builtin's name (e.g. stdlib
+    /// `fileinput.input` vs builtin `input`) can resolve to the user
+    /// function. Only `input` currently prefers the user ref on direct
+    /// calls (see the call site); other collisions keep the runtime ref,
+    /// which stdlib wrapper bodies delegate to.
+    user_refs: HashMap<String, (FuncRef, bool)>,
     strings: &'a mut StringPool,
     root_array: Option<cranelift_codegen::ir::StackSlot>,
     frame_slot: Option<cranelift_codegen::ir::StackSlot>,
@@ -5274,7 +5372,14 @@ impl FnCompiler<'_, '_> {
                         .get(name)
                         .ok_or_else(|| format!("unknown typed class '{name}'"))?;
                     let has_init = class.methods.contains_key("__init__");
-                    if !has_init && !args.is_empty() {
+                    // Exception classes follow Python: `MyError("msg", x)`
+                    // is valid even without an explicit `__init__`; the
+                    // arguments are evaluated and discarded (the raise
+                    // lowering separately keeps the first string as the
+                    // exception message).
+                    let is_exception_ctor = crate::stdlib::is_exception_type(name)
+                        || self.class_model.is_subclass(name, "BaseException");
+                    if !has_init && !args.is_empty() && !is_exception_ctor {
                         return Err(format!(
                             "class '{name}' has no constructor accepting arguments"
                         ));
@@ -5296,6 +5401,14 @@ impl FnCompiler<'_, '_> {
                         let fields_init = format!("__swpl_{}_fields_init", mangle(&class_name));
                         if let Some((function, _)) = self.refs.get(&fields_init).copied() {
                             let _ = self.b.ins().call(function, &[object]);
+                        }
+                    }
+                    if !has_init && is_exception_ctor {
+                        for argument in args {
+                            let (value, kind) = self.typed_expr(argument)?;
+                            if typed_rootable_type(&argument.ty) {
+                                let _ = (value, kind);
+                            }
                         }
                     }
                     if has_init {
@@ -5546,7 +5659,16 @@ impl FnCompiler<'_, '_> {
                         .copied()
                         .unwrap_or_else(|| self.b.ins().iconst(types::I64, 0));
                     Ok((result, Self::typed_kind(&expr.ty)))
-                } else if typed_builtin_has_direct_scalar_lowering(name) || name == "list_append" {
+                } else if (typed_builtin_has_direct_scalar_lowering(name) || name == "list_append")
+                    // Only `input` defects to the user function: stdlib
+                    // `fileinput.input(files)` (arity 1) would otherwise hit
+                    // the builtin match and fail. Other name collisions
+                    // (math.sqrt/floor/abs/...) are stdlib wrappers that
+                    // delegate to the same-named runtime intrinsic, so
+                    // they must stay on this builtin path (its float-arg
+                    // conversion also matches the intrinsic signatures).
+                    && !(name == "input" && self.functions.contains_key(name) && !args.is_empty())
+                {
                     use crate::typed_hir::Type as T;
                     let mut values = Vec::with_capacity(args.len());
                     let mut kinds = Vec::with_capacity(args.len());
@@ -6548,10 +6670,61 @@ impl FnCompiler<'_, '_> {
                             )
                         }
                         "str_upper" | "str_lower" | "str_title" | "str_capitalize"
-                        | "str_strip" | "str_lstrip" | "str_rstrip"
+                        | "str_strip" | "str_lstrip" | "str_rstrip" | "str_swapcase"
                             if args.len() == 1 && kinds[0] == ValueKind::Str =>
                         {
                             (name.as_str(), false)
+                        }
+                        "str_expandtabs" | "str_pred"
+                            if args.len() == 2
+                                && kinds[0] == ValueKind::Str
+                                && matches!(kinds[1], ValueKind::Int | ValueKind::Bool) =>
+                        {
+                            (name.as_str(), false)
+                        }
+                        "str_justify"
+                            if args.len() == 4
+                                && kinds[0] == ValueKind::Str
+                                && matches!(kinds[1], ValueKind::Int | ValueKind::Bool)
+                                && kinds[2] == ValueKind::Str
+                                && matches!(kinds[3], ValueKind::Int | ValueKind::Bool) =>
+                        {
+                            (name.as_str(), false)
+                        }
+                        "str_partition" | "str_rpartition"
+                            if args.len() == 3
+                                && kinds[0] == ValueKind::Str
+                                && kinds[1] == ValueKind::Str
+                                && matches!(kinds[2], ValueKind::Int | ValueKind::Bool) =>
+                        {
+                            (name.as_str(), false)
+                        }
+                        "str_maketrans"
+                            if args.len() == 3
+                                && kinds.iter().all(|kind| *kind == ValueKind::Str) =>
+                        {
+                            (name.as_str(), false)
+                        }
+                        "str_translate" | "str_maketrans_map" | "str_format_map"
+                            if (name != "str_maketrans_map" && args.len() == 3)
+                                || (name == "str_maketrans_map" && args.len() == 2) =>
+                        {
+                            // The map argument is a heap pointer the runtime
+                            // scans while allocating; root it (and the whole
+                            // receiver for translate/format_map) first.
+                            let map_index = if name == "str_maketrans_map" { 0 } else { 1 };
+                            if kinds[map_index] != ValueKind::Map
+                                && kinds[map_index] != ValueKind::Any
+                                && kinds[map_index] != ValueKind::Unknown
+                            {
+                                return Err(format!("{name} expects a map argument"));
+                            }
+                            let (roots, frame) = self.push_temporary_roots(1);
+                            self.store_temporary_root(roots, 0, values[map_index]);
+                            let call = self.b.ins().call(self.refs[name.as_str()].0, &values);
+                            let result = self.b.inst_results(call)[0];
+                            self.pop_temporary_roots(frame);
+                            return Ok((result, Self::typed_kind(&expr.ty)));
                         }
                         "str_strip_chars" | "str_lstrip_chars" | "str_rstrip_chars"
                         | "str_removeprefix" | "str_removesuffix"
@@ -7018,6 +7191,80 @@ impl FnCompiler<'_, '_> {
                             let result = self.b.inst_results(call)[0];
                             self.pop_temporary_roots(frame);
                             return Ok((result, ValueKind::Bool));
+                        }
+                        "map_get_or" | "map_get_or_str" | "map_pop_or" | "map_pop_or_str"
+                        | "map_setdefault" | "map_setdefault_str"
+                            if args.len() == 3
+                                && kinds[0] == ValueKind::Map
+                                && matches!(kinds[1], ValueKind::Int | ValueKind::Str) =>
+                        {
+                            let op = if name.contains("get") {
+                                "map_get_or"
+                            } else if name.contains("pop") {
+                                "map_pop_or"
+                            } else {
+                                "map_setdefault"
+                            };
+                            // An `any`-valued map stores boxed values, so a
+                            // typed fallback must be boxed before the call
+                            // (mirrors the map_set arm above).
+                            let stored = if matches!(&args[0].ty, crate::typed_hir::Type::Map(_, inner) if matches!(**inner, crate::typed_hir::Type::Any))
+                            {
+                                self.box_dynamic(values[2], &args[2].ty)?
+                            } else {
+                                values[2]
+                            };
+                            let key = if kinds[1] == ValueKind::Str {
+                                format!("{op}_str")
+                            } else {
+                                op.to_string()
+                            };
+                            let (roots, frame) = self.push_temporary_roots(2);
+                            self.store_temporary_root(roots, 0, values[0]);
+                            self.store_temporary_root(roots, 1, stored);
+                            let call = self
+                                .b
+                                .ins()
+                                .call(self.refs[&key].0, &[values[0], values[1], stored]);
+                            let result = self.b.inst_results(call)[0];
+                            self.pop_temporary_roots(frame);
+                            return Ok((result, Self::typed_kind(&expr.ty)));
+                        }
+                        "map_clear" if args.len() == 1 && kinds[0] == ValueKind::Map => {
+                            let (roots, frame) = self.push_temporary_roots(1);
+                            self.store_temporary_root(roots, 0, values[0]);
+                            let _ = self.b.ins().call(self.refs["map_clear"].0, &values);
+                            self.pop_temporary_roots(frame);
+                            return Ok((self.b.ins().iconst(types::I64, 0), ValueKind::Unknown));
+                        }
+                        "map_copy" | "map_keys" | "map_values"
+                            if args.len() == 1 && kinds[0] == ValueKind::Map =>
+                        {
+                            let (roots, frame) = self.push_temporary_roots(1);
+                            self.store_temporary_root(roots, 0, values[0]);
+                            let call = self.b.ins().call(self.refs[name.as_str()].0, &values);
+                            let result = self.b.inst_results(call)[0];
+                            self.pop_temporary_roots(frame);
+                            return Ok((result, Self::typed_kind(&expr.ty)));
+                        }
+                        "map_items" | "map_popitem"
+                            if args.len() == 3 && kinds[0] == ValueKind::Map =>
+                        {
+                            let (roots, frame) = self.push_temporary_roots(1);
+                            self.store_temporary_root(roots, 0, values[0]);
+                            let call = self.b.ins().call(self.refs[name.as_str()].0, &values);
+                            let result = self.b.inst_results(call)[0];
+                            self.pop_temporary_roots(frame);
+                            return Ok((result, Self::typed_kind(&expr.ty)));
+                        }
+                        "map_fromkeys" if args.len() == 3 && kinds[0] == ValueKind::List => {
+                            let (roots, frame) = self.push_temporary_roots(2);
+                            self.store_temporary_root(roots, 0, values[0]);
+                            self.store_temporary_root(roots, 1, values[1]);
+                            let call = self.b.ins().call(self.refs["map_fromkeys"].0, &values);
+                            let result = self.b.inst_results(call)[0];
+                            self.pop_temporary_roots(frame);
+                            return Ok((result, Self::typed_kind(&expr.ty)));
                         }
                         "abs" if args.len() == 1 && kinds[0] == ValueKind::Float => {
                             ("abs_f64", true)
@@ -7797,7 +8044,23 @@ impl FnCompiler<'_, '_> {
                         }
                         values.push(value);
                     }
-                    let func = self.refs.get(name).copied().ok_or_else(|| {
+                    // A user function wins over the runtime ref only for
+                    // `input`: stdlib `fileinput.input(files)` has arity 1
+                    // while builtin `input()` takes none, so routing it to
+                    // the runtime ref is a signature mismatch. Every other
+                    // colliding name (math.sqrt/abs/floor/..., statistics
+                    // wrappers) deliberately delegates to the same-named
+                    // runtime intrinsic from inside its own body, so the
+                    // runtime ref must keep winning there.
+                    let func = if name == "input" {
+                        self.user_refs
+                            .get(name)
+                            .copied()
+                            .or_else(|| self.refs.get(name).copied())
+                    } else {
+                        self.refs.get(name).copied()
+                    }
+                    .ok_or_else(|| {
                         format!("direct typed lowering cannot resolve function '{name}'")
                     })?;
                     if self.async_functions.contains(name) {
@@ -8682,28 +8945,40 @@ impl FnCompiler<'_, '_> {
                         }
                         Some(value) => match &value.kind {
                             K::Call { callee, args } => {
-                                let K::Name(type_name) = &callee.kind else {
-                                    return Err(
+                                let type_name = match &callee.kind {
+                                    K::Name(name) => name.clone(),
+                                    K::Member { name, .. } => name.clone(),
+                                    _ => return Err(
                                         "raise expects an exception type call or string message"
                                             .into(),
-                                    );
+                                    ),
                                 };
-                                if args.len() > 1 {
-                                    return Err(
-                                        "exception constructor accepts at most one message".into(),
-                                    );
-                                }
-                                let message = if let Some(message) = args.first() {
-                                    let (value, kind) = self.typed_expr(message)?;
-                                    if kind != ValueKind::Str {
-                                        return Err("exception message must be str".into());
+                                // Every argument is evaluated (Python
+                                // semantics); the first string argument, if
+                                // any, becomes the exception message.
+                                let mut message = None;
+                                for arg in args {
+                                    let (value, kind) = self.typed_expr(arg)?;
+                                    if message.is_none() && kind == ValueKind::Str {
+                                        message = Some(value);
                                     }
-                                    value
-                                } else {
-                                    let id = self.strings.intern(type_name);
-                                    self.b.ins().iconst(types::I64, id)
+                                }
+                                let message = match message {
+                                    Some(message) => message,
+                                    None => {
+                                        let id = self.strings.intern(&type_name);
+                                        self.b.ins().iconst(types::I64, id)
+                                    }
                                 };
-                                (type_name.clone(), message)
+                                (type_name, message)
+                            }
+                            K::Name(name) => {
+                                let id = self.strings.intern(name);
+                                (name.clone(), self.b.ins().iconst(types::I64, id))
+                            }
+                            K::Member { name, .. } => {
+                                let id = self.strings.intern(name);
+                                (name.clone(), self.b.ins().iconst(types::I64, id))
                             }
                             K::Literal(crate::ast::Literal::Str(text)) => {
                                 let message = self.strings.intern(text);
@@ -8713,14 +8988,19 @@ impl FnCompiler<'_, '_> {
                                 )
                             }
                             _ => {
-                                let (message, kind) = self.typed_expr(value)?;
-                                if kind != ValueKind::Str {
-                                    return Err(
-                                        "raise value must be an exception constructor or str"
-                                            .into(),
-                                    );
+                                if let crate::typed_hir::Type::Class(class) = &value.ty {
+                                    let id = self.strings.intern(class);
+                                    (class.clone(), self.b.ins().iconst(types::I64, id))
+                                } else {
+                                    let (message, kind) = self.typed_expr(value)?;
+                                    if kind != ValueKind::Str {
+                                        return Err(
+                                            "raise value must be an exception constructor or str"
+                                                .into(),
+                                        );
+                                    }
+                                    ("Exception".to_string(), message)
                                 }
-                                ("Exception".to_string(), message)
                             }
                         },
                     };
@@ -9745,7 +10025,9 @@ impl FnCompiler<'_, '_> {
                         .get(name)
                         .map(|c| c.methods.contains_key("__init__"))
                         .unwrap_or(false);
-                    if !has_init && !args.is_empty() {
+                    let is_exception_ctor = crate::stdlib::is_exception_type(name)
+                        || self.class_model.is_subclass(name, "BaseException");
+                    if !has_init && !args.is_empty() && !is_exception_ctor {
                         return Err(format!(
                             "class '{name}' has no constructor accepting arguments"
                         ));
@@ -9765,13 +10047,18 @@ impl FnCompiler<'_, '_> {
                         self.functions
                             .contains_key(&format!("__swpl_{}_fields_init", mangle(class_name)))
                     });
-                    if has_init || has_field_initializers {
+                    if has_init || has_field_initializers || is_exception_ctor {
                         let (roots, frame) = self.push_temporary_roots(args.len() + 1);
                         self.store_temporary_root(roots, 0, object);
                         for class_name in &hierarchy {
                             let init_name = format!("__swpl_{}_fields_init", mangle(class_name));
                             if let Some((init_ref, _)) = self.refs.get(&init_name).copied() {
                                 let _ = self.b.ins().call(init_ref, &[object]);
+                            }
+                        }
+                        if !has_init && is_exception_ctor {
+                            for arg in args {
+                                let _ = self.expr(arg)?;
                             }
                         }
                         if has_init {
@@ -10639,6 +10926,114 @@ impl FnCompiler<'_, '_> {
                             && kinds[0] == ValueKind::Str
                             && kinds[1] == ValueKind::List =>
                     {
+                        (name.clone(), true)
+                    }
+                    "str_swapcase" if av.len() == 1 && kinds[0] == ValueKind::Str => {
+                        (name.clone(), true)
+                    }
+                    "str_expandtabs" | "str_pred"
+                        if av.len() == 2
+                            && kinds[0] == ValueKind::Str
+                            && matches!(kinds[1], ValueKind::Int | ValueKind::Bool) =>
+                    {
+                        (name.clone(), true)
+                    }
+                    "str_justify"
+                        if av.len() == 4
+                            && kinds[0] == ValueKind::Str
+                            && matches!(kinds[1], ValueKind::Int | ValueKind::Bool)
+                            && kinds[2] == ValueKind::Str
+                            && matches!(kinds[3], ValueKind::Int | ValueKind::Bool) =>
+                    {
+                        (name.clone(), true)
+                    }
+                    "str_partition" | "str_rpartition"
+                        if av.len() == 3
+                            && kinds[0] == ValueKind::Str
+                            && kinds[1] == ValueKind::Str
+                            && matches!(kinds[2], ValueKind::Int | ValueKind::Bool) =>
+                    {
+                        (name.clone(), true)
+                    }
+                    "str_maketrans"
+                        if av.len() == 3 && kinds.iter().all(|k| *k == ValueKind::Str) =>
+                    {
+                        (name.clone(), true)
+                    }
+                    "str_translate" | "str_format_map"
+                        if av.len() == 3
+                            && kinds[0] == ValueKind::Str
+                            && matches!(
+                                kinds[1],
+                                ValueKind::Map | ValueKind::Any | ValueKind::Unknown
+                            )
+                            && matches!(
+                                kinds[2],
+                                ValueKind::Int
+                                    | ValueKind::Bool
+                                    | ValueKind::Any
+                                    | ValueKind::Unknown
+                            ) =>
+                    {
+                        (name.clone(), true)
+                    }
+                    "str_maketrans_map"
+                        if av.len() == 2
+                            && matches!(
+                                kinds[0],
+                                ValueKind::Map | ValueKind::Any | ValueKind::Unknown
+                            ) =>
+                    {
+                        (name.clone(), true)
+                    }
+                    "map_get_or" | "map_get_or_str" | "map_pop_or" | "map_pop_or_str"
+                    | "map_setdefault" | "map_setdefault_str" => {
+                        if av.len() != 3
+                            || kinds[0] != ValueKind::Map
+                            || (kinds[1] != ValueKind::Int && kinds[1] != ValueKind::Str)
+                        {
+                            return Err(format!("{name} expects a map, key, and fallback value"));
+                        }
+                        let op = if name.contains("get") {
+                            "map_get_or"
+                        } else if name.contains("pop") {
+                            "map_pop_or"
+                        } else {
+                            "map_setdefault"
+                        };
+                        (
+                            if kinds[1] == ValueKind::Str {
+                                format!("{op}_str")
+                            } else {
+                                op.to_string()
+                            },
+                            true,
+                        )
+                    }
+                    "map_clear" => {
+                        if av.len() != 1 || kinds[0] != ValueKind::Map {
+                            return Err("map_clear expects a map".into());
+                        }
+                        (name.clone(), false)
+                    }
+                    "map_copy" | "map_keys" | "map_values" => {
+                        if av.len() != 1 || kinds[0] != ValueKind::Map {
+                            return Err(format!("{name} expects a map"));
+                        }
+                        (name.clone(), true)
+                    }
+                    "map_items" | "map_popitem" => {
+                        if av.len() != 3 || kinds[0] != ValueKind::Map {
+                            return Err(format!("{name} expects a map, key mode, and value mode"));
+                        }
+                        (name.clone(), true)
+                    }
+                    "map_fromkeys" => {
+                        if av.len() != 3 || kinds[0] != ValueKind::List {
+                            return Err(
+                                "map_fromkeys expects a key list, value, and key mode".into()
+                            );
+                        }
                         (name.clone(), true)
                     }
                     "list_pop_at" => {
@@ -11682,25 +12077,40 @@ impl FnCompiler<'_, '_> {
                         args,
                         kwargs: _,
                     }) => {
-                        let Expr::Name(t) = callee.as_ref() else {
-                            return Err(
-                                "raise expects an exception type call or string message".into()
-                            );
-                        };
-                        if args.len() > 1 {
-                            return Err("exception constructor accepts at most one message".into());
-                        }
-                        let msg = if let Some(arg) = args.first() {
-                            let (v, k) = self.expr(arg)?;
-                            if k != ValueKind::Str {
-                                return Err("exception message must be str".into());
+                        let t = match callee.as_ref() {
+                            Expr::Name(name) => name.clone(),
+                            Expr::Member { name, .. } => name.clone(),
+                            _ => {
+                                return Err(
+                                    "raise expects an exception type call or string message".into(),
+                                )
                             }
-                            v
-                        } else {
-                            let id = self.strings.intern(t);
-                            self.b.ins().iconst(types::I64, id)
                         };
-                        (t.clone(), msg)
+                        // Evaluate every argument; the first string
+                        // argument (if any) becomes the message.
+                        let mut msg = None;
+                        for arg in args {
+                            let (v, k) = self.expr(arg)?;
+                            if msg.is_none() && k == ValueKind::Str {
+                                msg = Some(v);
+                            }
+                        }
+                        let msg = match msg {
+                            Some(msg) => msg,
+                            None => {
+                                let id = self.strings.intern(&t);
+                                self.b.ins().iconst(types::I64, id)
+                            }
+                        };
+                        (t, msg)
+                    }
+                    Some(Expr::Name(name)) => {
+                        let id = self.strings.intern(name);
+                        (name.clone(), self.b.ins().iconst(types::I64, id))
+                    }
+                    Some(Expr::Member { name, .. }) => {
+                        let id = self.strings.intern(name);
+                        (name.clone(), self.b.ins().iconst(types::I64, id))
                     }
                     Some(Expr::Literal(crate::ast::Literal::Str(text))) => {
                         let ty = self.strings.intern("Exception");

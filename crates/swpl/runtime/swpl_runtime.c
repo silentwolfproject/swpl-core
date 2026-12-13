@@ -409,6 +409,14 @@ int64_t swpl_exception_matches(int64_t type_id){
   if(strcmp(wanted,"LookupError")==0&&(strcmp(actual,"IndexError")==0||strcmp(actual,"KeyError")==0))return 1;
   if(strcmp(wanted,"ArithmeticError")==0&&strcmp(actual,"ZeroDivisionError")==0)return 1;
   if((strcmp(wanted,"OSError")==0&&strcmp(actual,"IOError")==0)||(strcmp(wanted,"IOError")==0&&strcmp(actual,"OSError")==0))return 1;
+  /* User-defined exception subclasses: walk the registered class
+   * hierarchy so `except ValueError` also catches a custom
+   * `class MyError(ValueError)` raised by name. */
+  for(SwplRegisteredClass*r=registered_classes;r;r=r->next){
+    if(strcmp(r->name,actual)!=0)continue;
+    for(const SwplClass*k=&r->klass;k;k=k->base)if(k->name&&strcmp(k->name,wanted)==0)return 1;
+    break;
+  }
   return 0;
 }
 void swpl_exception_clear(void){swpl_current_exception_type=-1;swpl_current_exception_message=-1;}
@@ -4239,6 +4247,203 @@ int64_t swpl_str_replace_count_ids(int64_t id,int64_t old_id,int64_t new_id,int6
   }
   return swpl_sb_store(&out);
 }
+/* ---- Python str method batch 2: swapcase, justify, expandtabs, is-checks, partition ---- */
+static int swpl_decode_cp(const unsigned char *text,size_t len,size_t pos,uint32_t *cp,size_t *width){
+  if(pos>=len)return 0;
+  size_t w=swpl_utf8_codepoint_width(text+pos);
+  if(!w||pos+w>len){*cp=text[pos];*width=1;return 1;}
+  *width=w;
+  if(w==1)*cp=text[pos];
+  else if(w==2)*cp=((text[pos]&0x1f)<<6)|(text[pos+1]&0x3f);
+  else if(w==3)*cp=((text[pos]&0x0f)<<12)|((text[pos+1]&0x3f)<<6)|(text[pos+2]&0x3f);
+  else *cp=((text[pos]&0x07)<<18)|((text[pos+1]&0x3f)<<12)|((text[pos+2]&0x3f)<<6)|(text[pos+3]&0x3f);
+  return 1;
+}
+static int swpl_sb_put_cp(SwplStrBuf *b,uint32_t cp){
+  char tmp[4];size_t n;
+  if(cp<0x80){tmp[0]=(char)cp;n=1;}
+  else if(cp<0x800){tmp[0]=(char)(0xc0|(cp>>6));tmp[1]=(char)(0x80|(cp&0x3f));n=2;}
+  else if(cp<0x10000){tmp[0]=(char)(0xe0|(cp>>12));tmp[1]=(char)(0x80|((cp>>6)&0x3f));tmp[2]=(char)(0x80|(cp&0x3f));n=3;}
+  else{tmp[0]=(char)(0xf0|(cp>>18));tmp[1]=(char)(0x80|((cp>>12)&0x3f));tmp[2]=(char)(0x80|((cp>>6)&0x3f));tmp[3]=(char)(0x80|(cp&0x3f));n=4;}
+  return swpl_sb_putn(b,tmp,n);
+}
+static int swpl_cp_space(uint32_t cp){
+  if(cp<0x80)return swpl_py_ws((unsigned char)cp);
+  return cp==0x85||cp==0xa0||cp==0x1680||(cp>=0x2000&&cp<=0x200a)||cp==0x2028||cp==0x2029||cp==0x202f||cp==0x205f||cp==0x3000;
+}
+static void swpl_cp_digit_kinds(uint32_t cp,int *dec,int *dig,int *num){
+  *dec=0;*dig=0;*num=0;
+  if(cp>='0'&&cp<='9'){*dec=*dig=*num=1;return;}
+  if((cp>=0x660&&cp<=0x669)||(cp>=0x6f0&&cp<=0x6f9)||(cp>=0x7c0&&cp<=0x7c9)||(cp>=0x966&&cp<=0x96f)||(cp>=0x9e6&&cp<=0x9ef)||(cp>=0xa66&&cp<=0xa6f)||(cp>=0xae6&&cp<=0xaef)||(cp>=0xb66&&cp<=0xb6f)||(cp>=0xbe6&&cp<=0xbef)||(cp>=0xc66&&cp<=0xc6f)||(cp>=0xce6&&cp<=0xcef)||(cp>=0xd66&&cp<=0xd6f)||(cp>=0xde6&&cp<=0xdef)||(cp>=0xe50&&cp<=0xe59)||(cp>=0xed0&&cp<=0xed9)||(cp>=0xf20&&cp<=0xf29)||(cp>=0x1040&&cp<=0x1049)||(cp>=0x1090&&cp<=0x1099)||(cp>=0x17e0&&cp<=0x17e9)||(cp>=0x1810&&cp<=0x1819)||(cp>=0x1946&&cp<=0x194f)||(cp>=0x19d0&&cp<=0x19d9)||(cp>=0x1a80&&cp<=0x1a89)||(cp>=0x1a90&&cp<=0x1a99)||(cp>=0x1b50&&cp<=0x1b59)||(cp>=0x1bb0&&cp<=0x1bb9)||(cp>=0x1c40&&cp<=0x1c49)||(cp>=0x1c50&&cp<=0x1c59)||(cp>=0xa620&&cp<=0xa629)||(cp>=0xa8d0&&cp<=0xa8d9)||(cp>=0xa900&&cp<=0xa909)||(cp>=0xa9d0&&cp<=0xa9d9)||(cp>=0xa9f0&&cp<=0xa9f9)||(cp>=0xaa50&&cp<=0xaa59)||(cp>=0xabf0&&cp<=0xabf9)||(cp>=0xff10&&cp<=0xff19)){*dec=*dig=*num=1;return;}
+  if(cp==0xb2||cp==0xb3||cp==0xb9||cp==0x2070||(cp>=0x2074&&cp<=0x2079)||(cp>=0x2080&&cp<=0x2089)){*dig=*num=1;return;}
+  if((cp>=0xbc&&cp<=0xbe)||(cp>=0x2150&&cp<=0x215e)||(cp>=0x2160&&cp<=0x2188)||(cp>=0x2460&&cp<=0x249b)||(cp>=0x24ea&&cp<=0x24f4)||(cp>=0x3021&&cp<=0x3029)){*num=1;return;}
+}
+static int swpl_cp_upper(uint32_t cp){
+  if(cp<0x80)return cp>='A'&&cp<='Z';
+  return (cp>=0xc0&&cp<=0xd6)||(cp>=0xd8&&cp<=0xde)||(cp>=0x100&&cp<=0x12f&&((cp&1)==0))||(cp>=0x391&&cp<=0x3ab)||(cp>=0x410&&cp<=0x42f);
+}
+static int swpl_cp_lower(uint32_t cp){
+  if(cp<0x80)return cp>='a'&&cp<='z';
+  return (cp>=0xe0&&cp<=0xf6)||(cp>=0xf8&&cp<=0xff)||(cp>=0x101&&cp<=0x12f&&((cp&1)==1))||(cp>=0x3b1&&cp<=0x3cb)||(cp>=0x430&&cp<=0x44f)||cp>=0x1e00;
+}
+static int swpl_cp_alpha(uint32_t cp){
+  if(cp<0x80)return isalpha((unsigned char)cp)!=0;
+  if(cp==0xd7||cp==0xf7)return 0;
+  if(swpl_cp_space(cp))return 0;
+  if((cp>=0x2000&&cp<=0x206f)||(cp>=0x2190&&cp<=0x2bff)||(cp>=0x3000&&cp<=0x303f)||(cp>=0xfe00&&cp<=0xfe6f))return 0;
+  int dec,dig,num;swpl_cp_digit_kinds(cp,&dec,&dig,&num);if(dec||dig||num)return 0;
+  return 1;
+}
+static int swpl_cp_printable(uint32_t cp){
+  if(cp==0x20)return 1;
+  if(cp<0x20||(cp>=0x7f&&cp<0xa0))return 0;
+  if((cp>=0xa1&&cp<=0xad)||cp==0x85||cp==0x1680||(cp>=0x2000&&cp<=0x200f)||(cp>=0x202a&&cp<=0x202e)||cp==0x2028||cp==0x2029||cp==0x202f||(cp>=0x2060&&cp<=0x2064)||cp==0x205f||cp==0x3000||cp==0xfeff)return (cp>=0xa1&&cp<=0xad);
+  return 1;
+}
+int64_t swpl_str_swapcase_id(int64_t id){
+  const unsigned char *text=(const unsigned char*)swpl_string_lookup(id);
+  if(!text){swpl_exception_raise_named("TypeError","expected a string");return -1;}
+  size_t len=strlen((const char*)text);
+  char *copy=(char*)malloc(len+1);if(!copy){swpl_exception_raise_named("MemoryError","unable to allocate string");return -1;}
+  for(size_t i=0;i<len;i++)copy[i]=(char)(isupper(text[i])?tolower(text[i]):(islower(text[i])?toupper(text[i]):text[i]));
+  copy[len]='\0';return swpl_string_store_owned(copy);
+}
+int64_t swpl_str_justify_id(int64_t id,int64_t width,int64_t fill_id,int64_t mode){
+  const char *text=swpl_string_lookup(id);
+  if(!text){swpl_exception_raise_named("TypeError","expected a string");return -1;}
+  const char *fill="0";size_t fill_bytes=1;
+  if(mode!=3){
+    fill=swpl_string_lookup(fill_id);
+    if(!fill){swpl_exception_raise_named("TypeError","fill character must be a string");return -1;}
+    size_t flen=strlen(fill);
+    if(flen==0||swpl_cp_count(fill,0,flen)!=1){swpl_exception_raise_named("ValueError","fill character must be exactly one character long");return -1;}
+    uint32_t fcp_dummy;size_t fw=0;swpl_decode_cp((const unsigned char*)fill,flen,0,&fcp_dummy,&fw);fill_bytes=fw;
+  }
+  size_t len=strlen(text);
+  int64_t total=(int64_t)swpl_cp_count(text,0,len);
+  if(width<=total)return id;
+  int64_t pad=width-total;
+  if(pad>(int64_t)(256*1024*1024)){swpl_exception_raise_named("OverflowError","padding too large");return -1;}
+  int64_t left=0,right=0;
+  size_t sign_len=0;
+  if(mode==0){right=pad;}
+  else if(mode==1){left=pad;}
+  else if(mode==2){left=pad/2+((pad&width)&1);right=pad-left;}
+  else{
+    left=pad;
+    if(len&&(text[0]=='+'||text[0]=='-')){sign_len=1;left=pad;}
+  }
+  SwplStrBuf out;memset(&out,0,sizeof(out));
+  if(mode==3&&sign_len){
+    if(!swpl_sb_putc(&out,text[0]))goto justify_fail;
+    for(int64_t i=0;i<pad;i++)if(!swpl_sb_putc(&out,'0'))goto justify_fail;
+    if(!swpl_sb_putn(&out,text+1,len-1))goto justify_fail;
+  }else{
+    for(int64_t i=0;i<left;i++)if(!swpl_sb_putn(&out,fill,fill_bytes))goto justify_fail;
+    if(!swpl_sb_putn(&out,text,len))goto justify_fail;
+    for(int64_t i=0;i<right;i++)if(!swpl_sb_putn(&out,fill,fill_bytes))goto justify_fail;
+  }
+  return swpl_sb_store(&out);
+justify_fail:
+  free(out.buf);
+  if(!swpl_exception_pending())swpl_exception_raise_named("MemoryError","unable to build padded string");
+  return -1;
+}
+int64_t swpl_str_expandtabs_id(int64_t id,int64_t tabsize){
+  const char *text=swpl_string_lookup(id);
+  if(!text){swpl_exception_raise_named("TypeError","expected a string");return -1;}
+  size_t len=strlen(text);
+  SwplStrBuf out;memset(&out,0,sizeof(out));
+  size_t col=0;
+  for(size_t i=0;i<len;i++){
+    unsigned char c=(unsigned char)text[i];
+    if(c=='\t'){
+      if(tabsize>0){
+        size_t pad=(size_t)(tabsize-((int64_t)(col%(size_t)tabsize)));
+        for(size_t k=0;k<pad;k++)if(!swpl_sb_putc(&out,' '))goto expand_fail;
+        col+=pad;
+      }
+    }else{
+      if(!swpl_sb_putc(&out,(char)c))goto expand_fail;
+      if((c&0xc0)!=0x80)col++;
+      if(c=='\n'||c=='\r')col=0;
+    }
+  }
+  return swpl_sb_store(&out);
+expand_fail:
+  free(out.buf);
+  if(!swpl_exception_pending())swpl_exception_raise_named("MemoryError","unable to build expanded string");
+  return -1;
+}
+int64_t swpl_str_pred_id(int64_t id,int64_t code){
+  const unsigned char *text=(const unsigned char*)swpl_string_lookup(id);
+  if(!text){swpl_exception_raise_named("TypeError","expected a string");return 0;}
+  size_t len=strlen((const char*)text);
+  if(len==0)return code==2||code==8;
+  int all_alpha=1,all_alnum=1,all_ascii=1,all_dec=1,all_digit=1,all_num=1,all_space=1,all_print=1;
+  int seen_cased=0,seen_upper=0,seen_lower=0,title_ok=1,prev_cased=0;
+  int ident_ok=1,first=1;
+  size_t pos=0;
+  while(pos<len){
+    uint32_t cp;size_t w;swpl_decode_cp(text,len,pos,&cp,&w);pos+=w;
+    int dec,dig,num;swpl_cp_digit_kinds(cp,&dec,&dig,&num);
+    int alpha=swpl_cp_alpha(cp);
+    int upper=swpl_cp_upper(cp),lower=swpl_cp_lower(cp);
+    int cased=(upper||lower);
+    if(cp>=0x80)all_ascii=0;
+    if(!alpha)all_alpha=0;
+    if(!(alpha||dec||dig||num))all_alnum=0;
+    if(!dec)all_dec=0;
+    if(!dig)all_digit=0;
+    if(!num)all_num=0;
+    if(!swpl_cp_space(cp))all_space=0;
+    if(!swpl_cp_printable(cp))all_print=0;
+    if(cased){seen_cased=1;if(upper)seen_upper=1;if(lower)seen_lower=1;}
+    if(cased){
+      if(prev_cased&&!lower)title_ok=0;
+      if(!prev_cased&&!upper)title_ok=0;
+      prev_cased=1;
+    }else prev_cased=0;
+    if(first){if(!(alpha||cp=='_'))ident_ok=0;first=0;}
+    else if(!(alpha||dec||dig||num||cp=='_'))ident_ok=0;
+  }
+  switch((int)code){
+    case 0:return all_alnum;
+    case 1:return all_alpha;
+    case 2:return all_ascii;
+    case 3:return all_dec;
+    case 4:return all_digit;
+    case 5:return ident_ok;
+    case 6:return seen_cased&&!seen_upper;
+    case 7:return all_num;
+    case 8:return all_print;
+    case 9:return all_space;
+    case 10:return seen_cased&&title_ok;
+    default:return seen_cased&&!seen_lower;
+  }
+}
+void *swpl_str_partition_id(int64_t id,int64_t sep_id,int64_t reverse){
+  const char *text=swpl_string_lookup(id),*sep=swpl_string_lookup(sep_id);
+  if(!text||!sep){swpl_exception_raise_named("TypeError","partition expects str arguments");return NULL;}
+  size_t sl=strlen(sep),len=strlen(text);
+  if(!sl){swpl_exception_raise_named("ValueError","empty separator");return NULL;}
+  SwplNativeList *parts=(SwplNativeList*)swpl_list_new();if(!parts)return NULL;
+  const char *hit=NULL;
+  if(!reverse)hit=strstr(text,sep);
+  else{
+    const char *scan=text;
+    while((scan=strstr(scan,sep))!=NULL){hit=scan;scan+=sl;}
+  }
+  if(!hit){
+    if(reverse){swpl_push_slice(parts,"",0);swpl_push_slice(parts,"",0);swpl_push_slice(parts,text,len);}
+    else{swpl_push_slice(parts,text,len);swpl_push_slice(parts,"",0);swpl_push_slice(parts,"",0);}
+    return parts;
+  }
+  swpl_push_slice(parts,text,(size_t)(hit-text));
+  swpl_push_slice(parts,hit,sl);
+  swpl_push_slice(parts,hit+sl,len-(size_t)(hit-text)-sl);
+  return parts;
+}
 #if !defined(_WIN32)
 /* ---- POSIX ERE regex with Python-style shorthand translation ---- */
 static char *swpl_re_translate(const char *pattern){
@@ -5772,6 +5977,202 @@ void *swpl_dict_copy_typed(void *map,int64_t value_mode){
   }
   return out;
 }
+/* ---- dict receiver methods (get/pop/setdefault/keys/values/items/...) ---- */
+static void swpl_retain_heap_value(int64_t value){SwplObject*o=swpl_find_heap_object((const void*)(uintptr_t)(uint64_t)value);if(o)swpl_object_retain(o);}
+static int64_t swpl_map_get_or_key(void *map,int64_t key,int64_t fallback,unsigned char kind){
+  SwplNativeMap*m=swpl_find_native_map(map)?(SwplNativeMap*)map:NULL;
+  if(!m){swpl_exception_raise_named("TypeError","map operation on null value");return fallback;}
+  size_t at=swpl_map_find_key(m,key,kind);
+  if(at==SIZE_MAX)return fallback;
+  int64_t value=m->entries[at].value;swpl_retain_heap_value(value);return value;
+}
+int64_t swpl_map_get_or(void *map,int64_t key,int64_t fallback){return swpl_map_get_or_key(map,key,fallback,1);}
+int64_t swpl_map_get_or_str(void *map,int64_t key,int64_t fallback){return swpl_map_get_or_key(map,key,fallback,2);}
+static int64_t swpl_map_pop_or_key(void *map,int64_t key,int64_t fallback,unsigned char kind){
+  SwplNativeMap*m=swpl_find_native_map(map)?(SwplNativeMap*)map:NULL;
+  if(!m){swpl_exception_raise_named("TypeError","map operation on null value");return fallback;}
+  size_t at=swpl_map_find_key(m,key,kind);
+  if(at==SIZE_MAX)return fallback;
+  int64_t value=m->entries[at].value;swpl_retain_heap_value(value);
+  swpl_map_remove_key(m,key,kind);return value;
+}
+int64_t swpl_map_pop_or(void *map,int64_t key,int64_t fallback){return swpl_map_pop_or_key(map,key,fallback,1);}
+int64_t swpl_map_pop_or_str(void *map,int64_t key,int64_t fallback){return swpl_map_pop_or_key(map,key,fallback,2);}
+static int64_t swpl_map_setdefault_key(void *map,int64_t key,int64_t fallback,unsigned char kind){
+  SwplNativeMap*m=swpl_find_native_map(map)?(SwplNativeMap*)map:NULL;
+  if(!m){swpl_exception_raise_named("TypeError","map operation on null value");return fallback;}
+  size_t at=swpl_map_find_key(m,key,kind);
+  if(at!=SIZE_MAX){int64_t value=m->entries[at].value;swpl_retain_heap_value(value);return value;}
+  swpl_map_set_key(m,key,fallback,kind);
+  if(!swpl_exception_pending())swpl_retain_heap_value(fallback);
+  return fallback;
+}
+int64_t swpl_map_setdefault(void *map,int64_t key,int64_t fallback){return swpl_map_setdefault_key(map,key,fallback,1);}
+int64_t swpl_map_setdefault_str(void *map,int64_t key,int64_t fallback){return swpl_map_setdefault_key(map,key,fallback,2);}
+void swpl_map_clear(void *map){
+  SwplNativeMap*m=swpl_find_native_map(map)?(SwplNativeMap*)map:NULL;
+  if(!m){swpl_exception_raise_named("TypeError","map operation on null value");return;}
+  for(size_t i=0;i<m->cap;i++)if(m->entries[i].used){
+    SwplObject*removed=swpl_find_heap_object((const void*)(uintptr_t)(uint64_t)m->entries[i].value);
+    if(removed&&removed->ref_count)removed->ref_count--;
+  }
+  memset(m->entries,0,m->cap*sizeof(SwplMapEntry));m->len=0;m->key_kind=0;
+}
+void *swpl_map_copy_raw(void *map){
+  SwplNativeMap*m=swpl_find_native_map(map)?(SwplNativeMap*)map:NULL;
+  void*out=swpl_map_new();SwplNativeMap*om=swpl_find_native_map(out);
+  if(!m||!om)return out;
+  om->key_kind=m->key_kind;
+  unsigned char kind=m->key_kind?m->key_kind:1;
+  for(size_t i=0;i<m->cap;i++){
+    if(!m->entries[i].used)continue;
+    swpl_map_set_key(om,m->entries[i].key,m->entries[i].value,kind);
+    if(swpl_exception_pending())break;
+  }
+  return out;
+}
+void *swpl_map_keys_list(void *map){
+  SwplNativeMap*m=swpl_find_native_map(map)?(SwplNativeMap*)map:NULL;
+  void*out=swpl_list_new();if(!m||!out)return out;
+  for(size_t i=0;i<m->cap;i++)if(m->entries[i].used){swpl_list_push(out,m->entries[i].key);if(swpl_exception_pending())break;}
+  return out;
+}
+void *swpl_map_values_list(void *map){
+  SwplNativeMap*m=swpl_find_native_map(map)?(SwplNativeMap*)map:NULL;
+  void*out=swpl_list_new();if(!m||!out)return out;
+  for(size_t i=0;i<m->cap;i++)if(m->entries[i].used){swpl_list_push(out,m->entries[i].value);if(swpl_exception_pending())break;}
+  return out;
+}
+static void *swpl_map_pair_boxed(int64_t key,int64_t value,int64_t key_mode,int64_t value_mode){
+  void*inner=swpl_list_new();if(!inner)return NULL;
+  swpl_list_push(inner,swpl_box_elem(key,(int)key_mode));
+  if(!swpl_exception_pending())swpl_list_push(inner,swpl_box_elem(value,(int)value_mode));
+  return inner;
+}
+void *swpl_map_items_list(void *map,int64_t key_mode,int64_t value_mode){
+  SwplNativeMap*m=swpl_find_native_map(map)?(SwplNativeMap*)map:NULL;
+  void*out=swpl_list_new();if(!m||!out)return out;
+  for(size_t i=0;i<m->cap;i++)if(m->entries[i].used){
+    void*inner=swpl_map_pair_boxed(m->entries[i].key,m->entries[i].value,key_mode,value_mode);
+    if(!inner)break;
+    swpl_list_push(out,(int64_t)(uintptr_t)inner);
+    if(swpl_exception_pending())break;
+  }
+  return out;
+}
+void *swpl_map_popitem_list(void *map,int64_t key_mode,int64_t value_mode){
+  SwplNativeMap*m=swpl_find_native_map(map)?(SwplNativeMap*)map:NULL;
+  if(!m){swpl_exception_raise_named("TypeError","map operation on null value");return NULL;}
+  if(m->len==0){swpl_exception_raise_named("KeyError","popitem(): dictionary is empty");return NULL;}
+  size_t at=SIZE_MAX;
+  for(size_t i=m->cap;i>0;i--)if(m->entries[i-1].used){at=i-1;break;}
+  if(at==SIZE_MAX){swpl_exception_raise_named("KeyError","popitem(): dictionary is empty");return NULL;}
+  unsigned char kind=m->key_kind?m->key_kind:1;
+  int64_t key=m->entries[at].key,value=m->entries[at].value;
+  swpl_retain_heap_value(value);
+  swpl_map_remove_key(m,key,kind);
+  if(swpl_exception_pending())return NULL;
+  return swpl_map_pair_boxed(key,value,key_mode,value_mode);
+}
+void *swpl_map_fromkeys_list(void *keys,int64_t value,int64_t key_mode){
+  SwplNativeList*l=swpl_find_native_list(keys);
+  void*out=swpl_map_new();SwplNativeMap*om=swpl_find_native_map(out);
+  if(!l||!om)return out;
+  unsigned char kind=1;
+  if(key_mode==2)kind=2;
+  else if(key_mode==3&&l->len){
+    SwplAnyValue*v=swpl_find_any_value((const void*)(uintptr_t)(uint64_t)l->items[0]);
+    kind=(v&&v->tag==SWPL_ANY_STR)?2:1;
+  }
+  if(l->len)om->key_kind=kind;
+  for(size_t i=0;i<l->len;i++){
+    int64_t key=l->items[i];
+    if(key_mode==3){SwplAnyValue*v=swpl_find_any_value((const void*)(uintptr_t)(uint64_t)key);if(v)key=v->payload;}
+    swpl_map_set_key(om,key,value,kind);
+    if(swpl_exception_pending())break;
+  }
+  return out;
+}
+/* ---- str.translate / str.maketrans ---- */
+void *swpl_str_maketrans_id(int64_t from_id,int64_t to_id,int64_t del_id){
+  const unsigned char *from=(const unsigned char*)swpl_string_lookup(from_id);
+  const unsigned char *to=(const unsigned char*)swpl_string_lookup(to_id);
+  const unsigned char *del=(const unsigned char*)swpl_string_lookup(del_id);
+  void*out=swpl_map_new();SwplNativeMap*om=swpl_find_native_map(out);
+  if(!from||!to||!del||!om){if(!swpl_exception_pending())swpl_exception_raise_named("TypeError","maketrans expects str arguments");return out;}
+  size_t fl=strlen((const char*)from),tl=strlen((const char*)to),dl=strlen((const char*)del);
+  size_t fp=0,tp=0;
+  om->key_kind=1;
+  while(fp<fl&&tp<tl){
+    uint32_t fc,tc;size_t fw,tw;swpl_decode_cp(from,fl,fp,&fc,&fw);swpl_decode_cp(to,tl,tp,&tc,&tw);fp+=fw;tp+=tw;
+    swpl_map_set_key(om,(int64_t)fc,swpl_any_box(SWPL_ANY_INT,(int64_t)tc),1);
+    if(swpl_exception_pending())return out;
+  }
+  if(fp<fl||tp<tl){swpl_exception_raise_named("ValueError","maketrans: lengths of arguments must be equal");return out;}
+  size_t dp=0;
+  while(dp<dl){uint32_t dc;size_t dw;swpl_decode_cp(del,dl,dp,&dc,&dw);dp+=dw;swpl_map_set_key(om,(int64_t)dc,swpl_any_box(SWPL_ANY_NONE,0),1);if(swpl_exception_pending())break;}
+  return out;
+}
+void *swpl_str_maketrans_map_id(void *map,int64_t mode){
+  SwplNativeMap*m=swpl_find_native_map(map)?(SwplNativeMap*)map:NULL;
+  void*out=swpl_map_new();SwplNativeMap*om=swpl_find_native_map(out);
+  if(!m||!om)return out;
+  om->key_kind=1;
+  for(size_t i=0;i<m->cap;i++){
+    if(!m->entries[i].used)continue;
+    int64_t key=m->entries[i].key;
+    if(mode==3){SwplAnyValue*v=swpl_find_any_value((const void*)(uintptr_t)(uint64_t)key);if(v)key=v->payload;}
+    int64_t val=swpl_box_elem(m->entries[i].value,(int)mode);
+    swpl_map_set_key(om,key,val,1);
+    if(swpl_exception_pending())break;
+  }
+  return out;
+}
+int64_t swpl_str_translate_id(int64_t id,void *map,int64_t mode){
+  const unsigned char *text=(const unsigned char*)swpl_string_lookup(id);
+  SwplNativeMap*m=swpl_find_native_map(map)?(SwplNativeMap*)map:NULL;
+  if(!text||!m){swpl_exception_raise_named("TypeError","translate expects a string and a mapping");return -1;}
+  size_t len=strlen((const char*)text);
+  SwplStrBuf out;memset(&out,0,sizeof(out));
+  size_t pos=0;
+  while(pos<len){
+    uint32_t cp;size_t w;swpl_decode_cp(text,len,pos,&cp,&w);
+    size_t at=swpl_map_find_key(m,(int64_t)cp,1);
+    if(at==SIZE_MAX){
+      if(!swpl_sb_putn(&out,(const char*)text+pos,w))goto translate_fail;
+    }else{
+      int64_t raw=m->entries[at].value;
+      if(mode==3){
+        SwplAnyValue*v=swpl_find_any_value((const void*)(uintptr_t)(uint64_t)raw);
+        if(!v){if(!swpl_sb_put_cp(&out,(uint32_t)raw))goto translate_fail;}
+        else if(v->tag==SWPL_ANY_NONE){}
+        else if(v->tag==SWPL_ANY_INT||v->tag==SWPL_ANY_BOOL){if(!swpl_sb_put_cp(&out,(uint32_t)v->payload))goto translate_fail;}
+        else if(v->tag==SWPL_ANY_STR){const char*s=swpl_string_lookup(v->payload);if(!s||!swpl_sb_puts(&out,s))goto translate_fail;}
+        else{swpl_exception_raise_named("TypeError","character mapping must be int, str, or None");goto translate_fail2;}
+      }else if(mode==2){
+        const char*s=swpl_string_lookup(raw);
+        if(!s){swpl_exception_raise_named("TypeError","character mapping must be a string");goto translate_fail2;}
+        if(!swpl_sb_puts(&out,s))goto translate_fail;
+      }else if(mode==4){
+        if(raw&&!swpl_sb_put_cp(&out,(uint32_t)raw))goto translate_fail;
+      }else if(mode==0){
+        if(!swpl_sb_put_cp(&out,(uint32_t)raw))goto translate_fail;
+      }else{
+        swpl_exception_raise_named("TypeError","character mapping must be int or str");goto translate_fail2;
+      }
+      if(swpl_exception_pending())goto translate_fail2;
+    }
+    pos+=w;
+  }
+  return swpl_sb_store(&out);
+translate_fail:
+  free(out.buf);
+  if(!swpl_exception_pending())swpl_exception_raise_named("MemoryError","unable to build translated string");
+  return -1;
+translate_fail2:
+  free(out.buf);
+  return -1;
+}
 int64_t swpl_any_id(int64_t value){
   SwplAnyValue *v=swpl_find_any_value((const void*)(uintptr_t)(uint64_t)value);
   if(!v)return value;
@@ -6267,6 +6668,22 @@ int64_t swpl_str_format_any_list(int64_t fmt_id,void *args_value,void *kwargs_va
   SwplFmtArgs fa;
   fa.args=args_value?swpl_find_native_list(args_value):NULL;
   fa.kwargs=kwargs_value?swpl_find_native_list(kwargs_value):NULL;
+  int auto_mode=-1,auto_next=0;
+  return swpl_format_str_inner(fmt,&fa,&auto_mode,&auto_next,0);
+}
+int64_t swpl_str_format_map_id(int64_t fmt_id,void *map,int64_t value_mode){
+  const char *fmt=swpl_string_lookup(fmt_id);
+  SwplNativeMap*m=swpl_find_native_map(map)?(SwplNativeMap*)map:NULL;
+  if(!fmt||!m){swpl_exception_raise_named("TypeError","format_map expects a string and a mapping");return -1;}
+  void*kw_list=swpl_list_new();if(!kw_list)return -1;
+  for(size_t i=0;i<m->cap;i++){
+    if(!m->entries[i].used)continue;
+    swpl_list_push(kw_list,m->entries[i].key);
+    if(swpl_exception_pending())return -1;
+    swpl_list_push(kw_list,swpl_box_elem(m->entries[i].value,(int)value_mode));
+    if(swpl_exception_pending())return -1;
+  }
+  SwplFmtArgs fa;fa.args=NULL;fa.kwargs=swpl_find_native_list(kw_list);
   int auto_mode=-1,auto_next=0;
   return swpl_format_str_inner(fmt,&fa,&auto_mode,&auto_next,0);
 }

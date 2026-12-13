@@ -1,0 +1,45 @@
+# Pickling helper registry (subset), modeled on Python's `copyreg`.
+# Documented divergences: dispatch entries are name strings (SWPL has no
+# first-class callables), so `pickle(type_name, fn_name)` records the
+# handler by name; extension codes are stored as decimal strings in a
+# Map<str,str> and converted on lookup. No binary pickle protocol here.
+
+var dispatch_table: Map<str, str> = {};
+var extension_registry: Map<str, str> = {};
+var _extension_cache: Map<str, str> = {};
+
+fn register_dispatch(type_name: str, fn_name: str) -> bool {
+    dispatch_table[type_name] = fn_name;
+    return true;
+}
+
+fn pickle(type_name: str, fn_name: str) -> bool {
+    dispatch_table[type_name] = fn_name;
+    return true;
+}
+
+fn dispatch_for(type_name: str) -> str {
+    if map_contains_str(dispatch_table, type_name) { return dispatch_table[type_name]; }
+    return "";
+}
+
+fn add_extension(type_name: str, code: int, pickle_fn_name: str) -> bool {
+    extension_registry[type_name] = str(code);
+    _extension_cache[type_name] = pickle_fn_name;
+    return true;
+}
+
+fn extension_code(type_name: str) -> int {
+    if map_contains_str(extension_registry, type_name) {
+        return str_to_int(extension_registry[type_name]);
+    }
+    return -1;
+}
+
+fn extension_for(code: int) -> str {
+    var wanted: str = str(code);
+    for name in extension_registry {
+        if extension_registry[name] == wanted { return name; }
+    }
+    return "";
+}

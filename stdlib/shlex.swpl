@@ -1,0 +1,237 @@
+# Lexical analysis of shell-like strings, modeled on Python's
+# `shlex` module (`shlex.split(..., comments=False)` POSIX mode),
+# implemented entirely in SWPL source.
+#
+# Adaptation rules (the stdlib-wide convention):
+# - Public names are prefixed `shlex_` (`shlex_split`,
+#   `shlex_quote`, `shlex_join`) because the bare CPython names are
+#   taken in the flat module namespace: `split` belongs to
+#   `strings`/`re`, `join` belongs to `strings`, and `quote`
+#   belongs to `urllib`. The prefix is the documented spelling.
+# - Split semantics (POSIX mode, comments off, exactly like
+#   CPython's default `shlex.split(s, comments=False)`):
+#   * Whitespace (space, tab, newline, carriage return, form feed,
+#     vertical tab) separates tokens outside quotes.
+#   * Single quotes: everything literal until the closing `'`.
+#   * Double quotes: literal except that a backslash escapes a
+#     following `"` or `\` (CPython's actual rule: only the quote
+#     itself or the escape character may be escaped within double
+#     quotes; every other `\x` keeps its backslash). Note this is
+#     *not* the POSIX-shell rule for `\$`, `` \` `` and
+#     backslash-newline inside double quotes, which CPython's
+#     `shlex` deliberately does not implement (verified against
+#     CPython 3.14 `shlex.split`).
+#   * A backslash outside quotes escapes the next character
+#     literally (including whitespace, a quote, another backslash,
+#     or a newline, which is kept as a newline character).
+#   * Adjacent quoted/unquoted fragments concatenate into one
+#     token (`'a'"b"c` -> `abc`); an empty quoted fragment still
+#     starts a token (`""` -> `[""]`).
+#   * `#` is an ordinary character (comments are off by default in
+#     CPython `shlex.split`).
+# - Errors raise `ValueError` with CPython's messages: an
+#   unterminated quote gives "No closing quotation"; a trailing
+#   backslash with nothing after it gives "No escaped character".
+#
+# Divergences from CPython, deliberately:
+# - The token/`read_token`-state machine is reimplemented as a
+#   direct scanner; punctuation-splitting mode (`punctuation_chars`),
+#   `whitespace_split` variations, non-POSIX mode and comment mode
+#   (`comments=True`) are not provided.
+# - `shlex_quote` safe-character set is the ASCII set CPython uses
+#   (letters, digits and `_@%+=:,./-`); a non-ASCII character forces
+#   quoting but is preserved verbatim inside the quotes. Empty
+#   input yields `''`, and embedded single quotes use CPython's
+#   `'"'"'` replacement.
+
+fn _shlex_is_space(ch: str) -> bool {
+    if ch == " " {
+        return true;
+    }
+    if ch == "\t" {
+        return true;
+    }
+    if ch == "\n" {
+        return true;
+    }
+    if ch == "\r" {
+        return true;
+    }
+    if ch == "\f" {
+        return true;
+    }
+    return ch == "\v";
+}
+
+fn shlex_split(text: str) -> List<str> {
+    var out: List<str> = [];
+    var token: str = "";
+    var in_token: bool = false;
+    var i: int = 0;
+    while i < len(text) {
+        var ch: str = text[i];
+        if _shlex_is_space(ch) {
+            if in_token {
+                list_append(out, token);
+                token = "";
+                in_token = false;
+            }
+            i += 1;
+        } else if ch == "'" {
+            # Single-quoted fragment: literal until closing quote.
+            in_token = true;
+            i += 1;
+            var closed: bool = false;
+            while i < len(text) {
+                if text[i] == "'" {
+                    closed = true;
+                    i += 1;
+                    break;
+                }
+                token += text[i];
+                i += 1;
+            }
+            if !closed {
+                raise ValueError("No closing quotation");
+            }
+        } else if ch == "\"" {
+            # Double-quoted fragment: backslash escapes only
+            # `"` and `\`; other `\x` sequences keep the backslash.
+            in_token = true;
+            i += 1;
+            var closed_dq: bool = false;
+            while i < len(text) {
+                var dc: str = text[i];
+                if dc == "\"" {
+                    closed_dq = true;
+                    i += 1;
+                    break;
+                }
+                if dc == "\\" {
+                    if i + 1 >= len(text) {
+                        raise ValueError("No escaped character");
+                    }
+                    var nxt: str = text[i + 1];
+                    if nxt == "\"" || nxt == "\\" {
+                        token += nxt;
+                        i += 2;
+                    } else {
+                        token += "\\";
+                        i += 1;
+                    }
+                } else {
+                    token += dc;
+                    i += 1;
+                }
+            }
+            if !closed_dq {
+                raise ValueError("No closing quotation");
+            }
+        } else if ch == "\\" {
+            # Unquoted backslash escapes the next character.
+            if i + 1 >= len(text) {
+                raise ValueError("No escaped character");
+            }
+            in_token = true;
+            token += text[i + 1];
+            i += 2;
+        } else {
+            in_token = true;
+            token += ch;
+            i += 1;
+        }
+    }
+    if in_token {
+        list_append(out, token);
+    }
+    return out;
+}
+
+fn _shlex_is_safe(ch: str) -> bool {
+    var code: int = ord(ch);
+    if code >= 65 && code <= 90 {
+        return true;
+    }
+    if code >= 97 && code <= 122 {
+        return true;
+    }
+    if code >= 48 && code <= 57 {
+        return true;
+    }
+    if ch == "_" {
+        return true;
+    }
+    if ch == "@" {
+        return true;
+    }
+    if ch == "%" {
+        return true;
+    }
+    if ch == "+" {
+        return true;
+    }
+    if ch == "=" {
+        return true;
+    }
+    if ch == ":" {
+        return true;
+    }
+    if ch == "," {
+        return true;
+    }
+    if ch == "." {
+        return true;
+    }
+    if ch == "/" {
+        return true;
+    }
+    return ch == "-";
+}
+
+fn shlex_quote(text: str) -> str {
+    if len(text) == 0 {
+        return "''";
+    }
+    var safe: bool = true;
+    var i: int = 0;
+    while i < len(text) {
+        if !_shlex_is_safe(text[i]) {
+            safe = false;
+            break;
+        }
+        i += 1;
+    }
+    if safe {
+        return text;
+    }
+    var out: str = "'";
+    var j: int = 0;
+    while j < len(text) {
+        if text[j] == "'" {
+            out += "'\"'\"'";
+        } else {
+            out += text[j];
+        }
+        j += 1;
+    }
+    out += "'";
+    return out;
+}
+
+fn shlex_join(parts: List<str>) -> str {
+    var out: str = "";
+    var i: int = 0;
+    while i < len(parts) {
+        if i > 0 {
+            out += " ";
+        }
+        out += shlex_quote(parts[i]);
+        i += 1;
+    }
+    return out;
+}
+
+# --- CPython-exact primary names (shlex_* kept as aliases) ---
+fn split(text: str) -> List<str> { return shlex_split(text); }
+fn quote(text: str) -> str { return shlex_quote(text); }
+fn join(parts: List<str>) -> str { return shlex_join(parts); }

@@ -1,0 +1,147 @@
+# Timing helpers/formatting, modeled on the output side of
+# Python's `timeit` module.
+#
+# Adaptation rules (the stdlib-wide convention):
+# - SWPL stdlib functions are plain named functions -- there are
+#   no closures/callable values to hand to a timer -- so this
+#   module cannot *execute* timed code the way CPython's
+#   `timeit.timeit(stmt)` / `Timer` do. Instead it provides the
+#   honest pieces: formatting a measured total, and turning
+#   monotonic-clock readings into elapsed seconds. Callers time
+#   their own code with the `time` module's clocks (or
+#   `elapsed_since_ns` here) and format the result.
+# - `format_timeit(seconds, number)` takes a TOTAL elapsed time
+#   for `number` repetitions (like CPython's inner timing value)
+#   and formats the per-pass time, CPython-style: the value is
+#   scaled to the largest unit (ns/usec/msec/sec) not exceeding
+#   it and printed with 3 significant digits (CPython's
+#   `%.3g`), followed by " <unit>/pass". E.g. a total of
+#   0.0012345 s over 10 passes is "123 usec/pass".
+# - `elapsed_between_ns(start_ns, end_ns)` converts two
+#   monotonic-nanosecond readings (from the `time_monotonic_ns`
+#   builtin) into elapsed seconds as a float;
+#   `elapsed_since_ns(start_ns)` does the same against "now".
+# - `timeit_label(seconds, number, label)` prefixes the
+#   formatted result with a statement label, the SWPL analog of
+#   the label CPython's timeit CLI prints next to each timing:
+#   "<label>: <formatted>".
+#
+# Divergences from CPython, deliberately:
+# - No `timeit(stmt)`, `repeat` or `Timer`: executing caller code
+#   under a timer is impossible without callable values (above).
+# - Unit spellings are ns/usec/msec/sec (CPython's CLI uses
+#   nsec for nanoseconds; the older `timeit` format used usec/
+#   msec/sec, retained here uniformly).
+# - Significant-digit formatting is a documented approximation
+#   of `%.3g` for ordinary magnitudes (values >= 1000 after
+#   scaling are printed in full rather than exponential form).
+# - `number <= 0` or a negative total raises ValueError (CPython
+#   would divide by zero / print a negative duration).
+
+fn _timeit_g3(v: float) -> str {
+    if v == 0.0 {
+        return "0";
+    }
+    var av: float = v;
+    if av < 0.0 {
+        var neg: float = -av;
+        av = neg;
+    }
+    var factor: int = 1;
+    if av >= 100.0 {
+        factor = 1;
+    } else if av >= 10.0 {
+        factor = 10;
+    } else if av >= 1.0 {
+        factor = 100;
+    } else if av >= 0.1 {
+        factor = 1000;
+    } else if av >= 0.01 {
+        factor = 10000;
+    } else if av >= 0.001 {
+        factor = 100000;
+    } else {
+        factor = 1000000;
+    }
+    var scaled: float = av * factor * 1.0;
+    var rounded_int: int = floor(scaled + 0.5);
+    var rounded: float = rounded_int * 1.0 / (factor * 1.0);
+    if v < 0.0 {
+        var negated: float = -rounded;
+        rounded = negated;
+    }
+    var text: str = float_to_str(rounded);
+    # Trim float_to_str's trailing ".0"/zeros to match %.3g style.
+    while len(text) > 0 && text[len(text) - 1] == "0" {
+        var cut: str = str_slice(text, 0, len(text) - 1);
+        text = cut;
+    }
+    if len(text) > 0 && text[len(text) - 1] == "." {
+        var cut2: str = str_slice(text, 0, len(text) - 1);
+        text = cut2;
+    }
+    return text;
+}
+
+fn _timeit_per_pass(seconds: float, number: int) -> float {
+    if number <= 0 {
+        raise ValueError("timeit number must be > 0");
+    }
+    if seconds < 0.0 {
+        raise ValueError("timeit seconds must be non-negative");
+    }
+    var per: float = seconds / (number * 1.0);
+    return per;
+}
+
+fn format_timeit(seconds: float, number: int) -> str {
+    var per: float = _timeit_per_pass(seconds, number);
+    if per >= 1.0 {
+        return _timeit_g3(per) + " sec/pass";
+    }
+    if per >= 0.001 {
+        var ms: float = per * 1000.0;
+        return _timeit_g3(ms) + " msec/pass";
+    }
+    if per >= 0.000001 {
+        var us: float = per * 1000000.0;
+        return _timeit_g3(us) + " usec/pass";
+    }
+    var ns: float = per * 1000000000.0;
+    return _timeit_g3(ns) + " ns/pass";
+}
+
+fn timeit_label(seconds: float, number: int, label: str) -> str {
+    return label + ": " + format_timeit(seconds, number);
+}
+
+fn elapsed_between_ns(start_ns: int, end_ns: int) -> float {
+    var delta: int = end_ns - start_ns;
+    var seconds: float = delta * 1.0 / 1000000000.0;
+    return seconds;
+}
+
+fn elapsed_since_ns(start_ns: int) -> float {
+    return elapsed_between_ns(start_ns, time_monotonic_ns());
+}
+
+# --- CPython-exact primary names (documented adaptation: no stmt execution) ---
+fn default_timer() -> float {
+    var ns: int = time_monotonic_ns();
+    return ns * 1.0 / 1000000000.0;
+}
+fn timeit(seconds: float, number: int = 1) -> str { return format_timeit(seconds, number); }
+fn repeat(seconds: float, number: int = 1, repeat_count: int = 1) -> List<str> {
+    var out: List<str> = [];
+    var i: int = 0;
+    while i < repeat_count { list_append(out, format_timeit(seconds, number)); i += 1; }
+    return out;
+}
+var default_number: int = 1000000;
+var default_repeat: int = 5;
+class Timer {
+    var _start: int;
+    fn __init__(self) { self._start = time_monotonic_ns(); }
+    fn timeit(self, number: int = 1) -> str { return format_timeit(elapsed_since_ns(self._start), number); }
+    fn repeat(self, number: int = 1, repeat_count: int = 1) -> List<str> { return repeat(elapsed_since_ns(self._start), number, repeat_count); }
+}

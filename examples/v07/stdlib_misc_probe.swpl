@@ -1,0 +1,405 @@
+from operator import op_add_i, op_sub_i, op_mul_i, op_truediv_i, op_floordiv_i, op_mod_i, op_pow_i, op_pow_f, op_neg_i, op_neg_f, op_pos_i, op_pos_f, op_abs_i, op_abs_f, op_add_f, op_sub_f, op_mul_f, op_truediv_f, op_floordiv_f, op_mod_f, op_add_s, op_mul_s, op_repeat_s, op_and_i, op_or_i, op_xor_i, op_invert_i, op_lshift_i, op_rshift_i, op_and_b, op_or_b, op_xor_b, op_not_b, op_eq_i, op_ne_i, op_lt_i, op_le_i, op_gt_i, op_ge_i, op_eq_f, op_ne_f, op_lt_f, op_le_f, op_gt_f, op_ge_f, op_eq_s, op_ne_s, op_lt_s, op_le_s, op_gt_s, op_ge_s, op_contains_i, op_contains_f, op_contains_s, op_contains_sub_s, op_index_i, op_index_f, op_index_s, op_char_at_s
+from keyword import kwlist, is_keyword, soft_kwlist
+from mimetypes import guess_type
+from uuid import uuid4_text, is_valid_uuid, uuid_to_bytes, bytes_to_uuid, uuid4_bytes, uuid_version
+from tempfile import temp_dir, make_temp_path, write_temp_file, make_temp_dir, temp_file_path
+from platform import platform_system, platform_machine, platform_release, python_version_text, platform_platform
+from pprint import pformat_str_list, pformat_int_list, pformat_str_map, pformat_str_int_map, pprint_str_list, pprint_int_list, pprint_str_map, pprint_str_int_map
+from warnings import warn_user, warn_message_list, clear_warnings, warnings_count
+from timeit import format_timeit, elapsed_between_ns, timeit_label, elapsed_since_ns
+
+fn probe_bytes_eq(a: List<int>, b: List<int>) -> bool {
+    if len(a) != len(b) {
+        return false;
+    }
+    var i: int = 0;
+    while i < len(a) {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+fn probe_index_raises() -> bool {
+    try {
+        var v: int = op_index_i([1, 2], 5);
+        if v == 999999 {
+            return false;
+        }
+    } except IndexError {
+        return true;
+    }
+    return false;
+}
+
+fn probe_char_raises() -> bool {
+    try {
+        var v: str = op_char_at_s("ab", 2);
+        if v == "zz" {
+            return false;
+        }
+    } except IndexError {
+        return true;
+    }
+    return false;
+}
+
+fn probe_floordiv_zero_raises() -> bool {
+    try {
+        var v: int = op_floordiv_i(1, 0);
+        if v == 999999 {
+            return false;
+        }
+    } except ZeroDivisionError {
+        return true;
+    }
+    return false;
+}
+
+fn probe_pow_neg_raises() -> bool {
+    try {
+        var v: int = op_pow_i(2, -1);
+        if v == 999999 {
+            return false;
+        }
+    } except ValueError {
+        return true;
+    }
+    return false;
+}
+
+fn probe_shift_neg_raises() -> bool {
+    try {
+        var v: int = op_lshift_i(1, -1);
+        if v == 999999 {
+            return false;
+        }
+    } except ValueError {
+        return true;
+    }
+    return false;
+}
+
+fn probe_uuid_bad_raises() -> bool {
+    try {
+        var v: List<int> = uuid_to_bytes("not-a-uuid");
+        if len(v) == 999999 {
+            return false;
+        }
+    } except ValueError {
+        return true;
+    }
+    return false;
+}
+
+fn probe_uuid_len_raises() -> bool {
+    try {
+        var v: str = bytes_to_uuid([1, 2, 3]);
+        if v == "zz" {
+            return false;
+        }
+    } except ValueError {
+        return true;
+    }
+    return false;
+}
+
+fn probe_timeit_zero_raises() -> bool {
+    try {
+        var v: str = format_timeit(1.0, 0);
+        if v == "zz" {
+            return false;
+        }
+    } except ValueError {
+        return true;
+    }
+    return false;
+}
+
+fn main() {
+    # --- operator: int ---
+    assert(op_add_i(2, 3) == 5);
+    assert(op_sub_i(2, 3) == -1);
+    assert(op_mul_i(6, 7) == 42);
+    var td_i: float = op_truediv_i(7, 2);
+    var td_i_exp: float = 3.5;
+    assert(td_i == td_i_exp);
+    assert(op_floordiv_i(-7, 2) == -4);
+    assert(op_mod_i(-7, 2) == 1);
+    assert(op_pow_i(2, 10) == 1024);
+    assert(op_pow_i(5, 0) == 1);
+    assert(op_neg_i(5) == -5);
+    assert(op_pos_i(-5) == -5);
+    assert(op_abs_i(-5) == 5);
+    assert(op_abs_i(5) == 5);
+    assert(op_and_i(12, 10) == 8);
+    assert(op_or_i(12, 10) == 14);
+    assert(op_xor_i(12, 10) == 6);
+    assert(op_invert_i(5) == -6);
+    assert(op_lshift_i(1, 3) == 8);
+    assert(op_rshift_i(-8, 1) == -4);
+    assert(op_eq_i(3, 3));
+    assert(op_ne_i(3, 4));
+    assert(op_lt_i(3, 4));
+    assert(op_le_i(4, 4));
+    assert(op_gt_i(4, 3));
+    assert(op_ge_i(4, 4));
+    assert(op_contains_i([1, 2, 3], 2));
+    assert(!op_contains_i([1, 2, 3], 9));
+    assert(op_index_i([10, 20, 30], 1) == 20);
+    assert(probe_index_raises());
+    assert(probe_floordiv_zero_raises());
+    assert(probe_pow_neg_raises());
+    assert(probe_shift_neg_raises());
+
+    # --- operator: float ---
+    var f125: float = 1.25;
+    var f25: float = 2.5;
+    var f375: float = 3.75;
+    var f05: float = 0.5;
+    var fneg25: float = -2.5;
+    assert(op_add_f(f125, f25) == f375);
+    assert(op_sub_f(f375, f25) == f125);
+    var fprod: float = op_mul_f(2.5, 4.0);
+    var ften: float = 10.0;
+    assert(fprod == ften);
+    var fquot: float = op_truediv_f(7.5, 2.5);
+    var fthree: float = 3.0;
+    assert(fquot == fthree);
+    var fst: float = -7.5;
+    var fdivisor: float = 2.0;
+    var ffloor: float = op_floordiv_f(fst, fdivisor);
+    var fnegfour: float = -4.0;
+    assert(ffloor == fnegfour);
+    var fmod: float = op_mod_f(fst, fdivisor);
+    assert(fmod == f05);
+    var fpow: float = op_pow_f(2.0, 10.0);
+    var f1024: float = 1024.0;
+    assert(fpow == f1024);
+    assert(op_neg_f(f25) == fneg25);
+    assert(op_pos_f(f25) == f25);
+    assert(op_abs_f(fneg25) == f25);
+    assert(op_eq_f(f25, f25));
+    assert(op_ne_f(f25, f125));
+    assert(op_lt_f(f125, f25));
+    assert(op_le_f(f25, f25));
+    assert(op_gt_f(f375, f25));
+    assert(op_ge_f(f25, f25));
+    var flist: List<float> = [1.5, 2.5];
+    assert(op_contains_f(flist, 2.5));
+    assert(!op_contains_f(flist, 3.5));
+    assert(op_index_f(flist, 0) == 1.5);
+
+    # --- operator: str / bool ---
+    assert(op_add_s("foo", "bar") == "foobar");
+    assert(op_mul_s("ab", 3) == "ababab");
+    assert(op_repeat_s("ab", 2) == "abab");
+    assert(op_mul_s("ab", 0) == "");
+    assert(op_mul_s("ab", -2) == "");
+    assert(op_eq_s("abc", "abc"));
+    assert(op_ne_s("abc", "abd"));
+    assert(op_lt_s("abc", "abd"));
+    assert(op_le_s("abc", "abc"));
+    assert(op_gt_s("abd", "abc"));
+    assert(op_ge_s("abc", "abc"));
+    assert(op_contains_s(["a", "b"], "b"));
+    assert(!op_contains_s(["a", "b"], "c"));
+    assert(op_contains_sub_s("hello world", "wor"));
+    assert(!op_contains_sub_s("hello", "z"));
+    assert(op_index_s(["a", "b"], 1) == "b");
+    assert(op_char_at_s("abc", 2) == "c");
+    assert(probe_char_raises());
+    assert(op_and_b(true, false) == false);
+    assert(op_and_b(true, true));
+    assert(op_or_b(false, true));
+    assert(op_xor_b(true, false));
+    assert(!op_xor_b(true, true));
+    assert(op_not_b(false));
+    assert(!op_not_b(true));
+
+    # --- keyword (SWPL lexer words; see stdlib/keyword.swpl) ---
+    assert(len(kwlist()) == 33);
+    assert(kwlist()[0] == "False");
+    assert(is_keyword("fn"));
+    assert(is_keyword("let"));
+    assert(is_keyword("True"));
+    assert(is_keyword("true"));
+    assert(is_keyword("None"));
+    assert(is_keyword("none"));
+    assert(is_keyword("extern"));
+    assert(is_keyword("static"));
+    assert(!is_keyword("match"));
+    assert(!is_keyword("elif"));
+    assert(!is_keyword("def"));
+    assert(!is_keyword(""));
+    assert(len(soft_kwlist()) == 0);
+    var words_copy: List<str> = kwlist();
+    list_append(words_copy, "bogus");
+    assert(len(kwlist()) == 33);
+
+    # --- mimetypes (verified against CPython 3.14) ---
+    assert(guess_type("x.html") == "text/html");
+    assert(guess_type("x.htm") == "text/html");
+    assert(guess_type("x.css") == "text/css");
+    assert(guess_type("x.js") == "text/javascript");
+    assert(guess_type("x.mjs") == "text/javascript");
+    assert(guess_type("x.json") == "application/json");
+    assert(guess_type("x.txt") == "text/plain");
+    assert(guess_type("x.md") == "text/markdown");
+    assert(guess_type("x.png") == "image/png");
+    assert(guess_type("x.jpg") == "image/jpeg");
+    assert(guess_type("x.jpeg") == "image/jpeg");
+    assert(guess_type("x.gif") == "image/gif");
+    assert(guess_type("x.svg") == "image/svg+xml");
+    assert(guess_type("x.pdf") == "application/pdf");
+    assert(guess_type("x.zip") == "application/zip");
+    assert(guess_type("x.gz") == "application/gzip");
+    assert(guess_type("x.tar.gz") == "application/x-tar");
+    assert(guess_type("x.tar") == "application/x-tar");
+    assert(guess_type("x.mp3") == "audio/mpeg");
+    assert(guess_type("x.mp4") == "video/mp4");
+    assert(guess_type("x.wav") == "audio/x-wav");
+    assert(guess_type("x.ogg") == "audio/ogg");
+    assert(guess_type("x.webm") == "video/webm");
+    assert(guess_type("x.xml") == "text/xml");
+    assert(guess_type("x.csv") == "text/csv");
+    assert(guess_type("x.py") == "text/x-python");
+    assert(guess_type("x.rs") == "application/rls-services+xml");
+    assert(guess_type("x.c") == "text/plain");
+    assert(guess_type("x.h") == "text/plain");
+    assert(guess_type("x.wasm") == "application/wasm");
+    assert(guess_type("x.ico") == "image/vnd.microsoft.icon");
+    assert(guess_type("x.ttf") == "font/ttf");
+    assert(guess_type("x.woff") == "font/woff");
+    assert(guess_type("x.woff2") == "font/woff2");
+    assert(guess_type("x.unknownext") == "");
+    assert(guess_type("noext") == "");
+    assert(guess_type("/a.b/c") == "");
+    assert(guess_type(".hidden") == "");
+    assert(guess_type("") == "");
+    assert(guess_type("/dir.with.dots/File.PNG") == "image/png");
+    assert(guess_type("Archive.TAR.GZ") == "application/x-tar");
+
+    # --- uuid ---
+    var sample_bytes: List<int> = [18, 52, 86, 120, 18, 52, 86, 120, 18, 52, 86, 120, 18, 52, 86, 120];
+    assert(bytes_to_uuid(sample_bytes) == "12345678-1234-5678-1234-567812345678");
+    assert(probe_bytes_eq(uuid_to_bytes("12345678-1234-5678-1234-567812345678"), sample_bytes));
+    assert(probe_bytes_eq(uuid_to_bytes("12345678123456781234567812345678"), sample_bytes));
+    assert(probe_bytes_eq(uuid_to_bytes("12345678-1234-5678-1234-567812345678"), uuid_to_bytes("12345678-1234-5678-1234-567812345678")));
+    assert(is_valid_uuid("12345678-1234-5678-1234-567812345678"));
+    assert(is_valid_uuid("12345678123456781234567812345678"));
+    assert(is_valid_uuid("FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF"));
+    assert(!is_valid_uuid("not-a-uuid"));
+    assert(!is_valid_uuid("12345678-1234-5678-1234-56781234567"));
+    assert(!is_valid_uuid("{12345678-1234-5678-1234-567812345678}"));
+    assert(!is_valid_uuid(""));
+    assert(uuid_version("12345678-1234-5678-9234-567812345678") == 5);
+    assert(uuid_version("ffffffff-ffff-ffff-ffff-ffffffffffff") == -1);
+    assert(uuid_version("nope") == -1);
+    var u4: str = uuid4_text();
+    assert(len(u4) == 36);
+    assert(is_valid_uuid(u4));
+    assert(uuid_version(u4) == 4);
+    var u4b: List<int> = uuid4_bytes();
+    assert(len(u4b) == 16);
+    assert(u4b[6] // 16 == 4);
+    assert(u4b[8] // 64 == 2);
+    assert(uuid_version(bytes_to_uuid(u4b)) == 4);
+    var u4_other: str = uuid4_text();
+    assert(u4 != u4_other);
+    assert(probe_uuid_bad_raises());
+    assert(probe_uuid_len_raises());
+
+    # --- tempfile ---
+    if env_present("TMPDIR") {
+        var td_env: str = env_get("TMPDIR");
+        if td_env != "" {
+            assert(temp_dir() == td_env);
+        } else {
+            assert(temp_dir() == "/tmp");
+        }
+    } else {
+        assert(temp_dir() == "/tmp");
+    }
+    var p1: str = make_temp_path("swplprobe_");
+    var p2: str = temp_file_path("swplprobe_");
+    assert(!file_exists(p1));
+    assert(!file_exists(p2));
+    assert(p1 != p2);
+    assert(str_starts_with(p1, temp_dir()));
+    var written_path: str = write_temp_file("swplprobe_", "hello-temp");
+    assert(file_exists(written_path));
+    assert(read_text(written_path) == "hello-temp");
+    assert(remove_file(written_path));
+    var dir_path: str = make_temp_dir("swplprobe_");
+    assert(is_dir(dir_path));
+    assert(os_rmdir(dir_path));
+
+    # --- platform ---
+    assert(platform_system() != "");
+    assert(platform_system() == platform_platform());
+    assert(platform_machine() == "");
+    assert(platform_release() == "");
+    assert(python_version_text() == "SWPL 0.1.0");
+
+    # --- pprint ---
+    assert(pformat_str_list(["a", "b"]) == "['a', 'b']");
+    assert(pformat_str_list([]) == "[]");
+    assert(pformat_int_list([1, 2, 3]) == "[1, 2, 3]");
+    assert(pformat_int_list([]) == "[]");
+    assert(pformat_int_list([1, 2], 5) == "[1,\n 2]");
+    var long_list: List<str> = ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "cccccccccccccccccccccccccccc"];
+    assert(pformat_str_list(long_list) == "['aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',\n 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',\n 'cccccccccccccccccccccccccccc']");
+    var smap: Map<str, str> = {"b": "y", "a": "x"};
+    assert(pformat_str_map(smap) == "{'a': 'x', 'b': 'y'}");
+    var simap: Map<str, int> = {"b": 1, "a": 2};
+    assert(pformat_str_int_map(simap) == "{'a': 2, 'b': 1}");
+    var empty_map: Map<str, str> = {};
+    assert(pformat_str_map(empty_map) == "{}");
+    assert(pprint_str_list(["a", "b"]) == "['a', 'b']");
+    assert(pprint_int_list([1, 2, 3]) == "[1, 2, 3]");
+    assert(pprint_str_map(smap) == "{'a': 'x', 'b': 'y'}");
+    assert(pprint_str_int_map(simap) == "{'a': 2, 'b': 1}");
+
+    # --- warnings ---
+    clear_warnings();
+    assert(warnings_count() == 0);
+    warn_user("careful now");
+    warn_user("second warning");
+    assert(warnings_count() == 2);
+    assert(warn_message_list()[0] == "careful now");
+    assert(warn_message_list()[1] == "second warning");
+    var warn_copy: List<str> = warn_message_list();
+    list_append(warn_copy, "bogus");
+    assert(warnings_count() == 2);
+    clear_warnings();
+    assert(warnings_count() == 0);
+    assert(len(warn_message_list()) == 0);
+
+    # --- timeit ---
+    var t_total: float = 0.0012345;
+    assert(format_timeit(t_total, 10) == "123 usec/pass");
+    var t_two: float = 2.0;
+    assert(format_timeit(t_two, 1) == "2 sec/pass");
+    var t_ms: float = 0.0015;
+    assert(format_timeit(t_ms, 1) == "1.5 msec/pass");
+    var t_ns: float = 0.000000123;
+    assert(format_timeit(t_ns, 1) == "123 ns/pass");
+    var t_zero: float = 0.0;
+    assert(format_timeit(t_zero, 5) == "0 ns/pass");
+    var t_us: float = 0.0005;
+    assert(format_timeit(t_us, 1) == "500 usec/pass");
+    assert(timeit_label(t_ms, 1, "stmt") == "stmt: 1.5 msec/pass");
+    var elapsed: float = elapsed_between_ns(1000000000, 2500000000);
+    var elapsed_exp: float = 1.5;
+    assert(elapsed == elapsed_exp);
+    var start_ns: int = time_monotonic_ns();
+    var since: float = elapsed_since_ns(start_ns);
+    var zero_f: float = 0.0;
+    assert(since >= zero_f);
+    assert(probe_timeit_zero_raises());
+
+    print("MISC_OK");
+}

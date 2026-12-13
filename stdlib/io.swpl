@@ -1,3 +1,8 @@
+var SEEK_SET: int = 0;
+var SEEK_CUR: int = 1;
+var SEEK_END: int = 2;
+var DEFAULT_BUFFER_SIZE: int = 131072;
+
 # Text I/O facade. A failed read returns an invalid negative string id;
 # callers should check application-level file existence before consuming it.
 fn read_file(path: str) -> str {

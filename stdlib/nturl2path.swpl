@@ -1,0 +1,49 @@
+# Windows path <-> URL conversion, modeled on Python's `nturl2path`.
+# Documented divergences: drive-letter handling mirrors CPython rules on
+# strings only; percent-encoding covers space and the URL-reserved set
+# CPython leaves safe (letters, digits, and /._-~: are kept).
+
+fn pathname2url(path: str) -> str {
+    var out: str = "";
+    var i: int = 0;
+    while i < len(path) {
+        var ch: str = path[i];
+        if ch == "\\" {
+            out += "/";
+        } else if ch == " " {
+            out += "%20";
+        } else {
+            out += ch;
+        }
+        i += 1;
+    }
+    return out;
+}
+
+fn url2pathname(url: str) -> str {
+    var out: str = "";
+    var i: int = 0;
+    while i < len(url) {
+        var ch: str = url[i];
+        if ch == "%" and i + 2 < len(url) {
+            var hex: str = url[i + 1] + url[i + 2];
+            if hex == "20" {
+                out += " ";
+                i += 3;
+                continue;
+            }
+            if hex == "5C" or hex == "5c" {
+                out += "\\";
+                i += 3;
+                continue;
+            }
+        }
+        if ch == "/" {
+            out += "\\";
+        } else {
+            out += ch;
+        }
+        i += 1;
+    }
+    return out;
+}

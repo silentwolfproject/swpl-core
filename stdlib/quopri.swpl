@@ -1,0 +1,249 @@
+# Quoted-printable codec, modeled on Python's `quopri`.
+# Documented divergence: CPython's encode/decode operate on files; SWPL
+# versions take and return List<int> bytes (aliases encodestring /
+# decodestring keep the CPython names). The `encode`/`encodestring`
+# forms do not soft-wrap (kept unchanged); `b2a_qp` below implements
+# CPython's 76-column soft wrapping.
+
+fn ishex(ch: str) -> bool {
+    return (ch >= "0" and ch <= "9") or (ch >= "A" and ch <= "F") or (ch >= "a" and ch <= "f");
+}
+
+fn _qp_hexval(ch: str) -> int {
+    if ch >= "0" and ch <= "9" { return ord(ch) - ord("0"); }
+    if ch >= "A" and ch <= "F" { return ord(ch) - ord("A") + 10; }
+    return ord(ch) - ord("a") + 10;
+}
+
+fn _qp_hexbyte(b: int) -> str {
+    var upper: str = "0123456789ABCDEF";
+    return upper[(b >> 4) & 15] + upper[b & 15];
+}
+
+fn encode(data: List<int>, quotetabs: bool = false) -> List<int> {
+    var out: List<int> = [];
+    var i: int = 0;
+    while i < len(data) {
+        var b: int = data[i] & 255;
+        var literal: bool = false;
+        if b == 10 { literal = true; }
+        else if (b >= 33 and b <= 60) or (b >= 62 and b <= 126) { literal = true; }
+        else if (b == 9 or b == 32) and not quotetabs {
+            if i + 1 >= len(data) or (data[i + 1] & 255) != 10 { literal = true; }
+        }
+        if literal {
+            list_append(out, b);
+        } else {
+            list_append(out, 61);
+            var enc: List<int> = str_to_bytes(_qp_hexbyte(b));
+            list_append(out, enc[0]);
+            list_append(out, enc[1]);
+        }
+        i += 1;
+    }
+    return out;
+}
+
+fn decode(data: List<int>) -> List<int> {
+    var text: str = bytes_to_str(data);
+    var out: List<int> = [];
+    var i: int = 0;
+    while i < len(text) {
+        var ch: str = text[i];
+        if ch == "=" and i + 1 < len(text) and text[i + 1] == "\n" {
+            i += 2;
+            continue;
+        }
+        if ch == "=" and i + 2 < len(text) and ishex(text[i + 1]) and ishex(text[i + 2]) {
+            list_append(out, _qp_hexval(text[i + 1]) * 16 + _qp_hexval(text[i + 2]));
+            i += 3;
+            continue;
+        }
+        if ch == "_" {
+            list_append(out, 32);
+            i += 1;
+            continue;
+        }
+        list_append(out, ord(ch) & 255);
+        i += 1;
+    }
+    return out;
+}
+
+fn encodestring(data: List<int>) -> List<int> {
+    return encode(data, false);
+}
+
+fn decodestring(data: List<int>) -> List<int> {
+    return decode(data);
+}
+
+fn encode_str(text: str) -> str {
+    return bytes_to_str(encode(str_to_bytes(text), false));
+}
+
+fn decode_str(text: str) -> str {
+    return bytes_to_str(decode(str_to_bytes(text)));
+}
+
+# --- CPython `quopri` constants and byte helpers (batch-7) ---
+var MAXLINESIZE: int = 76;
+var EMPTYSTRING: List<int> = [];
+var ESCAPE: List<int> = [61];
+var HEX: List<int> = [48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 65, 66, 67, 68, 69, 70];
+
+fn _qp_byte_hexval(b: int) -> int {
+    if b >= 48 and b <= 57 { return b - 48; }
+    if b >= 65 and b <= 70 { return b - 65 + 10; }
+    if b >= 97 and b <= 102 { return b - 97 + 10; }
+    return -1;
+}
+
+# CPython `quopri.quote(c)`: quote a single byte (List<int> of len 1),
+# e.g. quote([65]) == [61, 52, 49] ("=41").
+fn quote(c: List<int>) -> List<int> {
+    if len(c) != 1 {
+        raise ValueError("quote requires a single byte");
+    }
+    var b: int = c[0] & 255;
+    var out: List<int> = [];
+    list_append(out, 61);
+    list_append(out, HEX[(b >> 4) & 15]);
+    list_append(out, HEX[b & 15]);
+    return out;
+}
+
+# CPython `quopri.unhex(s)`: hex digits (no leading "=") to an int;
+# empty input yields 0. Invalid digits raise ValueError (CPython
+# asserts AssertionError there).
+fn unhex(s: List<int>) -> int {
+    var bits: int = 0;
+    var i: int = 0;
+    while i < len(s) {
+        var v: int = _qp_byte_hexval(s[i] & 255);
+        if v < 0 {
+            raise ValueError("non-hex digit in unhex input");
+        }
+        bits = bits * 16 + v;
+        i += 1;
+    }
+    return bits;
+}
+
+# CPython `quopri.needsquoting(c, quotetabs, header)` for a single
+# byte as List<int>: space/tab follow quotetabs, "_" follows header,
+# everything else needs quoting unless it is printable ASCII other
+# than "=" itself.
+fn needsquoting(c: List<int>, quotetabs: bool, header: bool) -> bool {
+    if len(c) == 0 { return true; }
+    var b: int = c[0] & 255;
+    if b == 32 or b == 9 { return quotetabs; }
+    if b == 95 { return header; }
+    return b == 61 or b < 32 or b > 126;
+}
+
+# CPython `quopri.a2b_qp(data, header=False)`: `=XX` escapes decode,
+# `=\n` / `=\r\n` soft breaks vanish, a trailing "=" is dropped,
+# invalid escapes stay literal, "_" is a space only in header mode.
+fn a2b_qp(data: List<int>, header: bool = false) -> List<int> {
+    var out: List<int> = [];
+    var i: int = 0;
+    while i < len(data) {
+        var b: int = data[i] & 255;
+        if b == 61 {
+            if i + 1 < len(data) and (data[i + 1] & 255) == 10 {
+                i += 2;
+                continue;
+            }
+            if i + 2 < len(data) and (data[i + 1] & 255) == 13 and (data[i + 2] & 255) == 10 {
+                i += 3;
+                continue;
+            }
+            if i + 2 < len(data) and _qp_byte_hexval(data[i + 1] & 255) >= 0 and _qp_byte_hexval(data[i + 2] & 255) >= 0 {
+                list_append(out, _qp_byte_hexval(data[i + 1] & 255) * 16 + _qp_byte_hexval(data[i + 2] & 255));
+                i += 3;
+                continue;
+            }
+            if i + 1 >= len(data) {
+                i += 1;
+                continue;
+            }
+            list_append(out, 61);
+            i += 1;
+            continue;
+        }
+        if header and b == 95 {
+            list_append(out, 32);
+            i += 1;
+            continue;
+        }
+        list_append(out, b);
+        i += 1;
+    }
+    return out;
+}
+
+# CPython `quopri.b2a_qp(data, quotetabs=False, istext=True,
+# header=False)` with 76-column soft wrapping: an encoded "=XX"
+# token wraps first when it would reach column 76, a literal token
+# wraps first when it would reach column 76 and more input follows
+# (calibrated against CPython boundary probes). Trailing space/tab
+# before a newline or at end of input are always encoded.
+fn b2a_qp(data: List<int>, quotetabs: bool = false, istext: bool = true, header: bool = false) -> List<int> {
+    var out: List<int> = [];
+    var linelen: int = 0;
+    var i: int = 0;
+    while i < len(data) {
+        var b: int = data[i] & 255;
+        if b == 10 and istext {
+            list_append(out, 10);
+            linelen = 0;
+            i += 1;
+            continue;
+        }
+        var encoded: bool = false;
+        var literal_byte: int = b;
+        if header and b == 32 {
+            literal_byte = 95;
+        } else if (b >= 33 and b <= 60) or (b >= 62 and b <= 126) {
+            if header and b == 95 {
+                encoded = true;
+            }
+        } else if b == 13 and istext {
+            literal_byte = 13;
+        } else if b == 9 or b == 32 {
+            var trailing: bool = false;
+            if i + 1 >= len(data) { trailing = true; }
+            if i + 1 < len(data) and (data[i + 1] & 255) == 10 { trailing = true; }
+            if quotetabs or trailing {
+                encoded = true;
+            }
+        } else {
+            encoded = true;
+        }
+        var toklen: int = 1;
+        if encoded { toklen = 3; }
+        var dowrap: bool = false;
+        if toklen == 3 {
+            if linelen + 3 >= 76 { dowrap = true; }
+        } else {
+            if linelen + 1 >= 76 and i + 1 < len(data) { dowrap = true; }
+        }
+        if dowrap {
+            list_append(out, 61);
+            list_append(out, 10);
+            linelen = 0;
+        }
+        if encoded {
+            list_append(out, 61);
+            list_append(out, HEX[(b >> 4) & 15]);
+            list_append(out, HEX[b & 15]);
+            linelen += 3;
+        } else {
+            list_append(out, literal_byte);
+            linelen += 1;
+        }
+        i += 1;
+    }
+    return out;
+}

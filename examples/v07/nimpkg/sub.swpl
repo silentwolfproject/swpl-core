@@ -1,0 +1,16 @@
+fn greet(name: str) -> str { return "hello " + name; }
+
+class Greeter {
+    var prefix: str;
+    fn __init__(self, prefix: str = "hi") { self.prefix = prefix; }
+    fn hello(self, name: str) -> str { return self.prefix + " " + name; }
+    @staticmethod
+    fn make(name: str) -> str { return "static-" + name; }
+    @classmethod
+    fn kind(cls) -> str { return "kind-greeter"; }
+}
+
+class Outer {
+    fn __init__(self) {}
+    fn outer_m(self) -> str { return "outer"; }
+}

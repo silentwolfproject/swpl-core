@@ -118,6 +118,13 @@ One-line install (Linux, macOS, Termux/Android):
 curl -fsSL https://raw.githubusercontent.com/silentwolfproject/swpl-core/v0.1.0/install.sh | bash
 ```
 
+The installer puts `swpl` on your PATH permanently, like Python: on
+Termux/Android it installs into `$PREFIX` (whose `bin/` is already on
+PATH); on Linux/macOS it installs into `~/.local` and adds `~/.local/bin`
+to your shell startup files (`~/.bashrc`/`~/.profile`,
+`~/.zshrc`/`~/.zprofile`, or the fish config). Set `SWPL_NO_MODIFY_RC=1`
+to skip the startup-file edit, or `SWPL_PREFIX` to choose another prefix.
+
 Windows (PowerShell, from a checkout or after downloading `install.ps1`):
 
 ```powershell

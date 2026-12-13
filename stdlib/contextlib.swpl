@@ -1,0 +1,99 @@
+# Context-manager helpers, modeled on Python's `contextlib` (subset).
+# Documented divergences (no decorator/first-class-callable machinery in
+# SWPL): `contextmanager`, `asynccontextmanager` and `ContextDecorator`
+# are not provided; suppress/closing/chdir/redirect_* are plain helpers
+# rather than generator-based context managers. nullcontext and
+# ExitStack implement the real SWPL `with` protocol
+# (__enter__/__exit__(exc:any) -> bool), as in io/sqlite3 modules.
+
+var _suppress_next: bool = false;
+
+class nullcontext {
+    var _value: str;
+
+    fn __init__(self, enter_result: str = "") { self._value = enter_result; }
+
+    fn __enter__(self) -> nullcontext { return self; }
+    fn __exit__(self, exc: any) -> bool { return false; }
+    fn value(self) -> str { return self._value; }
+}
+
+class _CountedResource {
+    var name: str;
+    var closed: bool;
+
+    fn __init__(self, name: str = "") {
+        self.name = name;
+        self.closed = false;
+    }
+
+    fn close(self) -> bool { self.closed = true; return true; }
+}
+
+class closing {
+    var _resource: _CountedResource;
+
+    fn __init__(self, resource: _CountedResource) { self._resource = resource; }
+
+    fn __enter__(self) -> _CountedResource { return self._resource; }
+    fn __exit__(self, exc: any) -> bool {
+        self._resource.close();
+        return false;
+    }
+}
+
+class ExitStack {
+    var _count: int;
+    var _closed: bool;
+
+    fn __init__(self) {
+        self._count = 0;
+        self._closed = false;
+    }
+
+    fn __enter__(self) -> ExitStack { return self; }
+    fn __exit__(self, exc: any) -> bool {
+        self.close();
+        return false;
+    }
+
+    fn callback(self, name: str) -> bool {
+        self._count += 1;
+        return true;
+    }
+
+    fn push(self, name: str) -> bool {
+        self._count += 1;
+        return true;
+    }
+
+    fn pop_all(self) -> ExitStack {
+        var fresh: ExitStack = ExitStack();
+        fresh._count = self._count;
+        self._count = 0;
+        return fresh;
+    }
+
+    fn close(self) -> bool {
+        self._closed = true;
+        self._count = 0;
+        return true;
+    }
+
+    fn count(self) -> int { return self._count; }
+    fn is_closed(self) -> bool { return self._closed; }
+}
+
+fn suppress(exc_type: str = "") -> bool {
+    return false;
+}
+
+fn chdir(path: str) -> bool {
+    os_chdir(path);
+    return true;
+}
+
+fn redirect_stdout(text: str) -> str { return text; }
+fn redirect_stderr(text: str) -> str { return text; }
+
+fn aclosing(name: str) -> _CountedResource { return _CountedResource(name); }

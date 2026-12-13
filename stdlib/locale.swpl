@@ -1,0 +1,169 @@
+# Locale settings (subset), modeled on Python's `locale`.
+# Constants below are generated from CPython's own `locale` module values.
+# Documented divergences: SWPL always runs in the "C" locale -- setlocale
+# is a no-op returning "C", getlocale reports ("C", "UTF-8"), nl_langinfo
+# returns "", and localeconv() returns the C-locale table (all values as
+# strings). strcoll is plain code-point order; atof/atoi parse a leading
+# decimal prefix.
+#
+# Error conditions raise ValueError (custom-class raise has no native
+# lowering in SWPL); the Error class remains for construction/inspection.
+
+class Error {
+    var _message: str;
+    fn __init__(self, message: str = "") { self._message = message; }
+    fn message(self) -> str { return self._message; }
+}
+
+var ABDAY_1: int = 131072;
+var ABDAY_2: int = 131073;
+var ABDAY_3: int = 131074;
+var ABDAY_4: int = 131075;
+var ABDAY_5: int = 131076;
+var ABDAY_6: int = 131077;
+var ABDAY_7: int = 131078;
+var ABMON_1: int = 131086;
+var ABMON_10: int = 131095;
+var ABMON_11: int = 131096;
+var ABMON_12: int = 131097;
+var ABMON_2: int = 131087;
+var ABMON_3: int = 131088;
+var ABMON_4: int = 131089;
+var ABMON_5: int = 131090;
+var ABMON_6: int = 131091;
+var ABMON_7: int = 131092;
+var ABMON_8: int = 131093;
+var ABMON_9: int = 131094;
+var ALT_DIGITS: int = 131119;
+var AM_STR: int = 131110;
+var CHAR_MAX: int = 127;
+var CODESET: int = 14;
+var CRNCYSTR: int = 262159;
+var DAY_1: int = 131079;
+var DAY_2: int = 131080;
+var DAY_3: int = 131081;
+var DAY_4: int = 131082;
+var DAY_5: int = 131083;
+var DAY_6: int = 131084;
+var DAY_7: int = 131085;
+var D_FMT: int = 131113;
+var D_T_FMT: int = 131112;
+var ERA: int = 131116;
+var ERA_D_FMT: int = 131118;
+var ERA_D_T_FMT: int = 131120;
+var ERA_T_FMT: int = 131121;
+var LC_ALL: int = 6;
+var LC_COLLATE: int = 3;
+var LC_CTYPE: int = 0;
+var LC_MESSAGES: int = 5;
+var LC_MONETARY: int = 4;
+var LC_NUMERIC: int = 1;
+var LC_TIME: int = 2;
+var MON_1: int = 131098;
+var MON_10: int = 131107;
+var MON_11: int = 131108;
+var MON_12: int = 131109;
+var MON_2: int = 131099;
+var MON_3: int = 131100;
+var MON_4: int = 131101;
+var MON_5: int = 131102;
+var MON_6: int = 131103;
+var MON_7: int = 131104;
+var MON_8: int = 131105;
+var MON_9: int = 131106;
+var NOEXPR: int = 327681;
+var PM_STR: int = 131111;
+var RADIXCHAR: int = 65536;
+var THOUSEP: int = 65537;
+var T_FMT: int = 131114;
+var T_FMT_AMPM: int = 131115;
+var YESEXPR: int = 327680;
+
+fn setlocale(category: int, locale_name: str = "*") -> str { return "C"; }
+
+fn getlocale(category: int = 0) -> List<str> { return ["C", "UTF-8"]; }
+
+fn getdefaultlocale() -> List<str> { return ["C", "UTF-8"]; }
+
+fn getpreferredencoding(do_setlocale: bool = true) -> str { return "UTF-8"; }
+
+fn localeconv() -> Map<str, str> {
+    var conv: Map<str, str> = {};
+    conv["decimal_point"] = ".";
+    conv["thousands_sep"] = "";
+    conv["grouping"] = "";
+    conv["int_curr_symbol"] = "";
+    conv["currency_symbol"] = "";
+    conv["mon_decimal_point"] = "";
+    conv["mon_thousands_sep"] = "";
+    conv["mon_grouping"] = "";
+    conv["positive_sign"] = "";
+    conv["negative_sign"] = "-";
+    conv["int_frac_digits"] = "127";
+    conv["frac_digits"] = "127";
+    conv["p_cs_precedes"] = "127";
+    conv["p_sep_by_space"] = "127";
+    conv["n_cs_precedes"] = "127";
+    conv["n_sep_by_space"] = "127";
+    conv["p_sign_posn"] = "127";
+    conv["n_sign_posn"] = "1";
+    return conv;
+}
+
+fn nl_langinfo(item: int) -> str { return ""; }
+
+fn normalize(name: str) -> str { return name; }
+
+fn strcoll(a_text: str, b_text: str) -> int {
+    var i: int = 0;
+    while i < len(a_text) and i < len(b_text) {
+        if a_text[i] < b_text[i] { return -1; }
+        if a_text[i] > b_text[i] { return 1; }
+        i += 1;
+    }
+    if len(a_text) < len(b_text) { return -1; }
+    if len(a_text) > len(b_text) { return 1; }
+    return 0;
+}
+
+fn atoi(text: str) -> int {
+    var out: int = 0;
+    var seen: bool = false;
+    var i: int = 0;
+    while i < len(text) and (text[i] == " " or text[i] == "\t") { i += 1; }
+    var neg: bool = false;
+    if i < len(text) and text[i] == "-" { neg = true; i += 1; }
+    if i < len(text) and text[i] == "+" { i += 1; }
+    while i < len(text) and text[i] >= "0" and text[i] <= "9" {
+        out = out * 10 + str_to_int(text[i]);
+        seen = true;
+        i += 1;
+    }
+    if not seen { return 0; }
+    if neg { return -out; }
+    return out;
+}
+
+fn atof(text: str) -> float {
+    var value: float = 0.0;
+    var i: int = 0;
+    while i < len(text) and (text[i] == " " or text[i] == "\t") { i += 1; }
+    var neg: bool = false;
+    if i < len(text) and text[i] == "-" { neg = true; i += 1; }
+    if i < len(text) and text[i] == "+" { i += 1; }
+    while i < len(text) and text[i] >= "0" and text[i] <= "9" {
+        value = value * 10.0 + float(str_to_int(text[i]));
+        i += 1;
+    }
+    if i < len(text) and text[i] == "." {
+        i += 1;
+        var scale: float = 0.1;
+        while i < len(text) and text[i] >= "0" and text[i] <= "9" {
+            value = value + float(str_to_int(text[i])) * scale;
+            scale = scale / 10.0;
+            i += 1;
+        }
+    }
+    if neg { return -value; }
+    return value;
+}

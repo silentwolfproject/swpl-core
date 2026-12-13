@@ -16,11 +16,11 @@
 # spelling; plain put(item) uses the item as both priority and
 # value, mirroring heapq-style usage.
 
-class Empty {
+class Empty(Exception) {
     var msg: str;
 
-    fn __init__(self) {
-        self.msg = "queue empty";
+    fn __init__(self, msg: str = "queue empty") {
+        self.msg = msg;
     }
 
     fn __str__(self) -> str {
@@ -32,11 +32,11 @@ class Empty {
     }
 }
 
-class Full {
+class Full(Exception) {
     var msg: str;
 
-    fn __init__(self) {
-        self.msg = "queue full";
+    fn __init__(self, msg: str = "queue full") {
+        self.msg = msg;
     }
 
     fn __str__(self) -> str {
@@ -45,6 +45,22 @@ class Full {
 
     fn __repr__(self) -> str {
         return "Full()";
+    }
+}
+
+class ShutDown(Exception) {
+    var msg: str;
+
+    fn __init__(self, msg: str = "queue shut down") {
+        self.msg = msg;
+    }
+
+    fn __str__(self) -> str {
+        return self.msg;
+    }
+
+    fn __repr__(self) -> str {
+        return "ShutDown()";
     }
 }
 

@@ -84,8 +84,13 @@ example wired into `scripts/check-all.sh`:
 - Stdlib calls: `os`/`sys`/`fs`/`pathlib`/`io` (text + binary),
   `time`, `json`, plus the foundation primitives in the table
   above. Per-module function parity vs Python is tracked in
-  `TODO.local.md` section J — claims there are only as strong as
-  the examples that run them.
+  `TODO.local.md` sections O/Q/R/S and enforced by
+  `scripts/check_stdlib_parity.py --strict` (122 modules; REQUIRED
+  names must exist under exact Python names, callable qualified and
+  flat) — claims there are only as strong as the examples that run
+  them. Batch-6 (`traceback`, `mmap`, `fileinput`, `optparse`, `cmd`,
+  `socket`) needed no new core primitive beyond fixing qualified-call
+  resolution for the builtin-name collision `fileinput.input`.
 
 ## Libraries proven on the foundation (pure SWPL, no core changes)
 
@@ -113,10 +118,15 @@ example wired into `scripts/check-all.sh`:
 
 ## Known honest gaps (next generic primitives, in order)
 
-1. **zlib inflate/deflate** — needed to read FlateDecode PDF streams
-   and prefer DEFLATE zip entries. The natural home is a generic
-   core/runtime primitive (like FFI was), after which `stdlib/zipfile`
-   and `libraries/swplpdf` gain compression with no API change.
+1. **Real DEFLATE compression** — half-solved in pure SWPL:
+   `stdlib/zlib.swpl` inflates any RFC 1951 stream (stored, fixed and
+   dynamic Huffman; CPython level 0/1/6/9 vectors pinned in
+   `examples/v07/stdlib_zlib_probe.swpl`) and deflates as stored
+   blocks only (valid output, no size reduction — documented in the
+   module header). Remaining: a real compressor so `stdlib/zipfile`
+   gains `ZIP_DEFLATED` entries (today STORE-only, method 0) and
+   `libraries/swplpdf` can write/read FlateDecode streams (today its
+   reader skips compressed streams).
 2. **Qualified type annotations** (`var x: mod.Class`) — parser
    currently wants a bare name; unannotated inference works
    (`var response = bs(...)`). Cosmetic next to `__getattr__`.

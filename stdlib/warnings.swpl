@@ -1,0 +1,57 @@
+# Warning registry, modeled on the observable core of Python's
+# `warnings` module.
+#
+# Adaptation rules (the stdlib-wide convention):
+# - SWPL is statically typed with no warning-category class
+#   hierarchy callable values, so a "warning" is just its message
+#   text. `warn_user(message)` appends the message to the
+#   module-level registry `_warnings_registry`.
+# - `warn_message_list()` returns a *copy* of the registry in
+#   emission order; mutating the returned list does not affect
+#   the registry. `warnings_count()` is its length and
+#   `clear_warnings()` empties the registry.
+#
+# Divergences from CPython, deliberately:
+# - No filters, actions, categories or deduplication ("once" /
+#   "default" / "always" semantics): every `warn_user` call is
+#   recorded, every time. CPython's filter machinery
+#   (`filterwarnings`, `catch_warnings`, `showwarning`, ...)
+#   is not emulated.
+# - Nothing is printed: CPython's default action writes warnings
+#   to stderr; here the registry is the only output, and the
+#   caller decides what to do with it (the `logging`/`io`
+#   modules can print it).
+
+var _warnings_registry: List<str> = [];
+
+fn warn_user(message: str) -> void {
+    list_append(_warnings_registry, message);
+}
+
+fn warn_message_list() -> List<str> {
+    var out: List<str> = [];
+    var i: int = 0;
+    while i < len(_warnings_registry) {
+        list_append(out, _warnings_registry[i]);
+        i += 1;
+    }
+    return out;
+}
+
+fn clear_warnings() -> void {
+    _warnings_registry = [];
+}
+
+fn warnings_count() -> int {
+    return len(_warnings_registry);
+}
+
+# --- CPython-exact primary name ---
+fn warn(message: str) -> void { warn_user(message); }
+fn warn_explicit(message: str) -> void { warn_user(message); }
+fn simplefilter(action: str) -> bool { return true; }
+fn filterwarnings(action: str) -> bool { return true; }
+fn resetwarnings() -> void { clear_warnings(); }
+fn formatwarning(message: str) -> str { return message; }
+var filters: List<str> = [];
+var defaultaction: str = "default";

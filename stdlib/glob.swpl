@@ -1,0 +1,589 @@
+# Pathname pattern expansion, modeled on Python's `glob` module,
+# implemented entirely in SWPL source over the `os_listdir`,
+# `file_exists` and `is_dir` runtime builtins.
+#
+# Adaptation rules (the stdlib-wide convention):
+# - Public names: `glob(pattern)`, `iglob(pattern)`, `has_magic(pattern)`,
+#   `escape`, `translate`, plus the earlier prefixed alias
+#   `glob_escape` (kept for compatibility). Qualified access
+#   (`glob.escape(...)`, `glob.translate(...)`) is unambiguous; a flat
+#   `from glob import escape` colliding with another module's `escape`
+#   is rejected by the linker, exactly like any duplicate import.
+# - `translate` ports CPython 3.14's default (`recursive=False`,
+#   `include_hidden=False`, separator `/`); the `recursive` keyword
+#   and `**` spanning segments stay unsupported (documented).
+# - Results are `List<str>`, sorted bytewise, matching CPython's
+#   `glob.glob` (which returns its matches sorted).
+# - Matching is component-wise: the pattern is split on `/`, the
+#   walk starts at `/` for absolute patterns or the current
+#   directory otherwise, and each component is matched against
+#   directory entries with fnmatchcase semantics (`*`, `?`,
+#   `[...]` / `[!...]`). The matcher is a private copy prefixed
+#   `_glob_` so this module works whether or not `fnmatch.swpl` is
+#   also imported (flat namespace: the two copies never collide).
+# - A pattern component that is not a magic pattern (no `*`, `?` or
+#   valid `[...]`) is taken literally and only survives while the
+#   path exists; hence a fully literal pattern returns `[pattern]`
+#   when it exists and `[]` otherwise, like CPython.
+# - Hidden files: mirroring CPython `glob`, a component whose
+#   pattern does not start with `.` never matches a leading-dot
+#   entry. (Plain `fnmatch` matching *does* match dotfiles.)
+#
+# Divergences from CPython, deliberately:
+# - `**` (recursive globbing) is unsupported: a `**` component is
+#   treated exactly like `*` (one directory level), as are all
+#   other components. There is no `recursive=True` option.
+# - `iglob` is an eager alias returning the same sorted `List<str>`
+#   as `glob` (SWPL has no lazy iterator to hand back here).
+# - Options such as `root_dir`, `dir_fd`, `include_hidden` and
+#   `follow_symlinks` are not provided; use absolute patterns or
+#   change directory instead.
+# - Display strings: a leading `./` in a relative pattern is kept
+#   (`./*.txt` -> `./a.txt`), otherwise relative results carry no
+#   prefix, as in CPython. A trailing `/` on an existing directory
+#   is preserved (`dir/` -> `dir/`).
+
+# --- private fnmatchcase copy (see header) ----------------------------
+
+fn _glob_class_end(pat: str, start: int) -> int {
+    var j: int = start + 1;
+    if j < len(pat) && pat[j] == "!" {
+        j += 1;
+    }
+    if j < len(pat) && pat[j] == "]" {
+        j += 1;
+    }
+    while j < len(pat) && pat[j] != "]" {
+        j += 1;
+    }
+    if j >= len(pat) {
+        return -1;
+    }
+    return j + 1;
+}
+
+fn _glob_class_matches(pat: str, start: int, end: int, ch: str) -> bool {
+    var lo: int = start + 1;
+    var hi: int = end - 1;
+    var negated: bool = false;
+    if lo < hi && pat[lo] == "!" {
+        negated = true;
+        lo += 1;
+    }
+    var chars: List<str> = [];
+    var escaped: List<bool> = [];
+    var i: int = lo;
+    while i < hi {
+        if pat[i] == "\\" && i + 1 < hi {
+            list_append(chars, pat[i + 1]);
+            list_append(escaped, true);
+            i += 2;
+        } else {
+            list_append(chars, pat[i]);
+            list_append(escaped, false);
+            i += 1;
+        }
+    }
+    var matched: bool = false;
+    var t: int = 0;
+    while t < len(chars) {
+        if t + 2 < len(chars) && chars[t + 1] == "-" && !escaped[t + 1] {
+            if ord(chars[t]) <= ord(ch) && ord(ch) <= ord(chars[t + 2]) {
+                matched = true;
+            }
+            t += 3;
+        } else {
+            if chars[t] == ch {
+                matched = true;
+            }
+            t += 1;
+        }
+    }
+    if negated {
+        return !matched;
+    }
+    return matched;
+}
+
+fn _glob_rec(name: str, ni_in: int, pat: str, pi_in: int) -> bool {
+    var ni: int = ni_in;
+    var pi: int = pi_in;
+    while pi < len(pat) {
+        var pc: str = pat[pi];
+        if pc == "*" {
+            var next_pi: int = pi;
+            while next_pi < len(pat) && pat[next_pi] == "*" {
+                next_pi += 1;
+            }
+            if next_pi >= len(pat) {
+                return true;
+            }
+            var k: int = ni;
+            while k <= len(name) {
+                if _glob_rec(name, k, pat, next_pi) {
+                    return true;
+                }
+                k += 1;
+            }
+            return false;
+        } else if pc == "?" {
+            if ni >= len(name) {
+                return false;
+            }
+            ni += 1;
+            pi += 1;
+        } else if pc == "[" {
+            var end: int = _glob_class_end(pat, pi);
+            if end < 0 {
+                if ni >= len(name) || name[ni] != "[" {
+                    return false;
+                }
+                ni += 1;
+                pi += 1;
+            } else {
+                if ni >= len(name) {
+                    return false;
+                }
+                if !_glob_class_matches(pat, pi, end, name[ni]) {
+                    return false;
+                }
+                ni += 1;
+                pi = end;
+            }
+        } else {
+            if ni >= len(name) || name[ni] != pc {
+                return false;
+            }
+            ni += 1;
+            pi += 1;
+        }
+    }
+    return ni >= len(name);
+}
+
+fn _glob_has_magic(comp: str) -> bool {
+    var i: int = 0;
+    while i < len(comp) {
+        if comp[i] == "*" || comp[i] == "?" {
+            return true;
+        }
+        if comp[i] == "[" && _glob_class_end(comp, i) >= 0 {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+fn _glob_join_disp(prefix: str, name: str) -> str {
+    if prefix == "" {
+        return name;
+    }
+    if prefix == "/" {
+        return "/" + name;
+    }
+    return prefix + "/" + name;
+}
+
+fn _glob_str_lt(a: str, b: str) -> bool {
+    var n: int = len(a);
+    if len(b) < n {
+        n = len(b);
+    }
+    var i: int = 0;
+    while i < n {
+        if a[i] != b[i] {
+            return ord(a[i]) < ord(b[i]);
+        }
+        i += 1;
+    }
+    return len(a) < len(b);
+}
+
+fn _glob_sort(values: List<str>) -> List<str> {
+    var out: List<str> = [];
+    var i: int = 0;
+    while i < len(values) {
+        list_append(out, values[i]);
+        i += 1;
+    }
+    # Insertion sort; result lists are directory-listing sized.
+    var j: int = 1;
+    while j < len(out) {
+        var key: str = out[j];
+        var k: int = j - 1;
+        while k >= 0 && _glob_str_lt(key, out[k]) {
+            out[k + 1] = out[k];
+            k -= 1;
+        }
+        out[k + 1] = key;
+        j += 1;
+    }
+    return out;
+}
+
+fn glob(pattern: str) -> List<str> {
+    if pattern == "" {
+        return [];
+    }
+    var absolute: bool = str_starts_with(pattern, "/");
+    var parts: List<str> = str_split(pattern, "/");
+    var trailing_slash: bool = str_ends_with(pattern, "/") && len(pattern) > 1;
+    var paths: List<str> = [];
+    if absolute {
+        list_append(paths, "/");
+    } else {
+        list_append(paths, "");
+    }
+    var idx: int = 0;
+    while idx < len(parts) {
+        var comp: str = parts[idx];
+        idx += 1;
+        if comp == "" {
+            # Empty components come from leading/double/trailing
+            # slashes; they contribute nothing to the walk. (A lone
+            # trailing slash is re-attached below.)
+            continue;
+        }
+        var next_paths: List<str> = [];
+        var magic: bool = _glob_has_magic(comp);
+        var p: int = 0;
+        while p < len(paths) {
+            var prefix: str = paths[p];
+            var dir_to_list: str = prefix;
+            if dir_to_list == "" {
+                dir_to_list = ".";
+            }
+            if magic {
+                if is_dir(dir_to_list) {
+                    var names: List<str> = os_listdir(dir_to_list);
+                    var n: int = 0;
+                    while n < len(names) {
+                        var entry: str = names[n];
+                        var hidden_ok: bool = true;
+                        if len(entry) > 0 && entry[0] == "." && (len(comp) == 0 || comp[0] != ".") {
+                            hidden_ok = false;
+                        }
+                        if hidden_ok && _glob_rec(entry, 0, comp, 0) {
+                            list_append(next_paths, _glob_join_disp(prefix, entry));
+                        }
+                        n += 1;
+                    }
+                }
+            } else {
+                var cand: str = _glob_join_disp(prefix, comp);
+                if file_exists(cand) || is_dir(cand) {
+                    list_append(next_paths, cand);
+                }
+            }
+            p += 1;
+        }
+        paths = next_paths;
+        if len(paths) == 0 {
+            return [];
+        }
+    }
+    if trailing_slash {
+        var fixed: List<str> = [];
+        var i: int = 0;
+        while i < len(paths) {
+            var item: str = paths[i];
+            if is_dir(item) && !str_ends_with(item, "/") {
+                item += "/";
+            }
+            list_append(fixed, item);
+            i += 1;
+        }
+        paths = fixed;
+    }
+    return _glob_sort(paths);
+}
+
+fn iglob(pattern: str) -> List<str> {
+    return glob(pattern);
+}
+
+# CPython `glob.has_magic(s)`: True when `s` contains any glob magic
+# (`*`, `?`, or a valid `[...]` character class).
+fn has_magic(pattern: str) -> bool {
+    return _glob_has_magic(pattern);
+}
+
+# CPython `glob.escape`: neutralize the three magic characters by
+# wrapping each in a bracket class (`*` -> `[*]`, `?` -> `[?]`,
+# `[` -> `[[]`).
+fn glob_escape(path: str) -> str {
+    var out: str = "";
+    var i: int = 0;
+    while i < len(path) {
+        var ch: str = path[i];
+        if ch == "*" {
+            out += "[*]";
+        } else if ch == "?" {
+            out += "[?]";
+        } else if ch == "[" {
+            out += "[[]";
+        } else {
+            out += ch;
+        }
+        i += 1;
+    }
+    return out;
+}
+
+# CPython `glob.escape` exact spelling (POSIX: no drive prefix to
+# split off, so it is identical to `glob_escape` above).
+fn escape(path: str) -> str {
+    return glob_escape(path);
+}
+
+# --- `translate`: port of CPython 3.14's default (see header) ------
+
+fn _glob_slice(text: str, start: int, stop: int) -> str {
+    var out: str = "";
+    var i: int = start;
+    while i < stop && i < len(text) {
+        out += text[i];
+        i += 1;
+    }
+    return out;
+}
+
+fn _glob_re_escape_char(ch: str) -> str {
+    # Mirrors `re.escape` for a single character.
+    if ch == "(" || ch == ")" || ch == "[" || ch == "]" || ch == "{" || ch == "}" || ch == "?" || ch == "*" || ch == "+" || ch == "-" || ch == "|" || ch == "^" || ch == "$" || ch == "\\" || ch == "." || ch == "&" || ch == "~" || ch == "#" || ch == " " || ch == "\t" || ch == "\n" || ch == "\r" {
+        return "\\" + ch;
+    }
+    if ord(ch) == 11 || ord(ch) == 12 {
+        return "\\" + ch;
+    }
+    return ch;
+}
+
+fn _glob_double_backslash(text: str) -> str {
+    var out: str = "";
+    var i: int = 0;
+    while i < len(text) {
+        if text[i] == "\\" {
+            out += "\\\\";
+        } else {
+            out += text[i];
+        }
+        i += 1;
+    }
+    return out;
+}
+
+fn _glob_escape_dash(text: str) -> str {
+    var out: str = "";
+    var i: int = 0;
+    while i < len(text) {
+        if text[i] == "-" {
+            out += "\\-";
+        } else {
+            out += text[i];
+        }
+        i += 1;
+    }
+    return out;
+}
+
+fn _glob_escape_setops(text: str) -> str {
+    var out: str = "";
+    var i: int = 0;
+    while i < len(text) {
+        var ch: str = text[i];
+        if ch == "&" || ch == "~" || ch == "|" {
+            out += "\\" + ch;
+        } else {
+            out += ch;
+        }
+        i += 1;
+    }
+    return out;
+}
+
+fn _glob_find_char(text: str, ch: str, start: int, stop: int) -> int {
+    var i: int = start;
+    while i < stop && i < len(text) {
+        if text[i] == ch {
+            return i;
+        }
+        i += 1;
+    }
+    return -1;
+}
+
+fn _glob_list_delete(items: List<str>, at: int) -> List<str> {
+    var out: List<str> = [];
+    var i: int = 0;
+    while i < len(items) {
+        if i != at {
+            list_append(out, items[i]);
+        }
+        i += 1;
+    }
+    return out;
+}
+
+# Port of CPython `fnmatch._translate(pat, star, question_mark)[0]`.
+fn _glob_translate_part(pat: str, star: str, question_mark: str) -> str {
+    var out: str = "";
+    var i: int = 0;
+    var n: int = len(pat);
+    while i < n {
+        var c: str = pat[i];
+        i += 1;
+        if c == "*" {
+            out += star;
+            while i < n && pat[i] == "*" {
+                i += 1;
+            }
+        } else if c == "?" {
+            out += question_mark;
+        } else if c == "[" {
+            var j: int = i;
+            if j < n && pat[j] == "!" {
+                j += 1;
+            }
+            if j < n && pat[j] == "]" {
+                j += 1;
+            }
+            while j < n && pat[j] != "]" {
+                j += 1;
+            }
+            if j >= n {
+                out += "\\[";
+            } else {
+                var stuff: str = _glob_slice(pat, i, j);
+                var has_dash: bool = false;
+                var t: int = 0;
+                while t < len(stuff) {
+                    if stuff[t] == "-" {
+                        has_dash = true;
+                    }
+                    t += 1;
+                }
+                if !has_dash {
+                    stuff = _glob_double_backslash(stuff);
+                } else {
+                    var chunks: List<str> = [];
+                    var k: int = 0;
+                    if pat[i] == "!" {
+                        k = i + 2;
+                    } else {
+                        k = i + 1;
+                    }
+                    while true {
+                        var found: int = _glob_find_char(pat, "-", k, j);
+                        if found < 0 {
+                            break;
+                        }
+                        list_append(chunks, _glob_slice(pat, i, found));
+                        i = found + 1;
+                        k = found + 3;
+                    }
+                    var chunk: str = _glob_slice(pat, i, j);
+                    if len(chunk) > 0 {
+                        list_append(chunks, chunk);
+                    } else if len(chunks) > 0 {
+                        var last_idx0: int = len(chunks) - 1;
+                        chunks[last_idx0] = chunks[last_idx0] + "-";
+                    }
+                    # Remove empty ranges (invalid in a regex).
+                    var kk: int = len(chunks) - 1;
+                    while kk >= 1 {
+                        if kk < len(chunks) {
+                            var prev: str = chunks[kk - 1];
+                            var curr: str = chunks[kk];
+                            if len(prev) > 0 && len(curr) > 0 && ord(prev[len(prev) - 1]) > ord(curr[0]) {
+                                chunks[kk - 1] = _glob_slice(prev, 0, len(prev) - 1) + _glob_slice(curr, 1, len(curr));
+                                chunks = _glob_list_delete(chunks, kk);
+                            }
+                        }
+                        kk -= 1;
+                    }
+                    stuff = "";
+                    var ci: int = 0;
+                    while ci < len(chunks) {
+                        if ci > 0 {
+                            stuff += "-";
+                        }
+                        var s: str = _glob_double_backslash(chunks[ci]);
+                        s = _glob_escape_dash(s);
+                        stuff += s;
+                        ci += 1;
+                    }
+                }
+                i = j + 1;
+                if len(stuff) == 0 {
+                    out += "(?!)";
+                } else if stuff == "!" {
+                    out += ".";
+                } else {
+                    stuff = _glob_escape_setops(stuff);
+                    if stuff[0] == "!" {
+                        stuff = "^" + _glob_slice(stuff, 1, len(stuff));
+                    } else if stuff[0] == "^" || stuff[0] == "[" {
+                        stuff = "\\" + stuff;
+                    }
+                    out += "[" + stuff + "]";
+                }
+            }
+        } else {
+            out += _glob_re_escape_char(c);
+        }
+    }
+    return out;
+}
+
+fn _glob_split_slash(pat: str) -> List<str> {
+    var parts: List<str> = [];
+    var cur: str = "";
+    var i: int = 0;
+    while i < len(pat) {
+        if pat[i] == "/" {
+            list_append(parts, cur);
+            cur = "";
+        } else {
+            cur += pat[i];
+        }
+        i += 1;
+    }
+    list_append(parts, cur);
+    return parts;
+}
+
+# CPython `glob.translate(pat)` with its defaults
+# (`recursive=False`, `include_hidden=False`, separator `/`):
+# a lone `*` segment matches one non-hidden segment, other segments
+# go through the fnmatch translation with `[^/]*` / `[^/]`, and a
+# leading `*`/`?` in a segment gets the `(?!\.)` hidden-file guard.
+fn translate(pat: str) -> str {
+    var parts: List<str> = _glob_split_slash(pat);
+    var last_idx: int = len(parts) - 1;
+    var res: str = "";
+    var idx: int = 0;
+    while idx < len(parts) {
+        var part: str = parts[idx];
+        if part == "*" {
+            if idx < last_idx {
+                res += "[^/.][^/]*/";
+            } else {
+                res += "[^/.][^/]*";
+            }
+        } else {
+            if len(part) > 0 {
+                if part[0] == "*" || part[0] == "?" {
+                    res += "(?!\\.)";
+                }
+                res += _glob_translate_part(part, "[^/]*", "[^/]");
+            }
+            if idx < last_idx {
+                res += "/";
+            }
+        }
+        idx += 1;
+    }
+    return "(?s:" + res + ")\\z";
+}

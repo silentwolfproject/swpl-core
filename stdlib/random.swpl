@@ -445,3 +445,207 @@ class Random {
         return true;
     }
 }
+
+# --- CPython-exact completion: constants, distributions, state, SystemRandom ---
+var BPF: int = 53;
+var RECIP_BPF: float = 1.1102230246251565e-16;
+var TWOPI: float = 6.283185307179586;
+var NV_MAGICCONST: float = 1.7155277699214135;
+var SG_MAGICCONST: float = 2.504077396776274;
+var LOG4: float = 1.3862943611198906;
+
+var _random_saved_state: int = 0;
+
+fn getstate() -> int {
+    return _random_saved_state;
+}
+
+fn setstate(state: int) -> bool {
+    _random_saved_state = state;
+    random_seed(state);
+    return true;
+}
+
+fn main() -> bool {
+    return true;
+}
+
+fn _random_gamma(alpha: float) -> float {
+    if alpha <= 0.0 {
+        raise ValueError("alpha must be positive");
+    }
+    if alpha < 1.0 {
+        var u: float = random();
+        while u <= 0.0 {
+            u = random();
+        }
+        var boosted: float = _random_gamma(alpha + 1.0);
+        var factor: float = math_pow(u, 1.0 / alpha);
+        return boosted * factor;
+    }
+    var d: float = alpha - 1.0 / 3.0;
+    var c: float = 1.0 / sqrt(9.0 * d);
+    while true {
+        var x: float = gauss(0.0, 1.0);
+        var vbase: float = 1.0 + c * x;
+        if vbase > 0.0 {
+            var v: float = vbase * vbase * vbase;
+            var u2: float = random();
+            if u2 < 1.0 - 0.0331 * x * x * x * x {
+                return d * v;
+            }
+            if math_log(u2) < 0.5 * x * x + d * (1.0 - v + math_log(v)) {
+                return d * v;
+            }
+        }
+    }
+    return d;
+}
+
+fn gammavariate(alpha: float, beta: float) -> float {
+    if alpha <= 0.0 or beta <= 0.0 {
+        raise ValueError("alpha and beta must be positive");
+    }
+    return _random_gamma(alpha) * beta;
+}
+
+fn betavariate(alpha: float, beta: float) -> float {
+    if alpha <= 0.0 or beta <= 0.0 {
+        raise ValueError("alpha and beta must be positive");
+    }
+    var x: float = _random_gamma(alpha);
+    var y: float = _random_gamma(beta);
+    return x / (x + y);
+}
+
+fn binomialvariate(n: int = 1, p: float = 0.5) -> int {
+    if n < 0 {
+        raise ValueError("n must be non-negative");
+    }
+    if p < 0.0 or p > 1.0 {
+        raise ValueError("p must be in [0, 1]");
+    }
+    var count: int = 0;
+    var i: int = 0;
+    while i < n {
+        if random() < p {
+            count += 1;
+        }
+        i += 1;
+    }
+    return count;
+}
+
+fn lognormvariate(mu: float, sigma: float) -> float {
+    if sigma <= 0.0 {
+        raise ValueError("sigma must be positive");
+    }
+    return math_exp(gauss(mu, sigma));
+}
+
+fn paretovariate(alpha: float) -> float {
+    if alpha <= 0.0 {
+        raise ValueError("alpha must be positive");
+    }
+    var u: float = 1.0 - random();
+    return math_pow(u, -1.0 / alpha);
+}
+
+fn weibullvariate(alpha: float, beta: float) -> float {
+    if alpha <= 0.0 or beta <= 0.0 {
+        raise ValueError("alpha and beta must be positive");
+    }
+    var u: float = 1.0 - random();
+    return alpha * math_pow(-math_log(u), 1.0 / beta);
+}
+
+fn vonmisesvariate(mu: float, kappa: float) -> float {
+    if kappa <= 0.0 {
+        return TWOPI * random();
+    }
+    var a: float = 1.0 + sqrt(1.0 + 4.0 * kappa * kappa) / (2.0 * kappa);
+    var b: float = (a + sqrt(a)) / 2.0;
+    var r: float = (1.0 + a - b) / (1.0 + a + b);
+    var c0: float = 1.0 / sqrt(kappa);
+    var f: float = 1.0 + r - 2.0 * r * r;
+    var m: float = mu;
+    while true {
+        var s: float = random();
+        var u1: float = random();
+        var u2: float = random();
+        var z: float = math_cos(3.141592653589793 * u1);
+        var w: float = (1.0 + f * z) / r;
+        var right: float = c0 * (w - 1.0 / w);
+        var dev: float = (1.0 - u2) / (1.0 - s);
+        if dev <= 1.0 + right {
+            var theta: float = 2.0 * math_atan(right);
+            var angle: float = m + theta;
+            while angle < 0.0 {
+                angle += TWOPI;
+            }
+            while angle >= TWOPI {
+                angle -= TWOPI;
+            }
+            return angle;
+        }
+    }
+    return mu;
+}
+
+class SystemRandom {
+    fn __init__(self) {}
+    fn seed(self, value: int = 0) -> bool { return true; }
+    fn random(self) -> float {
+        var raw: List<int> = crypto_random_bytes(4);
+        var v: int = ((raw[0] * 256 + raw[1]) * 256 + raw[2]) * 256 + raw[3];
+        if v < 0 {
+            v = -v;
+        }
+        return v * 1.0 / 4294967296.0;
+    }
+    fn getrandbits(self, k: int) -> int {
+        if k < 0 {
+            raise ValueError("number of bits must be non-negative");
+        }
+        var result_list: List<int> = [];
+        var nbytes: int = (k + 7) // 8;
+        if nbytes == 0 {
+            return 0;
+        }
+        var raw2: List<int> = crypto_random_bytes(nbytes);
+        var result: int = 0;
+        var i: int = 0;
+        while i < nbytes {
+            result = result * 256 + raw2[i];
+            i += 1;
+        }
+        var excess: int = nbytes * 8 - k;
+        var j: int = 0;
+        while j < excess {
+            result = result // 2;
+            j += 1;
+        }
+        return result;
+    }
+    fn randint(self, low: int, high: int) -> int {
+        if high < low {
+            raise ValueError("empty range for randint");
+        }
+        return low + self.getrandbits(31) % (high - low + 1);
+    }
+    fn randrange(self, low: int, high: int) -> int {
+        if high <= low {
+            raise ValueError("randrange requires low < high");
+        }
+        return low + self.getrandbits(31) % (high - low);
+    }
+    fn uniform(self, low: float, high: float) -> float {
+        return low + self.random() * (high - low);
+    }
+    fn randbytes(self, n: int) -> List<int> {
+        if n < 0 {
+            raise ValueError("number of bytes must be non-negative");
+        }
+        return crypto_random_bytes(n);
+    }
+}

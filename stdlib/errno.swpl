@@ -1,0 +1,279 @@
+# System error numbers, modeled on Python's `errno` module,
+# implemented entirely in SWPL source.
+#
+# Adaptation rules (the stdlib-wide convention):
+# - Error numbers are global `var` constants with their Linux (and
+#   CPython-on-Linux) values, e.g. `EPERM: int = 1`, usable directly
+#   without importing anything (SWPL globals merge flatly).
+# - `errorcode` is CPython's {code: name} dict as a
+#   `Map<int, str>` global; `errorcode_name(code)` is its lookup and
+#   returns "" for codes with no name.
+# - `strerror_text(code)` models `os.strerror(code)` on Linux for the
+#   codes in the subset (messages verified against CPython on Linux);
+#   unknown codes yield "Unknown error <code>", os.strerror's own
+#   fallback wording, and code 0 yields "Success".
+#
+# Divergences from CPython, deliberately:
+# - `strerror_text` covers only the common codes listed here;
+#   codes outside that subset yield "Unknown error <code>". The
+#   `errorcode` dict and the E* constants cover CPython's full
+#   Linux table.
+# - Values are Linux values; Windows errno numbering differs for
+#   several codes (e.g. EINVAL is 22 on Linux, 22 also on Windows,
+#   but EAGAIN differs). Do not assume these numbers off Linux.
+
+var EPERM: int = 1;
+var ENOENT: int = 2;
+var ESRCH: int = 3;
+var EINTR: int = 4;
+var EIO: int = 5;
+var ENXIO: int = 6;
+var E2BIG: int = 7;
+var ENOEXEC: int = 8;
+var EBADF: int = 9;
+var ECHILD: int = 10;
+var EAGAIN: int = 11;
+var ENOMEM: int = 12;
+var EACCES: int = 13;
+var EFAULT: int = 14;
+var EBUSY: int = 16;
+var EEXIST: int = 17;
+var EXDEV: int = 18;
+var ENODEV: int = 19;
+var ENOTDIR: int = 20;
+var EISDIR: int = 21;
+var EINVAL: int = 22;
+var ENFILE: int = 23;
+var EMFILE: int = 24;
+var EFBIG: int = 27;
+var ENOSPC: int = 28;
+var ESPIPE: int = 29;
+var EROFS: int = 30;
+var EMLINK: int = 31;
+var EPIPE: int = 32;
+var ENAMETOOLONG: int = 36;
+var ENOSYS: int = 38;
+var ENOTEMPTY: int = 39;
+var ELOOP: int = 40;
+
+# CPython `errno.errorcode`: the {code: name} dict (132 entries,
+# Linux values, generated from CPython on Linux). Where several
+# names share one code (EAGAIN/EWOULDBLOCK, EDEADLK/EDEADLOCK,
+# ENOTSUP/EOPNOTSUPP), CPython's dict keeps a single canonical
+# name, likewise here.
+var errorcode: Map<int, str> = {1: "EPERM", 2: "ENOENT", 3: "ESRCH", 4: "EINTR", 5: "EIO", 6: "ENXIO", 7: "E2BIG", 8: "ENOEXEC", 9: "EBADF", 10: "ECHILD", 11: "EAGAIN", 12: "ENOMEM", 13: "EACCES", 14: "EFAULT", 15: "ENOTBLK", 16: "EBUSY", 17: "EEXIST", 18: "EXDEV", 19: "ENODEV", 20: "ENOTDIR", 21: "EISDIR", 22: "EINVAL", 23: "ENFILE", 24: "EMFILE", 25: "ENOTTY", 26: "ETXTBSY", 27: "EFBIG", 28: "ENOSPC", 29: "ESPIPE", 30: "EROFS", 31: "EMLINK", 32: "EPIPE", 33: "EDOM", 34: "ERANGE", 35: "EDEADLOCK", 36: "ENAMETOOLONG", 37: "ENOLCK", 38: "ENOSYS", 39: "ENOTEMPTY", 40: "ELOOP", 42: "ENOMSG", 43: "EIDRM", 44: "ECHRNG", 45: "EL2NSYNC", 46: "EL3HLT", 47: "EL3RST", 48: "ELNRNG", 49: "EUNATCH", 50: "ENOCSI", 51: "EL2HLT", 52: "EBADE", 53: "EBADR", 54: "EXFULL", 55: "ENOANO", 56: "EBADRQC", 57: "EBADSLT", 59: "EBFONT", 60: "ENOSTR", 61: "ENODATA", 62: "ETIME", 63: "ENOSR", 64: "ENONET", 65: "ENOPKG", 66: "EREMOTE", 67: "ENOLINK", 68: "EADV", 69: "ESRMNT", 70: "ECOMM", 71: "EPROTO", 72: "EMULTIHOP", 73: "EDOTDOT", 74: "EBADMSG", 75: "EOVERFLOW", 76: "ENOTUNIQ", 77: "EBADFD", 78: "EREMCHG", 79: "ELIBACC", 80: "ELIBBAD", 81: "ELIBSCN", 82: "ELIBMAX", 83: "ELIBEXEC", 84: "EILSEQ", 85: "ERESTART", 86: "ESTRPIPE", 87: "EUSERS", 88: "ENOTSOCK", 89: "EDESTADDRREQ", 90: "EMSGSIZE", 91: "EPROTOTYPE", 92: "ENOPROTOOPT", 93: "EPROTONOSUPPORT", 94: "ESOCKTNOSUPPORT", 95: "ENOTSUP", 96: "EPFNOSUPPORT", 97: "EAFNOSUPPORT", 98: "EADDRINUSE", 99: "EADDRNOTAVAIL", 100: "ENETDOWN", 101: "ENETUNREACH", 102: "ENETRESET", 103: "ECONNABORTED", 104: "ECONNRESET", 105: "ENOBUFS", 106: "EISCONN", 107: "ENOTCONN", 108: "ESHUTDOWN", 109: "ETOOMANYREFS", 110: "ETIMEDOUT", 111: "ECONNREFUSED", 112: "EHOSTDOWN", 113: "EHOSTUNREACH", 114: "EALREADY", 115: "EINPROGRESS", 116: "ESTALE", 117: "EUCLEAN", 118: "ENOTNAM", 119: "ENAVAIL", 120: "EISNAM", 121: "EREMOTEIO", 122: "EDQUOT", 123: "ENOMEDIUM", 124: "EMEDIUMTYPE", 125: "ECANCELED", 126: "ENOKEY", 127: "EKEYEXPIRED", 128: "EKEYREVOKED", 129: "EKEYREJECTED", 130: "EOWNERDEAD", 131: "ENOTRECOVERABLE", 132: "ERFKILL", 133: "EHWPOISON", 134: "EFTYPE"};
+
+fn errorcode_name(code: int) -> str {
+    return errorcode.get(code, "");
+}
+
+fn strerror_text(code: int) -> str {
+    if code == 0 {
+        return "Success";
+    }
+    if code == EPERM {
+        return "Operation not permitted";
+    }
+    if code == ENOENT {
+        return "No such file or directory";
+    }
+    if code == ESRCH {
+        return "No such process";
+    }
+    if code == EINTR {
+        return "Interrupted system call";
+    }
+    if code == EIO {
+        return "Input/output error";
+    }
+    if code == ENXIO {
+        return "No such device or address";
+    }
+    if code == E2BIG {
+        return "Argument list too long";
+    }
+    if code == ENOEXEC {
+        return "Exec format error";
+    }
+    if code == EBADF {
+        return "Bad file descriptor";
+    }
+    if code == ECHILD {
+        return "No child processes";
+    }
+    if code == EAGAIN {
+        return "Resource temporarily unavailable";
+    }
+    if code == ENOMEM {
+        return "Cannot allocate memory";
+    }
+    if code == EACCES {
+        return "Permission denied";
+    }
+    if code == EFAULT {
+        return "Bad address";
+    }
+    if code == EBUSY {
+        return "Device or resource busy";
+    }
+    if code == EEXIST {
+        return "File exists";
+    }
+    if code == EXDEV {
+        return "Invalid cross-device link";
+    }
+    if code == ENODEV {
+        return "No such device";
+    }
+    if code == ENOTDIR {
+        return "Not a directory";
+    }
+    if code == EISDIR {
+        return "Is a directory";
+    }
+    if code == EINVAL {
+        return "Invalid argument";
+    }
+    if code == ENFILE {
+        return "Too many open files in system";
+    }
+    if code == EMFILE {
+        return "Too many open files";
+    }
+    if code == EFBIG {
+        return "File too large";
+    }
+    if code == ENOSPC {
+        return "No space left on device";
+    }
+    if code == ESPIPE {
+        return "Illegal seek";
+    }
+    if code == EROFS {
+        return "Read-only file system";
+    }
+    if code == EMLINK {
+        return "Too many links";
+    }
+    if code == EPIPE {
+        return "Broken pipe";
+    }
+    if code == ENAMETOOLONG {
+        return "File name too long";
+    }
+    if code == ENOSYS {
+        return "Function not implemented";
+    }
+    if code == ENOTEMPTY {
+        return "Directory not empty";
+    }
+    if code == ELOOP {
+        return "Too many levels of symbolic links";
+    }
+    return "Unknown error " + int_to_str(code);
+}
+
+# --- Generated CPython 3.14 parity constants for `errno` (Linux values,
+# values generated from CPython; functions remain as implemented above) ---
+var EADDRINUSE: int = 98;
+var EADDRNOTAVAIL: int = 99;
+var EADV: int = 68;
+var EAFNOSUPPORT: int = 97;
+var EALREADY: int = 114;
+var EBADE: int = 52;
+var EBADFD: int = 77;
+var EBADMSG: int = 74;
+var EBADR: int = 53;
+var EBADRQC: int = 56;
+var EBADSLT: int = 57;
+var EBFONT: int = 59;
+var ECANCELED: int = 125;
+var ECHRNG: int = 44;
+var ECOMM: int = 70;
+var ECONNABORTED: int = 103;
+var ECONNREFUSED: int = 111;
+var ECONNRESET: int = 104;
+var EDEADLK: int = 35;
+var EDEADLOCK: int = 35;
+var EDESTADDRREQ: int = 89;
+var EDOM: int = 33;
+var EDOTDOT: int = 73;
+var EDQUOT: int = 122;
+var EFTYPE: int = 134;
+var EHOSTDOWN: int = 112;
+var EHOSTUNREACH: int = 113;
+var EHWPOISON: int = 133;
+var EIDRM: int = 43;
+var EILSEQ: int = 84;
+var EINPROGRESS: int = 115;
+var EISCONN: int = 106;
+var EISNAM: int = 120;
+var EKEYEXPIRED: int = 127;
+var EKEYREJECTED: int = 129;
+var EKEYREVOKED: int = 128;
+var EL2HLT: int = 51;
+var EL2NSYNC: int = 45;
+var EL3HLT: int = 46;
+var EL3RST: int = 47;
+var ELIBACC: int = 79;
+var ELIBBAD: int = 80;
+var ELIBEXEC: int = 83;
+var ELIBMAX: int = 82;
+var ELIBSCN: int = 81;
+var ELNRNG: int = 48;
+var EMEDIUMTYPE: int = 124;
+var EMSGSIZE: int = 90;
+var EMULTIHOP: int = 72;
+var ENAVAIL: int = 119;
+var ENETDOWN: int = 100;
+var ENETRESET: int = 102;
+var ENETUNREACH: int = 101;
+var ENOANO: int = 55;
+var ENOBUFS: int = 105;
+var ENOCSI: int = 50;
+var ENODATA: int = 61;
+var ENOKEY: int = 126;
+var ENOLCK: int = 37;
+var ENOLINK: int = 67;
+var ENOMEDIUM: int = 123;
+var ENOMSG: int = 42;
+var ENONET: int = 64;
+var ENOPKG: int = 65;
+var ENOPROTOOPT: int = 92;
+var ENOSR: int = 63;
+var ENOSTR: int = 60;
+var ENOTBLK: int = 15;
+var ENOTCONN: int = 107;
+var ENOTNAM: int = 118;
+var ENOTRECOVERABLE: int = 131;
+var ENOTSOCK: int = 88;
+var ENOTSUP: int = 95;
+var ENOTTY: int = 25;
+var ENOTUNIQ: int = 76;
+var EOPNOTSUPP: int = 95;
+var EOVERFLOW: int = 75;
+var EOWNERDEAD: int = 130;
+var EPFNOSUPPORT: int = 96;
+var EPROTO: int = 71;
+var EPROTONOSUPPORT: int = 93;
+var EPROTOTYPE: int = 91;
+var ERANGE: int = 34;
+var EREMCHG: int = 78;
+var EREMOTE: int = 66;
+var EREMOTEIO: int = 121;
+var ERESTART: int = 85;
+var ERFKILL: int = 132;
+var ESHUTDOWN: int = 108;
+var ESOCKTNOSUPPORT: int = 94;
+var ESRMNT: int = 69;
+var ESTALE: int = 116;
+var ESTRPIPE: int = 86;
+var ETIME: int = 62;
+var ETIMEDOUT: int = 110;
+var ETOOMANYREFS: int = 109;
+var ETXTBSY: int = 26;
+var EUCLEAN: int = 117;
+var EUNATCH: int = 49;
+var EUSERS: int = 87;
+var EWOULDBLOCK: int = 11;
+var EXFULL: int = 54;

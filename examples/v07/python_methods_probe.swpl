@@ -1,0 +1,259 @@
+# Python receiver-method surface: every str/list/dict method from CPython's
+# data model works with receiver syntax ("text".method(), xs.append(x),
+# d.get(key)) on literals and variables, for typed and any-valued maps.
+#
+# Honest SWPL adaptations (also documented in docs/MIGRATING_FROM_PYTHON.md):
+# - No tuples: partition/rpartition return List<str>; items()/popitem()
+#   return pair lists (List<any> elements, like enumerate/zip results).
+# - dict.get/pop/setdefault without a default return the value type's zero
+#   value instead of None (SWPL has no None-valued dict default).
+# - Dict order is SWPL hash order, so popitem() returns the last pair in
+#   entry-scan order, and keys()/values()/items() are unordered.
+# - sort(key=...) is rejected with a clear diagnostic; sort(reverse=bool)
+#   works.
+# - maketrans map-form keys must be int codepoints (str keys unsupported);
+#   the 3-string form and deletion via maketrans("", "", del) work.
+# - encode/decode accept utf-8 (and ascii, treated as utf-8) only.
+
+fn main() {
+    # --- str receiver methods (literal receivers) ---
+    assert("abC".upper() == "ABC");
+    assert("AbC".lower() == "abc");
+    assert("aBc".swapcase() == "AbC");
+    assert("hello world".title() == "Hello World");
+    assert("hELLO".capitalize() == "Hello");
+    assert("HELLO".casefold() == "hello");
+    assert("  x  ".strip() == "x");
+    assert("xxhixx".strip("x") == "hi");
+    assert("  x".lstrip() == "x");
+    assert("x  ".rstrip() == "x");
+    assert("ab".center(6) == "  ab  ");
+    assert("ab".center(5) == "  ab ");
+    assert("ab".ljust(4) == "ab  ");
+    assert("ab".rjust(4) == "  ab");
+    assert("ab".ljust(4, "-") == "ab--");
+    assert("ab".rjust(4, "-") == "--ab");
+    assert("-42".zfill(5) == "-0042");
+    assert("42".zfill(4) == "0042");
+    assert("a\tb".expandtabs(4) == "a   b");
+    assert("ab".expandtabs() == "ab");
+    assert("abc123".isalnum());
+    assert("abc".isalpha());
+    assert("abc".isascii());
+    assert("123".isdecimal());
+    assert("123".isdigit());
+    assert("_x1".isidentifier());
+    assert("abc".islower());
+    assert("123".isnumeric());
+    assert("abc".isprintable());
+    assert(" \t".isspace());
+    assert("Hello World".istitle());
+    assert("ABC".isupper());
+    assert(!"abc".isupper());
+    assert(!"".isalpha());
+    assert("hello".find("ll") == 2);
+    assert("hello".rfind("l") == 3);
+    assert("hello".index("e") == 1);
+    assert("hello".rindex("l") == 3);
+    assert("hello".count("l") == 2);
+    assert("hello".startswith("he"));
+    assert("hello".endswith("lo"));
+    assert("hello".contains("ell"));
+    assert("hello".removeprefix("he") == "llo");
+    assert("hello".removesuffix("lo") == "hel");
+    assert("hello".replace("l", "L") == "heLLo");
+    assert("a,b,c".split(",")[1] == "b");
+    assert("a b  c".split()[1] == "b");
+    assert("a,b".rsplit(",", 1)[0] == "a");
+    assert("one\ntwo".splitlines()[1] == "two");
+    assert(",".join(["a", "b"]) == "a,b");
+    assert("x={} y={}".format(1, 2) == "x=1 y=2");
+    assert("hi".encode()[0] == 104);
+    assert("hi".encode("utf-8")[1] == 105);
+
+    var p: List<str> = "a=b=c".partition("=");
+    assert(len(p) == 3 and p[0] == "a" and p[1] == "=" and p[2] == "b=c");
+    var rp: List<str> = "a=b=c".rpartition("=");
+    assert(rp[0] == "a=b" and rp[1] == "=" and rp[2] == "c");
+    var pn: List<str> = "abc".partition("x");
+    assert(pn[0] == "abc" and pn[1] == "" and pn[2] == "");
+
+    # --- str receiver methods (variable receiver) ---
+    var s: str = "AbC";
+    assert(s.swapcase() == "aBc");
+    assert(s.lower() == "abc");
+    assert(len(s.center(7, ".")) == 7);
+    assert(s.upper() == "ABC");
+
+    # --- translate / maketrans / format_map ---
+    var table: Map<int, any> = "".maketrans("ab", "xy");
+    assert(len(table) == 2);
+    assert("abc".translate(table) == "xyc");
+    var bymap: Map<int, any> = {97: "z"};
+    assert("abc".translate(bymap) == "zbc");
+    var del_table: Map<int, any> = "".maketrans("", "", "a");
+    assert("banana".translate(del_table) == "bnn");
+    var ti: Map<int, int> = {97: 122, 98: 121};
+    assert("abc".translate(ti) == "zyc");
+    var src: Map<int, int> = {97: 122};
+    var built: Map<int, any> = "".maketrans(src);
+    assert("abc".translate(built) == "zbc");
+    var m: Map<str, int> = {"name": 7};
+    assert("v={name}".format_map(m) == "v=7");
+    var fm: Map<str, str> = {"who": "swpl"};
+    assert("hi {who}".format_map(fm) == "hi swpl");
+    var fa: Map<str, any> = {"n": 3, "w": "x"};
+    assert("{n}-{w}".format_map(fa) == "3-x");
+
+    # --- list receiver methods ---
+    var xs: List<int> = [];
+    xs.append(1);
+    xs.append(2);
+    xs.extend([3, 4]);
+    xs.insert(1, 99);
+    assert(xs[0] == 1 and xs[1] == 99 and xs[2] == 2 and len(xs) == 5);
+    assert(xs.pop() == 4);
+    assert(xs.pop(0) == 1);
+    assert(xs.pop(-1) == 3);
+    assert(len(xs) == 2 and xs[0] == 99 and xs[1] == 2);
+    xs.remove(99);
+    assert(len(xs) == 1 and xs[0] == 2);
+    assert(xs.index(2) == 0);
+    assert(xs.count(2) == 1);
+    xs.append(5);
+    xs.append(3);
+    xs.sort();
+    assert(xs[0] == 2 and xs[1] == 3 and xs[2] == 5);
+    xs.sort(reverse=true);
+    assert(xs[0] == 5 and xs[1] == 3 and xs[2] == 2);
+    xs.reverse();
+    assert(xs[0] == 2 and xs[1] == 3 and xs[2] == 5);
+    var ys: List<int> = xs.copy();
+    ys.clear();
+    assert(len(ys) == 0 and len(xs) == 3);
+    var ws: List<str> = ["a"];
+    ws.append("b");
+    assert(ws[1] == "b");
+    assert([1, 2].pop() == 2);
+    var lit: List<int> = [3, 1, 2];
+    lit.sort();
+    assert(lit[0] == 1 and lit[2] == 3);
+    var raw: List<int> = "hé".encode();
+    assert(raw.decode() == "hé");
+    assert(raw.decode("utf-8") == "hé");
+
+    # --- dict receiver methods (str keys) ---
+    var d: Map<str, int> = {"a": 1, "b": 2};
+    assert(d.get("a") == 1);
+    assert(d.get("missing", -1) == -1);
+    assert(d.get("missing") == 0);
+    assert(d.setdefault("a", 99) == 1);
+    assert(d.setdefault("c", 3) == 3);
+    assert(d["c"] == 3);
+    assert(len(d.keys()) == 3);
+    assert(len(d.values()) == 3);
+    assert(len(d.items()) == 3);
+    var total: int = 0;
+    var vs: List<int> = d.values();
+    for v in vs {
+        total += v;
+    }
+    assert(total == 6);
+    var dk: List<str> = d.keys();
+    var found_a: bool = false;
+    for k in dk {
+        if k == "a" {
+            found_a = true;
+        }
+    }
+    assert(found_a);
+    assert(d.pop("b") == 2);
+    assert(d.pop("b", -1) == -1);
+    assert(d.pop("nope") == 0);
+    var pair: List<any> = d.popitem();
+    assert(len(pair) == 2);
+    assert(len(d) == 1);
+    d.clear();
+    assert(len(d) == 0);
+    d.update({"z": 26});
+    assert(d.get("z") == 26);
+    var d2: Map<str, int> = d.copy();
+    d2.update({"z": 1});
+    assert(d.get("z") == 26 and d2.get("z") == 1);
+    var made: Map<str, int> = d.fromkeys(["x", "y"], 5);
+    assert(made.get("x") == 5 and made.get("y") == 5);
+    var made0: Map<str, int> = d.fromkeys(["q"]);
+    assert(made0.get("q") == 0);
+    assert({"a": 1}.get("a") == 1);
+    assert({"a": 1}.get("b", 9) == 9);
+
+    # items()/popitem() contents on a single-entry map (deterministic);
+    # pair elements are `any`, read back with int()/str() like enumerate.
+    var one: Map<str, int> = {"only": 42};
+    var it: List<List<any> > = one.items();
+    assert(len(it) == 1);
+    assert(str(it[0][0]) == "only");
+    assert(int(it[0][1]) == 42);
+    var popped: List<any> = one.popitem();
+    assert(str(popped[0]) == "only" and int(popped[1]) == 42);
+    assert(len(one) == 0);
+
+    # --- dict receiver methods (any-valued map boxing round-trip) ---
+    var a: Map<str, any> = {};
+    a.setdefault("k", 42);
+    a.setdefault("t", "text");
+    assert(a.get("k") == 42);
+    assert(a.get("t") == "text");
+    assert(a.get("missing", -1) == -1);
+    assert(a.pop("k", 0) == 42);
+    assert(len(a) == 1);
+
+    # --- dict receiver methods (int keys) ---
+    var n: Map<int, str> = {1: "one", 2: "two"};
+    assert(n.get(1) == "one");
+    assert(n.get(9, "?") == "?");
+    assert(n.get(9) == "");
+    assert(n.setdefault(3, "three") == "three");
+    assert(n.pop(2) == "two");
+    assert(len(n.keys()) == 2);
+    var nkeys: List<int> = n.keys();
+    var sumk: int = 0;
+    for k in nkeys {
+        sumk += k;
+    }
+    assert(sumk == 4);
+
+    # --- user-example forms (2026-12-13): let-declared collections mutated
+    # via receiver methods, and str predicates in conditions. Canonical
+    # SWPL spelling is `any` (lowercase, like `int`/`str`); the user's
+    # illustrative `List<Any>` maps to `List<any>` here.
+    let dump: List<any> = [];
+    dump.append(1);
+    dump.append("x");
+    assert(len(dump) == 2);
+    assert(str(dump[0]) == "1" and str(dump[1]) == "x");
+
+    let nums: List<int> = [];
+    nums.append(10);
+    nums.append(20);
+    assert(len(nums) == 2 and nums[0] + nums[1] == 30);
+
+    let data: Map<str, int> = {};
+    data.update({"key": 1});
+    assert(data.get("key") == 1);
+    data.update({"key": 2, "other": 3});
+    assert(data.get("key") == 2 and data.get("other") == 3);
+
+    let author: str = "Juan";
+    if author.endswith("an") {
+        assert(true);
+    } else {
+        assert(false);
+    }
+    assert(author.startswith("Ju"));
+    assert(author.endswith("an"));
+    assert(!author.endswith("xx"));
+    assert(author.contains("ua"));
+
+    print("PYTHON_METHODS_OK");
+}

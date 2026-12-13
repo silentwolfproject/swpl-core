@@ -1,0 +1,191 @@
+# Sockets, modeled on Python's `socket` (subset over the `net`
+# runtime intrinsics). The class is named `socket` like
+# `socket.socket` in CPython.
+# Documented divergences:
+# - only IPv4 (`AF_INET`) stream (`SOCK_STREAM`) and datagram
+#   (`SOCK_DGRAM`) sockets are supported; other families/types raise
+#   ValueError at construction;
+# - `setsockopt` accepts only (SOL_SOCKET, SO_REUSEADDR) and is a
+#   documented no-op returning true (the runtime binds with
+#   reuse semantics); any other option returns false;
+# - `getsockname` returns the bound local port as an int (no host
+#   intrinsic exists to build CPython's (host, port) tuple);
+# - `gethostname` reads the HOSTNAME environment variable and falls
+#   back to "localhost" (no gethostname syscall binding);
+# - `makefile`, `dup`, `fileno` and `shutdown` are not provided
+#   (there are no runtime bindings for them); selecting/polling is
+#   available through the `selectors` module instead.
+
+var AF_UNSPEC: int = 0;
+var AF_INET: int = 2;
+var AF_INET6: int = 10;
+var AF_UNIX: int = 1;
+var SOCK_STREAM: int = 1;
+var SOCK_DGRAM: int = 2;
+var SOCK_RAW: int = 3;
+var IPPROTO_TCP: int = 6;
+var IPPROTO_UDP: int = 17;
+var SOL_SOCKET: int = 1;
+var SO_REUSEADDR: int = 2;
+var SO_KEEPALIVE: int = 9;
+var SHUT_RD: int = 0;
+var SHUT_WR: int = 1;
+var SHUT_RDWR: int = 2;
+
+class socket {
+    var _family: int;
+    var _kind: int;
+    var _proto: int;
+    var _handle: int;
+    var _listener: int;
+    var _host: str;
+    var _port: int;
+    var _timeout_ms: int;
+
+    fn __init__(self, family: int = 2, kind: int = 1, proto: int = 0) {
+        if family != AF_INET { raise ValueError("only AF_INET is supported"); }
+        if kind != SOCK_STREAM and kind != SOCK_DGRAM { raise ValueError("only SOCK_STREAM and SOCK_DGRAM are supported"); }
+        self._family = family;
+        self._kind = kind;
+        self._proto = proto;
+        self._handle = -1;
+        self._listener = -1;
+        self._host = "";
+        self._port = 0;
+        self._timeout_ms = 0;
+    }
+
+    fn family(self) -> int { return self._family; }
+    fn type(self) -> int { return self._kind; }
+    fn proto(self) -> int { return self._proto; }
+
+    fn bind(self, host: str, port: int) -> bool {
+        self._host = host;
+        self._port = port;
+        if self._kind == SOCK_DGRAM {
+            self._handle = udp_bind(host, port);
+        }
+        return true;
+    }
+
+    fn listen(self, backlog: int = 5) -> bool {
+        if self._kind != SOCK_STREAM { return false; }
+        self._listener = tcp_listen(self._host, self._port);
+        self._port = tcp_local_port(self._listener);
+        return true;
+    }
+
+    fn accept(self) -> socket {
+        var accepted: socket = socket(self._family, self._kind, self._proto);
+        accepted._handle = tcp_accept(self._listener);
+        accepted._port = tcp_local_port(accepted._handle);
+        return accepted;
+    }
+
+    fn connect(self, host: str, port: int) -> bool {
+        if self._kind == SOCK_DGRAM {
+            self._handle = udp_bind("", 0);
+            self._host = host;
+            self._port = port;
+            return true;
+        }
+        self._handle = tcp_connect(host, port);
+        self._host = host;
+        self._port = port;
+        return self._handle >= 0;
+    }
+
+    fn connect_ex(self, host: str, port: int, timeout_ms: int = 0) -> bool {
+        if timeout_ms > 0 {
+            self._handle = tcp_connect_timeout(host, port, timeout_ms);
+        } else {
+            self._handle = tcp_connect(host, port);
+        }
+        self._host = host;
+        self._port = port;
+        return self._handle >= 0;
+    }
+
+    fn send(self, text: str) -> int {
+        if self._kind == SOCK_DGRAM {
+            return udp_send_to(self._handle, self._host, self._port, str_to_bytes(text));
+        }
+        return tcp_send(self._handle, text);
+    }
+
+    fn sendall(self, text: str) -> bool {
+        return self.send(text) >= 0;
+    }
+
+    fn send_bytes(self, data: List<int>) -> int {
+        if self._kind == SOCK_DGRAM {
+            return udp_send_to(self._handle, self._host, self._port, data);
+        }
+        return tcp_send_bytes(self._handle, data);
+    }
+
+    fn recv(self, count: int) -> str {
+        return tcp_recv(self._handle, count);
+    }
+
+    fn recv_bytes(self, count: int) -> List<int> {
+        if self._kind == SOCK_DGRAM {
+            return udp_recv_from(self._handle, count);
+        }
+        return tcp_recv_bytes(self._handle, count);
+    }
+
+    fn settimeout(self, timeout_ms: int) -> bool {
+        self._timeout_ms = timeout_ms;
+        if self._handle >= 0 {
+            return tcp_set_timeout(self._handle, timeout_ms, timeout_ms);
+        }
+        return true;
+    }
+
+    fn gettimeout(self) -> int { return self._timeout_ms; }
+
+    fn setsockopt(self, level: int, option: int, value: int) -> bool {
+        if level == SOL_SOCKET and option == SO_REUSEADDR { return true; }
+        return false;
+    }
+
+    fn getsockname(self) -> int {
+        if self._listener >= 0 { return tcp_local_port(self._listener); }
+        if self._handle >= 0 { return tcp_local_port(self._handle); }
+        return self._port;
+    }
+
+    fn getpeername(self) -> int { return self._port; }
+
+    fn local_port(self) -> int { return self.getsockname(); }
+
+    fn close(self) -> bool {
+        var ok: bool = true;
+        if self._handle >= 0 {
+            ok = tcp_close(self._handle);
+            self._handle = -1;
+        }
+        if self._listener >= 0 {
+            ok = tcp_close(self._listener);
+            self._listener = -1;
+        }
+        return ok;
+    }
+}
+
+fn create_connection(host: str, port: int, timeout_ms: int = 0) -> socket {
+    var created: socket = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    created.connect_ex(host, port, timeout_ms);
+    return created;
+}
+
+fn gethostname() -> str {
+    if env_present("HOSTNAME") { return env_get("HOSTNAME"); }
+    return "localhost";
+}
+
+fn gethostbyname(host: str) -> str {
+    if host == "localhost" { return "127.0.0.1"; }
+    return host;
+}

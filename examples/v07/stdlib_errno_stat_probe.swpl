@@ -1,0 +1,147 @@
+from errno import errorcode_name, strerror_text, EPERM, ENOENT, ESRCH, EINTR, EIO, ENXIO, E2BIG, ENOEXEC, EBADF, ECHILD, EAGAIN, ENOMEM, EACCES, EFAULT, EBUSY, EEXIST, EXDEV, ENODEV, ENOTDIR, EISDIR, EINVAL, ENFILE, EMFILE, EFBIG, ENOSPC, ESPIPE, EROFS, EMLINK, EPIPE, ENAMETOOLONG, ENOSYS, ENOTEMPTY, ELOOP
+from stat import file_type_name, mode_is_dir, mode_is_file, mode_is_link, mode_is_fifo, permission_bits, S_IFMT, S_IFSOCK, S_IFLNK, S_IFREG, S_IFBLK, S_IFDIR, S_IFCHR, S_IFIFO, S_ISUID, S_ISGID, S_ISVTX, S_IRUSR, S_IWUSR, S_IXUSR, S_IRGRP, S_IWGRP, S_IXGRP, S_IROTH, S_IWOTH, S_IXOTH
+
+fn main() {
+    # errno constants: Linux values, as in CPython errno on Linux
+    assert(EPERM == 1);
+    assert(ENOENT == 2);
+    assert(ESRCH == 3);
+    assert(EINTR == 4);
+    assert(EIO == 5);
+    assert(ENXIO == 6);
+    assert(E2BIG == 7);
+    assert(ENOEXEC == 8);
+    assert(EBADF == 9);
+    assert(ECHILD == 10);
+    assert(EAGAIN == 11);
+    assert(ENOMEM == 12);
+    assert(EACCES == 13);
+    assert(EFAULT == 14);
+    assert(EBUSY == 16);
+    assert(EEXIST == 17);
+    assert(EXDEV == 18);
+    assert(ENODEV == 19);
+    assert(ENOTDIR == 20);
+    assert(EISDIR == 21);
+    assert(EINVAL == 22);
+    assert(ENFILE == 23);
+    assert(EMFILE == 24);
+    assert(EFBIG == 27);
+    assert(ENOSPC == 28);
+    assert(ESPIPE == 29);
+    assert(EROFS == 30);
+    assert(EMLINK == 31);
+    assert(EPIPE == 32);
+    assert(ENAMETOOLONG == 36);
+    assert(ENOSYS == 38);
+    assert(ENOTEMPTY == 39);
+    assert(ELOOP == 40);
+
+    # errorcode_name models errno.errorcode lookup; "" when unknown
+    assert(errorcode_name(EPERM) == "EPERM");
+    assert(errorcode_name(ENOENT) == "ENOENT");
+    assert(errorcode_name(EINTR) == "EINTR");
+    assert(errorcode_name(EACCES) == "EACCES");
+    assert(errorcode_name(EINVAL) == "EINVAL");
+    assert(errorcode_name(ELOOP) == "ELOOP");
+    assert(errorcode_name(ENAMETOOLONG) == "ENAMETOOLONG");
+    assert(errorcode_name(0) == "");
+    assert(errorcode_name(9999) == "");
+    assert(errorcode_name(-1) == "");
+    # Full CPython table (batch-7): 15 is ENOTBLK, 35 the canonical
+    # EDEADLOCK (not its alias EDEADLK), 95 is ENOTSUP.
+    assert(errorcode_name(15) == "ENOTBLK");
+    assert(errorcode_name(35) == "EDEADLOCK");
+    assert(errorcode_name(95) == "ENOTSUP");
+    assert(errorcode_name(134) == "EFTYPE");
+
+    # strerror_text models os.strerror on Linux
+    assert(strerror_text(0) == "Success");
+    assert(strerror_text(EPERM) == "Operation not permitted");
+    assert(strerror_text(ENOENT) == "No such file or directory");
+    assert(strerror_text(ESRCH) == "No such process");
+    assert(strerror_text(EINTR) == "Interrupted system call");
+    assert(strerror_text(EIO) == "Input/output error");
+    assert(strerror_text(ENXIO) == "No such device or address");
+    assert(strerror_text(E2BIG) == "Argument list too long");
+    assert(strerror_text(ENOEXEC) == "Exec format error");
+    assert(strerror_text(EBADF) == "Bad file descriptor");
+    assert(strerror_text(ECHILD) == "No child processes");
+    assert(strerror_text(EAGAIN) == "Resource temporarily unavailable");
+    assert(strerror_text(ENOMEM) == "Cannot allocate memory");
+    assert(strerror_text(EACCES) == "Permission denied");
+    assert(strerror_text(EFAULT) == "Bad address");
+    assert(strerror_text(EBUSY) == "Device or resource busy");
+    assert(strerror_text(EEXIST) == "File exists");
+    assert(strerror_text(EXDEV) == "Invalid cross-device link");
+    assert(strerror_text(ENODEV) == "No such device");
+    assert(strerror_text(ENOTDIR) == "Not a directory");
+    assert(strerror_text(EISDIR) == "Is a directory");
+    assert(strerror_text(EINVAL) == "Invalid argument");
+    assert(strerror_text(ENFILE) == "Too many open files in system");
+    assert(strerror_text(EMFILE) == "Too many open files");
+    assert(strerror_text(EFBIG) == "File too large");
+    assert(strerror_text(ENOSPC) == "No space left on device");
+    assert(strerror_text(ESPIPE) == "Illegal seek");
+    assert(strerror_text(EROFS) == "Read-only file system");
+    assert(strerror_text(EMLINK) == "Too many links");
+    assert(strerror_text(EPIPE) == "Broken pipe");
+    assert(strerror_text(ENAMETOOLONG) == "File name too long");
+    assert(strerror_text(ENOSYS) == "Function not implemented");
+    assert(strerror_text(ENOTEMPTY) == "Directory not empty");
+    assert(strerror_text(ELOOP) == "Too many levels of symbolic links");
+    assert(strerror_text(9999) == "Unknown error 9999");
+
+    # stat constants: Linux values (0o170000 etc. in decimal)
+    assert(S_IFMT == 61440);
+    assert(S_IFSOCK == 49152);
+    assert(S_IFLNK == 40960);
+    assert(S_IFREG == 32768);
+    assert(S_IFBLK == 24576);
+    assert(S_IFDIR == 16384);
+    assert(S_IFCHR == 8192);
+    assert(S_IFIFO == 4096);
+    assert(S_ISUID == 2048);
+    assert(S_ISGID == 1024);
+    assert(S_ISVTX == 512);
+    assert(S_IRUSR == 256);
+    assert(S_IWUSR == 128);
+    assert(S_IXUSR == 64);
+    assert(S_IRGRP == 32);
+    assert(S_IWGRP == 16);
+    assert(S_IXGRP == 8);
+    assert(S_IROTH == 4);
+    assert(S_IWOTH == 2);
+    assert(S_IXOTH == 1);
+
+    # predicates ignore permission bits, comparing mode & S_IFMT
+    assert(mode_is_dir(16877));
+    assert(mode_is_dir(S_IFDIR));
+    assert(!mode_is_dir(S_IFREG + 420));
+    assert(mode_is_file(33188));
+    assert(mode_is_file(S_IFREG));
+    assert(!mode_is_file(S_IFDIR + 493));
+    assert(mode_is_link(41471));
+    assert(mode_is_fifo(S_IFIFO + 420));
+    assert(!mode_is_fifo(S_IFSOCK));
+
+    # file_type_name
+    assert(file_type_name(33188) == "regular");
+    assert(file_type_name(16877) == "directory");
+    assert(file_type_name(41471) == "symlink");
+    assert(file_type_name(S_IFIFO + 420) == "fifo");
+    assert(file_type_name(S_IFSOCK) == "socket");
+    assert(file_type_name(S_IFBLK) == "block_device");
+    assert(file_type_name(S_IFCHR) == "character_device");
+    assert(file_type_name(420) == "unknown");
+    assert(file_type_name(0) == "unknown");
+
+    # permission_bits is mode & 0o7777
+    assert(permission_bits(33188) == 420);
+    assert(permission_bits(16877) == 493);
+    assert(permission_bits(S_IFREG + S_ISUID + S_IRUSR + S_IWUSR + S_IRGRP + S_IROTH) == 2468);
+    assert(permission_bits(S_IFREG) == 0);
+    assert(permission_bits(511) == 511);
+
+    print("ERRNO_STAT_OK");
+}

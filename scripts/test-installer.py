@@ -8,7 +8,11 @@ standalone copy of install.sh against them:
   * an archive with a '../' traversal member is rejected pre-extraction;
   * an archive containing a hard link is rejected pre-extraction;
   * a mismatched checksum is rejected;
-  * a root install prefix is rejected.
+  * a root install prefix is rejected;
+  * PREFIX/bin is persisted to the shell startup files (idempotently), so
+    a fresh interactive/login shell resolves `swpl` as a PATH command;
+  * SWPL_NO_MODIFY_RC=1 skips the startup-file edit;
+  * on Termux (fake uname/PREFIX env) the default prefix is $PREFIX.
 
 Also statically asserts that install.ps1 uses the published
 per-platform SHA256SUMS file (not the never-published '<asset>.sha256')
@@ -97,16 +101,46 @@ shutil.copy(REPO / "install.sh", standalone)
 env = dict(os.environ)
 env["SWPL_RELEASE_BASE"] = base
 env["SWPL_VERSION"] = "0.1.0"
+# The installer persists PREFIX/bin into the user's shell startup files;
+# point HOME at a fake home so the test never touches the developer's rc.
+FAKE_HOME = ROOT / "home"
+FAKE_HOME.mkdir(parents=True, exist_ok=True)
+env["HOME"] = str(FAKE_HOME)
+env["SHELL"] = "/bin/bash"
+env.pop("SWPL_PREFIX", None)
+env.pop("SWPL_NO_MODIFY_RC", None)
 
 
-def run_install(prefix):
-    if pathlib.Path(prefix).exists() and str(prefix) != "/":
+def run_install(prefix=None, extra_env=None, unset=()):
+    if prefix is not None and pathlib.Path(prefix).exists() and str(prefix) != "/":
         shutil.rmtree(prefix)
     e = dict(env)
-    e["SWPL_PREFIX"] = str(prefix)
+    for k in unset:
+        e.pop(k, None)
+    if prefix is not None:
+        e["SWPL_PREFIX"] = str(prefix)
+    if extra_env:
+        e.update(extra_env)
     return subprocess.run(
         ["bash", str(standalone)], env=e, capture_output=True, text=True, timeout=120
     )
+
+
+def fresh_shell_path(home, mode):
+    """PATH lookup of `swpl` in a fresh shell that only sees `home`'s rc
+    files (-i reads .bashrc, -l reads .profile) and a PATH that does NOT
+    contain the install prefix. Returns stdout of `command -v swpl`."""
+    bash = shutil.which("bash") or "/bin/bash"
+    e = dict(os.environ)
+    e["HOME"] = str(home)
+    e["PATH"] = "/usr/local/bin:/usr/bin:/bin"
+    e.pop("SWPL_PREFIX", None)
+    e.pop("PREFIX", None)
+    r = subprocess.run(
+        [bash, mode, "-c", "command -v swpl"],
+        env=e, capture_output=True, text=True, timeout=60,
+    )
+    return r.stdout
 
 
 fails = []
@@ -130,12 +164,47 @@ ps_text = (REPO / "install.ps1").read_text()
 check("SHA256SUMS-windows-$Arch.txt" in ps_text, "install.ps1 uses published SHA256SUMS-windows-<arch>.txt")
 check("$Asset.sha256" not in ps_text, "install.ps1 does not fetch a never-published per-asset .sha256")
 check("unsafe zip entry path" in ps_text, "install.ps1 has a zip-slip guard")
+check("SetEnvironmentVariable('Path'" in ps_text and "'User'" in ps_text,
+      "install.ps1 persists bin on the user PATH")
+check("SWPL_NO_MODIFY_RC" in sh_text, "install.sh supports SWPL_NO_MODIFY_RC opt-out")
+check("Added by SWPL installer" in sh_text, "install.sh persists PATH with a marked rc line")
+check("IS_TERMUX" in sh_text, "install.sh detects Termux before deriving the prefix")
 
 prefix = ROOT / "prefix-good"
 r = run_install(prefix)
 check(r.returncode == 0, "good archive installs", r)
 check((prefix / "bin/swpl").is_file(), "binary installed", r)
 check((prefix / "share/swpl/stdlib/core.swpl").is_file(), "stdlib installed", r)
+
+# PATH persistence: the install prefix's bin/ (not on the inherited PATH)
+# must land in the fake home's startup files, and a fresh interactive or
+# login shell must then resolve `swpl` without any manual export.
+for rc_name in (".bashrc", ".profile"):
+    rc_file = FAKE_HOME / rc_name
+    check(rc_file.is_file() and f"{prefix}/bin" in rc_file.read_text(),
+          f"{rc_name} gained the install bin dir", r)
+check(str(prefix / "bin/swpl") in fresh_shell_path(FAKE_HOME, "-i"),
+      "fresh interactive shell resolves swpl on PATH")
+check(str(prefix / "bin/swpl") in fresh_shell_path(FAKE_HOME, "-l"),
+      "fresh login shell resolves swpl on PATH")
+
+# Reinstalling (upgrade path) must not duplicate the rc line.
+r = run_install(prefix)
+check(r.returncode == 0, "reinstall installs", r)
+for rc_name in (".bashrc", ".profile"):
+    rc_text = (FAKE_HOME / rc_name).read_text()
+    check(rc_text.count(f"{prefix}/bin") == 1, f"{rc_name} PATH line is idempotent", r)
+
+# SWPL_NO_MODIFY_RC=1: install succeeds but startup files stay untouched.
+home_norc = ROOT / "home-norc"
+home_norc.mkdir(parents=True, exist_ok=True)
+prefix_norc = ROOT / "prefix-norc"
+r = run_install(prefix_norc, extra_env={
+    "HOME": str(home_norc), "SWPL_NO_MODIFY_RC": "1"})
+check(r.returncode == 0, "SWPL_NO_MODIFY_RC install succeeds", r)
+check((prefix_norc / "bin/swpl").is_file(), "SWPL_NO_MODIFY_RC binary installed", r)
+check(not (home_norc / ".bashrc").exists() and not (home_norc / ".profile").exists(),
+      "SWPL_NO_MODIFY_RC leaves startup files untouched", r)
 
 stage("linux-x86_64", good=True, evil="traversal")
 prefix2 = ROOT / "prefix-evil"
@@ -158,6 +227,40 @@ check(not (prefix4 / "bin/swpl").exists(), "bad checksum install wrote nothing",
 
 r = run_install("/")
 check(r.returncode != 0 and "refusing" in r.stderr, "root prefix rejected", r)
+
+# Termux: fake uname reports Android/aarch64 and the environment carries
+# Termux's own $PREFIX; with SWPL_PREFIX unset the installer must default
+# to $PREFIX (whose bin/ is on PATH in a real Termux session), exactly
+# like python3. A fake uname shim keeps this host-independent.
+stage("android-aarch64", good=True)
+fakebin = ROOT / "fakebin"
+fakebin.mkdir(parents=True, exist_ok=True)
+(fakebin / "uname").write_text(
+    "#!/bin/sh\n"
+    "case \"${1:-}\" in\n"
+    "  -o) echo Android ;;\n"
+    "  -m) echo aarch64 ;;\n"
+    "  -s) echo Linux ;;\n"
+    "  *) echo Linux ;;\n"
+    "esac\n"
+)
+(fakebin / "uname").chmod(0o755)
+termux_prefix = ROOT / "data" / "com.termux" / "files" / "usr"
+termux_home = ROOT / "data" / "com.termux" / "files" / "home"
+termux_home.mkdir(parents=True, exist_ok=True)
+r = run_install(extra_env={
+    "HOME": str(termux_home),
+    "PREFIX": str(termux_prefix),
+    "TERMUX_VERSION": "0.118.0",
+    "PATH": str(fakebin) + os.pathsep + env["PATH"],
+}, unset=("SWPL_PREFIX",))
+check(r.returncode == 0, "termux default-prefix install succeeds", r)
+check((termux_prefix / "bin/swpl").is_file(),
+      "termux install lands in $PREFIX/bin", r)
+check((termux_prefix / "share/swpl/stdlib/core.swpl").is_file(),
+      "termux stdlib lands under $PREFIX/share/swpl", r)
+check(str(termux_prefix / "bin/swpl") in fresh_shell_path(termux_home, "-i"),
+      "fresh termux shell resolves swpl on PATH")
 
 srv.shutdown()
 shutil.rmtree(ROOT, ignore_errors=True)

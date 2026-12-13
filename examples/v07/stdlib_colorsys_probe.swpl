@@ -1,0 +1,78 @@
+from colorsys import rgb_to_hsv, hsv_to_rgb, rgb_to_hls, hls_to_rgb, rgb_to_yiq, yiq_to_rgb
+
+fn close_list(a: List<float>, b: List<float>) -> bool {
+    if len(a) != len(b) {
+        return false;
+    }
+    var i: int = 0;
+    while i < len(a) {
+        var diff: float = a[i] - b[i];
+        if diff < 0.0 {
+            diff = -diff;
+        }
+        if diff > 0.000000001 {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+fn main() {
+    # rgb_to_hsv: expected values are CPython colorsys results.
+    assert(close_list(rgb_to_hsv(1.0, 0.0, 0.0), [0.0, 1.0, 1.0]));
+    assert(close_list(rgb_to_hsv(0.0, 1.0, 0.0), [0.3333333333333333, 1.0, 1.0]));
+    assert(close_list(rgb_to_hsv(0.0, 0.0, 1.0), [0.6666666666666666, 1.0, 1.0]));
+    assert(close_list(rgb_to_hsv(0.1, 0.2, 0.3), [0.5833333333333334, 0.6666666666666666, 0.3]));
+    assert(close_list(rgb_to_hsv(0.75, 0.25, 0.5), [0.9166666666666666, 0.6666666666666666, 0.75]));
+    assert(close_list(rgb_to_hsv(0.5, 0.5, 0.5), [0.0, 0.0, 0.5]));
+    assert(close_list(rgb_to_hsv(0.0, 0.0, 0.0), [0.0, 0.0, 0.0]));
+    assert(close_list(rgb_to_hsv(1.0, 1.0, 1.0), [0.0, 0.0, 1.0]));
+    assert(close_list(rgb_to_hsv(0.2, 0.4, 0.2), [0.3333333333333333, 0.5, 0.4]));
+    assert(close_list(rgb_to_hsv(0.9, 0.1, 0.3), [0.9583333333333334, 0.888888888888889, 0.9]));
+
+    # hsv_to_rgb
+    assert(close_list(hsv_to_rgb(0.0, 1.0, 1.0), [1.0, 0.0, 0.0]));
+    assert(close_list(hsv_to_rgb(0.3333333333333333, 1.0, 1.0), [0.0, 1.0, 0.0]));
+    assert(close_list(hsv_to_rgb(0.6666666666666666, 1.0, 1.0), [0.0, 0.0, 1.0]));
+    assert(close_list(hsv_to_rgb(1.0, 1.0, 1.0), [1.0, 0.0, 0.0]));
+    assert(close_list(hsv_to_rgb(0.58, 0.6666666666666666, 0.3), [0.1, 0.204, 0.3]));
+    assert(close_list(hsv_to_rgb(0.9, 0.2, 0.4), [0.4, 0.32000000000000006, 0.368]));
+    assert(close_list(hsv_to_rgb(0.5, 0.5, 0.5), [0.25, 0.5, 0.5]));
+    assert(close_list(hsv_to_rgb(0.0, 0.0, 0.5), [0.5, 0.5, 0.5]));
+
+    # rgb_to_hls
+    assert(close_list(rgb_to_hls(1.0, 0.0, 0.0), [0.0, 0.5, 1.0]));
+    assert(close_list(rgb_to_hls(0.1, 0.2, 0.3), [0.5833333333333334, 0.2, 0.5]));
+    assert(close_list(rgb_to_hls(0.2, 0.4, 0.2), [0.3333333333333333, 0.30000000000000004, 0.3333333333333333]));
+    assert(close_list(rgb_to_hls(0.75, 0.25, 0.5), [0.9166666666666666, 0.5, 0.5]));
+    assert(close_list(rgb_to_hls(0.5, 0.5, 0.5), [0.0, 0.5, 0.0]));
+    assert(close_list(rgb_to_hls(0.0, 0.0, 0.0), [0.0, 0.0, 0.0]));
+    assert(close_list(rgb_to_hls(1.0, 1.0, 1.0), [0.0, 1.0, 0.0]));
+    assert(close_list(rgb_to_hls(0.9, 0.1, 0.3), [0.9583333333333334, 0.5, 0.8]));
+
+    # hls_to_rgb
+    assert(close_list(hls_to_rgb(0.0, 0.5, 1.0), [1.0, 0.0, 0.0]));
+    assert(close_list(hls_to_rgb(0.3333333333333333, 0.5, 0.5), [0.25, 0.75, 0.25]));
+    assert(close_list(hls_to_rgb(0.58, 0.5, 0.5), [0.25, 0.51, 0.75]));
+    assert(close_list(hls_to_rgb(0.9, 0.25, 0.4), [0.35, 0.15, 0.27]));
+    assert(close_list(hls_to_rgb(0.9166666666666666, 0.5, 0.5), [0.75, 0.25, 0.5]));
+    assert(close_list(hls_to_rgb(0.3, 0.4, 0.0), [0.4, 0.4, 0.4]));
+
+    # rgb_to_yiq / yiq_to_rgb (CPython formulas and clamping)
+    assert(close_list(rgb_to_yiq(1.0, 0.0, 0.0), [0.3, 0.599, 0.213]));
+    assert(close_list(rgb_to_yiq(0.0, 1.0, 0.0), [0.59, -0.2773, -0.5251]));
+    assert(close_list(rgb_to_yiq(0.0, 0.0, 1.0), [0.11, -0.3217, 0.3121]));
+    assert(close_list(rgb_to_yiq(0.1, 0.2, 0.3), [0.181, -0.09207, 0.00991]));
+    assert(close_list(rgb_to_yiq(0.0, 0.0, 0.0), [0.0, 0.0, 0.0]));
+    assert(close_list(yiq_to_rgb(0.3, 0.599, 0.213), [1.0, 0.0, 0.0]));
+    assert(close_list(yiq_to_rgb(0.181, -0.09207, 0.00991), [0.1, 0.2, 0.3]));
+    assert(close_list(yiq_to_rgb(0.0, 1.0, 0.0), [0.9468822170900693, 0.0, 0.0]));
+    assert(close_list(yiq_to_rgb(0.0, 0.0, 1.0), [0.6235565819861433, 0.0, 1.0]));
+    var roundtrip: List<float> = rgb_to_yiq(0.2, 0.4, 0.6);
+    assert(close_list(yiq_to_rgb(roundtrip[0], roundtrip[1], roundtrip[2]), [0.2, 0.4, 0.6]));
+    var hsv: List<float> = rgb_to_hsv(0.1, 0.2, 0.3);
+    assert(close_list(hsv_to_rgb(hsv[0], hsv[1], hsv[2]), [0.1, 0.2, 0.3]));
+
+    print("COLORSYS_OK");
+}

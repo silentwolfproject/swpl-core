@@ -1,0 +1,85 @@
+# HTML helpers, modeled on Python's `html` module (escape/unescape).
+# Documented divergences: unescape covers the five named entities plus
+# decimal/hex numeric character references; `html.parser` is not
+# provided (no streaming parser in SWPL). escape() mirrors CPython:
+# & first, then < >, and with quote=True also " -> &quot; and
+# ' -> &#x27;.
+
+fn escape(text: str, quote: bool = true) -> str {
+    var out: str = "";
+    var i: int = 0;
+    while i < len(text) {
+        var ch: str = text[i];
+        if ch == "&" { out += "&amp;"; }
+        else if ch == "<" { out += "&lt;"; }
+        else if ch == ">" { out += "&gt;"; }
+        else if ch == "\"" and quote { out += "&quot;"; }
+        else if ch == "'" and quote { out += "&#x27;"; }
+        else { out += ch; }
+        i += 1;
+    }
+    return out;
+}
+
+fn _html_digit_value(ch: str, hex: bool) -> int {
+    if ch >= "0" and ch <= "9" { return ord(ch) - ord("0"); }
+    if hex {
+        if ch >= "a" and ch <= "f" { return ord(ch) - ord("a") + 10; }
+        if ch >= "A" and ch <= "F" { return ord(ch) - ord("A") + 10; }
+    }
+    return -1;
+}
+
+fn unescape(text: str) -> str {
+    var out: str = "";
+    var i: int = 0;
+    while i < len(text) {
+        var ch: str = text[i];
+        if ch == "&" {
+            var semi: int = i + 1;
+            while semi < len(text) and text[semi] != ";" and semi - i <= 10 { semi += 1; }
+            if semi < len(text) and text[semi] == ";" {
+                var entity: str = "";
+                var j: int = i + 1;
+                while j < semi { entity += text[j]; j += 1; }
+                var replaced: str = "";
+                var matched: bool = true;
+                if entity == "amp" { replaced = "&"; }
+                else if entity == "lt" { replaced = "<"; }
+                else if entity == "gt" { replaced = ">"; }
+                else if entity == "quot" { replaced = "\""; }
+                else if entity == "apos" { replaced = "'"; }
+                else if len(entity) > 1 and entity[0] == "#" {
+                    var hex: bool = entity[1] == "x" or entity[1] == "X";
+                    var start: int = 1;
+                    if hex { start = 2; }
+                    var code: int = 0;
+                    var valid: bool = true;
+                    var k: int = start;
+                    while k < len(entity) {
+                        var d: int = _html_digit_value(entity[k], hex);
+                        if d < 0 { valid = false; break; }
+                        if hex { code = code * 16 + d; } else { code = code * 10 + d; }
+                        k += 1;
+                    }
+                    if valid and code > 0 { replaced = chr(code); } else { matched = false; }
+                } else {
+                    matched = false;
+                }
+                if matched {
+                    out += replaced;
+                    i = semi + 1;
+                    continue;
+                }
+            }
+            out += ch;
+            i += 1;
+        } else {
+            out += ch;
+            i += 1;
+        }
+    }
+    return out;
+}
+
+var entities: List<str> = ["amp", "lt", "gt", "quot", "apos"];

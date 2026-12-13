@@ -1,0 +1,118 @@
+# File comparison, modeled on Python's `filecmp`.
+# Documented divergences: `cmp` always compares full contents (the
+# shallow stat-signature shortcut is not used); cmpfiles returns one
+# flat list [matches..., "", differs..., "", notfound...] with empty
+# strings as section separators; dircmp is a minimal snapshot class.
+
+fn clear_cache() -> bool { return true; }
+
+fn cmp(f1: str, f2: str, shallow: bool = true) -> bool {
+    if not file_exists(f1) or not file_exists(f2) { return false; }
+    var a: List<int> = file_read_bytes(f1);
+    var b: List<int> = file_read_bytes(f2);
+    if len(a) != len(b) { return false; }
+    var i: int = 0;
+    while i < len(a) {
+        if a[i] != b[i] { return false; }
+        i += 1;
+    }
+    return true;
+}
+
+fn _fc_listdir(path: str) -> List<str> {
+    var out: List<str> = [];
+    var entries: List<str> = os_listdir(path);
+    var i: int = 0;
+    while i < len(entries) {
+        if entries[i] != "." and entries[i] != ".." { list_append(out, entries[i]); }
+        i += 1;
+    }
+    return out;
+}
+
+fn _fc_contains(values: List<str>, needle: str) -> bool {
+    var i: int = 0;
+    while i < len(values) {
+        if values[i] == needle { return true; }
+        i += 1;
+    }
+    return false;
+}
+
+fn cmpfiles(f1dir: str, f2dir: str, common: List<str>) -> List<str> {
+    var matches: List<str> = [];
+    var differ: List<str> = [];
+    var missing: List<str> = [];
+    var i: int = 0;
+    while i < len(common) {
+        var name: str = common[i];
+        var p1: str = f1dir + "/" + name;
+        var p2: str = f2dir + "/" + name;
+        if not file_exists(p1) or not file_exists(p2) {
+            list_append(missing, name);
+        } else if cmp(p1, p2, false) {
+            list_append(matches, name);
+        } else {
+            list_append(differ, name);
+        }
+        i += 1;
+    }
+    var out: List<str> = [];
+    var a: int = 0;
+    while a < len(matches) { list_append(out, matches[a]); a += 1; }
+    list_append(out, "");
+    var b: int = 0;
+    while b < len(differ) { list_append(out, differ[b]); b += 1; }
+    list_append(out, "");
+    var c: int = 0;
+    while c < len(missing) { list_append(out, missing[c]); c += 1; }
+    return out;
+}
+
+class dircmp {
+    var left: str;
+    var right: str;
+    var common: List<str>;
+    var left_only: List<str>;
+    var right_only: List<str>;
+    var common_dirs: List<str>;
+    var common_files: List<str>;
+
+    fn __init__(self, left_path: str, right_path: str) {
+        self.left = left_path;
+        self.right = right_path;
+        self.common = [];
+        self.left_only = [];
+        self.right_only = [];
+        self.common_dirs = [];
+        self.common_files = [];
+        var left_entries: List<str> = _fc_listdir(left_path);
+        var right_entries: List<str> = _fc_listdir(right_path);
+        var i: int = 0;
+        while i < len(left_entries) {
+            var name: str = left_entries[i];
+            if _fc_contains(right_entries, name) {
+                list_append(self.common, name);
+                if is_dir(left_path + "/" + name) {
+                    list_append(self.common_dirs, name);
+                } else {
+                    list_append(self.common_files, name);
+                }
+            } else {
+                list_append(self.left_only, name);
+            }
+            i += 1;
+        }
+        var j: int = 0;
+        while j < len(right_entries) {
+            if not _fc_contains(left_entries, right_entries[j]) {
+                list_append(self.right_only, right_entries[j]);
+            }
+            j += 1;
+        }
+    }
+
+    fn report(self) -> str {
+        return "dir1=" + self.left + " common=" + str(len(self.common)) + " left_only=" + str(len(self.left_only)) + " right_only=" + str(len(self.right_only));
+    }
+}

@@ -1,0 +1,58 @@
+# Line cache, modeled on Python's `linecache`.
+# Documented divergence: `lazycache` always returns false and
+# `checkcache` is a no-op returning true (SWPL re-reads files instead of
+# validating mtimes); the in-memory cache Map is still maintained.
+
+var _cache: Map<str, List<str> > = {};
+
+fn getlines(filename: str) -> List<str> {
+    if map_contains_str(_cache, filename) {
+        return _cache[filename];
+    }
+    if not file_exists(filename) { return []; }
+    var lines: List<str> = str_split(read_text(filename), "\n");
+    var out: List<str> = [];
+    var i: int = 0;
+    while i < len(lines) {
+        if i < len(lines) - 1 or len(lines[i]) > 0 {
+            list_append(out, lines[i] + "\n");
+        }
+        i += 1;
+    }
+    _cache[filename] = out;
+    return out;
+}
+
+fn getline(filename: str, lineno: int) -> str {
+    var lines: List<str> = getlines(filename);
+    if lineno < 1 or lineno > len(lines) { return ""; }
+    return lines[lineno - 1];
+}
+
+fn clearcache() -> bool {
+    _cache = {};
+    return true;
+}
+
+fn checkcache(filename: str = "") -> bool {
+    return true;
+}
+
+fn lazycache(filename: str) -> bool {
+    return false;
+}
+
+fn updatecache(filename: str) -> List<str> {
+    if map_contains_str(_cache, filename) {
+        var kept: List<str> = [];
+        var keys: List<str> = [];
+        for key in _cache {
+            if key != filename { list_append(keys, key); }
+        }
+        var rebuilt: Map<str, List<str> > = {};
+        var i: int = 0;
+        while i < len(keys) { rebuilt[keys[i]] = _cache[keys[i]]; i += 1; }
+        _cache = rebuilt;
+    }
+    return getlines(filename);
+}

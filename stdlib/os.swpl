@@ -301,3 +301,230 @@ fn extension(raw: str) -> str {
     }
     return _os_slice(name, dot, len(name));
 }
+
+# --- CPython-exact constants (Linux/POSIX values, this build's target) ---
+var F_OK: int = 0;
+var W_OK: int = 2;
+var X_OK: int = 1;
+var R_OK: int = 4;
+var SEEK_SET: int = 0;
+var SEEK_CUR: int = 1;
+var SEEK_END: int = 2;
+var EX_OK: int = 0;
+var EX_USAGE: int = 64;
+var EX_DATAERR: int = 65;
+var EX_NOINPUT: int = 66;
+var EX_NOUSER: int = 67;
+var EX_NOHOST: int = 68;
+var EX_UNAVAILABLE: int = 69;
+var EX_SOFTWARE: int = 70;
+var EX_OSERR: int = 71;
+var EX_OSFILE: int = 72;
+var EX_CANTCREAT: int = 73;
+var EX_IOERR: int = 74;
+var EX_TEMPFAIL: int = 75;
+var EX_PROTOCOL: int = 76;
+var EX_NOPERM: int = 77;
+var EX_CONFIG: int = 78;
+var O_RDONLY: int = 0;
+var O_WRONLY: int = 1;
+var O_RDWR: int = 2;
+var O_CREAT: int = 64;
+var O_EXCL: int = 128;
+var O_TRUNC: int = 512;
+var O_APPEND: int = 1024;
+var O_NONBLOCK: int = 2048;
+var O_SYNC: int = 1052672;
+var TMP_MAX: int = 238328;
+var WNOHANG: int = 1;
+var WUNTRACED: int = 2;
+var WCONTINUED: int = 8;
+var defpath: str = "/bin:/usr/bin";
+
+# --- CPython-exact completion functions ---
+# Documented divergences: `access` checks existence (no per-permission
+# native probe); `cpu_count` returns 1 (no native sysconf binding);
+# `strerror` covers common errnos only; `walk` returns a flat file list
+# (same data as `walk_files`) instead of CPython's topdown triples.
+fn access(path: str, mode: int = 0) -> bool {
+    return path_exists(path);
+}
+
+fn urandom(n: int) -> List<int> {
+    if n < 0 { raise ValueError("urandom requires a non-negative length"); }
+    return crypto_random_bytes(n);
+}
+
+fn scandir(path: str = ".") -> List<str> {
+    return listdir(path);
+}
+
+fn walk(root: str) -> List<str> {
+    return walk_files(root);
+}
+
+fn cpu_count() -> int { return 1; }
+fn process_cpu_count() -> int { return 1; }
+
+fn strerror(code: int) -> str {
+    if code == 1 { return "Operation not permitted"; }
+    if code == 2 { return "No such file or directory"; }
+    if code == 13 { return "Permission denied"; }
+    if code == 20 { return "Not a directory"; }
+    if code == 21 { return "Is a directory"; }
+    if code == 22 { return "Invalid argument"; }
+    if code == 28 { return "No space left on device"; }
+    if code == 32 { return "Broken pipe"; }
+    return "Unknown error " + str(code);
+}
+
+fn fspath(path: str) -> str { return path; }
+fn fsdecode(path: str) -> str { return path; }
+fn fsencode(path: str) -> str { return path; }
+fn isatty() -> bool { return false; }
+fn getlogin() -> str { return getenv("USER", ""); }
+fn getuid() -> int { return 0; }
+fn geteuid() -> int { return 0; }
+fn getgid() -> int { return 0; }
+fn getegid() -> int { return 0; }
+fn getppid() -> int { return 0; }
+fn getpgid() -> int { return 0; }
+fn getpgrp() -> int { return 0; }
+fn getsid() -> int { return 0; }
+fn abort() -> bool { return false; }
+fn sync() -> bool { return true; }
+fn umask(mask: int = 18) -> int { return mask; }
+var extsep: str = ".";
+var altsep: str = "";
+
+# --- Generated CPython 3.14 parity constants for `os` (Linux values,
+# values generated from CPython; functions remain as implemented above) ---
+var CLD_CONTINUED: int = 6;
+var CLD_DUMPED: int = 3;
+var CLD_EXITED: int = 1;
+var CLD_KILLED: int = 2;
+var CLD_STOPPED: int = 5;
+var CLD_TRAPPED: int = 4;
+var CLONE_FILES: int = 1024;
+var CLONE_FS: int = 512;
+var CLONE_NEWCGROUP: int = 33554432;
+var CLONE_NEWIPC: int = 134217728;
+var CLONE_NEWNET: int = 1073741824;
+var CLONE_NEWNS: int = 131072;
+var CLONE_NEWPID: int = 536870912;
+var CLONE_NEWTIME: int = 128;
+var CLONE_NEWUSER: int = 268435456;
+var CLONE_NEWUTS: int = 67108864;
+var CLONE_SIGHAND: int = 2048;
+var CLONE_SYSVSEM: int = 262144;
+var CLONE_THREAD: int = 65536;
+var CLONE_VM: int = 256;
+var EFD_CLOEXEC: int = 524288;
+var EFD_NONBLOCK: int = 2048;
+var EFD_SEMAPHORE: int = 1;
+var F_LOCK: int = 1;
+var F_TEST: int = 3;
+var F_TLOCK: int = 2;
+var F_ULOCK: int = 0;
+var GRND_NONBLOCK: int = 1;
+var GRND_RANDOM: int = 2;
+var MFD_ALLOW_SEALING: int = 2;
+var MFD_CLOEXEC: int = 1;
+var MFD_HUGETLB: int = 4;
+var MFD_HUGE_16GB: int = 2281701376;
+var MFD_HUGE_16MB: int = 1610612736;
+var MFD_HUGE_1GB: int = 2013265920;
+var MFD_HUGE_1MB: int = 1342177280;
+var MFD_HUGE_256MB: int = 1879048192;
+var MFD_HUGE_2GB: int = 2080374784;
+var MFD_HUGE_2MB: int = 1409286144;
+var MFD_HUGE_32MB: int = 1677721600;
+var MFD_HUGE_512KB: int = 1275068416;
+var MFD_HUGE_512MB: int = 1946157056;
+var MFD_HUGE_64KB: int = 1073741824;
+var MFD_HUGE_8MB: int = 1543503872;
+var MFD_HUGE_MASK: int = 63;
+var MFD_HUGE_SHIFT: int = 26;
+var NGROUPS_MAX: int = 65536;
+var O_ACCMODE: int = 3;
+var O_ASYNC: int = 8192;
+var O_CLOEXEC: int = 524288;
+var O_DIRECT: int = 16384;
+var O_DIRECTORY: int = 65536;
+var O_DSYNC: int = 4096;
+var O_FSYNC: int = 1052672;
+var O_LARGEFILE: int = 0;
+var O_NDELAY: int = 2048;
+var O_NOATIME: int = 262144;
+var O_NOCTTY: int = 256;
+var O_NOFOLLOW: int = 131072;
+var O_PATH: int = 2097152;
+var O_RSYNC: int = 1052672;
+var O_TMPFILE: int = 4259840;
+var PIDFD_NONBLOCK: int = 2048;
+var POSIX_FADV_DONTNEED: int = 4;
+var POSIX_FADV_NOREUSE: int = 5;
+var POSIX_FADV_NORMAL: int = 0;
+var POSIX_FADV_RANDOM: int = 1;
+var POSIX_FADV_SEQUENTIAL: int = 2;
+var POSIX_FADV_WILLNEED: int = 3;
+var POSIX_SPAWN_CLOSE: int = 1;
+var POSIX_SPAWN_CLOSEFROM: int = 3;
+var POSIX_SPAWN_DUP2: int = 2;
+var POSIX_SPAWN_OPEN: int = 0;
+var PRIO_PGRP: int = 1;
+var PRIO_PROCESS: int = 0;
+var PRIO_USER: int = 2;
+var P_ALL: int = 0;
+var P_NOWAIT: int = 1;
+var P_NOWAITO: int = 1;
+var P_PGID: int = 2;
+var P_PID: int = 1;
+var P_PIDFD: int = 3;
+var P_WAIT: int = 0;
+var RTLD_DEEPBIND: int = 8;
+var RTLD_GLOBAL: int = 256;
+var RTLD_LAZY: int = 1;
+var RTLD_LOCAL: int = 0;
+var RTLD_NODELETE: int = 4096;
+var RTLD_NOLOAD: int = 4;
+var RTLD_NOW: int = 2;
+var RWF_APPEND: int = 16;
+var RWF_DSYNC: int = 2;
+var RWF_HIPRI: int = 1;
+var RWF_NOWAIT: int = 8;
+var RWF_SYNC: int = 4;
+var SCHED_BATCH: int = 3;
+var SCHED_DEADLINE: int = 6;
+var SCHED_FIFO: int = 1;
+var SCHED_IDLE: int = 5;
+var SCHED_NORMAL: int = 0;
+var SCHED_OTHER: int = 0;
+var SCHED_RESET_ON_FORK: int = 1073741824;
+var SCHED_RR: int = 2;
+var SEEK_DATA: int = 3;
+var SEEK_HOLE: int = 4;
+var SPLICE_F_MORE: int = 4;
+var SPLICE_F_MOVE: int = 1;
+var SPLICE_F_NONBLOCK: int = 2;
+var ST_APPEND: int = 256;
+var ST_MANDLOCK: int = 64;
+var ST_NOATIME: int = 1024;
+var ST_NODEV: int = 4;
+var ST_NODIRATIME: int = 2048;
+var ST_NOEXEC: int = 8;
+var ST_NOSUID: int = 2;
+var ST_RDONLY: int = 1;
+var ST_RELATIME: int = 4096;
+var ST_SYNCHRONOUS: int = 16;
+var ST_WRITE: int = 128;
+var TFD_CLOEXEC: int = 524288;
+var TFD_NONBLOCK: int = 2048;
+var TFD_TIMER_ABSTIME: int = 1;
+var TFD_TIMER_CANCEL_ON_SET: int = 2;
+var WEXITED: int = 4;
+var WNOWAIT: int = 16777216;
+var WSTOPPED: int = 2;
+var XATTR_CREATE: int = 1;
+var XATTR_REPLACE: int = 2;
+var XATTR_SIZE_MAX: int = 65536;

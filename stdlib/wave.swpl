@@ -1,0 +1,190 @@
+# WAV audio I/O, modeled on Python's `wave`.
+# Documented divergences: module functions take flattened parameter
+# lists -- `read_wave(path)` returns [nchannels, sampwidth, framerate,
+# nframes] and `get_frames(path)` returns the raw sample bytes (CPython
+# returns a namedtuple and a Wave_read object). Classes Wave_read /
+# Wave_write mirror CPython's param setters/getters.
+
+class Error(Exception) {
+    var msg: str;
+    fn __init__(self, msg: str = "") { self.msg = msg; }
+}
+
+fn _wv_u16(out: List<int>, v: int) -> void {
+    list_append(out, v & 255);
+    list_append(out, (v >> 8) & 255);
+}
+
+fn _wv_u32(out: List<int>, v: int) -> void {
+    list_append(out, v & 255);
+    list_append(out, (v >> 8) & 255);
+    list_append(out, (v >> 16) & 255);
+    list_append(out, (v >> 24) & 255);
+}
+
+fn _wv_rd16(data: List<int>, pos: int) -> int {
+    return (data[pos] & 255) | ((data[pos + 1] & 255) << 8);
+}
+
+fn _wv_rd32(data: List<int>, pos: int) -> int {
+    return (data[pos] & 255) | ((data[pos + 1] & 255) << 8) | ((data[pos + 2] & 255) << 16) | ((data[pos + 3] & 255) << 24);
+}
+
+fn _wv_ascii(out: List<int>, text: str) -> void {
+    var i: int = 0;
+    while i < len(text) { list_append(out, ord(text[i]) & 255); i += 1; }
+}
+
+fn build_wave(channels: int, sampwidth: int, framerate: int, frames: List<int>) -> List<int> {
+    var out: List<int> = [];
+    var block_align: int = channels * sampwidth;
+    var byte_rate: int = framerate * block_align;
+    _wv_ascii(out, "RIFF");
+    _wv_u32(out, 36 + len(frames));
+    _wv_ascii(out, "WAVE");
+    _wv_ascii(out, "fmt ");
+    _wv_u32(out, 16);
+    _wv_u16(out, 1);
+    _wv_u16(out, channels);
+    _wv_u32(out, framerate);
+    _wv_u32(out, byte_rate);
+    _wv_u16(out, block_align);
+    _wv_u16(out, sampwidth * 8);
+    _wv_ascii(out, "data");
+    _wv_u32(out, len(frames));
+    var i: int = 0;
+    while i < len(frames) { list_append(out, frames[i] & 255); i += 1; }
+    return out;
+}
+
+fn write_wave(path: str, channels: int, sampwidth: int, framerate: int, frames: List<int>) -> bool {
+    return file_write_bytes(path, build_wave(channels, sampwidth, framerate, frames));
+}
+
+fn _wv_parse(path: str) -> List<int> {
+    if not file_exists(path) { raise Error("file not found: " + path); }
+    var data: List<int> = file_read_bytes(path);
+    if len(data) < 44 { raise Error("not a WAV file"); }
+    var pos: int = 12;
+    var channels: int = 0;
+    var sampwidth: int = 0;
+    var framerate: int = 0;
+    var frames_len: int = 0;
+    var frames_start: int = 0;
+    while pos + 8 <= len(data) {
+        var id: str = "";
+        var k: int = 0;
+        while k < 4 { id += chr(data[pos + k] & 255); k += 1; }
+        var size: int = _wv_rd32(data, pos + 4);
+        if id == "fmt " {
+            channels = _wv_rd16(data, pos + 10);
+            framerate = _wv_rd32(data, pos + 12);
+            var bits: int = _wv_rd16(data, pos + 22);
+            sampwidth = 0; var _sw: int = bits; while _sw >= 8 { sampwidth += 1; _sw -= 8; }
+            pos += 8 + size;
+            if size % 2 == 1 { pos += 1; }
+        } else if id == "data" {
+            frames_len = size;
+            frames_start = pos + 8;
+            pos = len(data);
+        } else {
+            pos += 8 + size;
+            if size % 2 == 1 { pos += 1; }
+        }
+        if id == "data" { break; }
+    }
+    if frames_start == 0 { raise Error("missing data chunk"); }
+    var frame_size: int = channels * sampwidth;
+    var nframes: int = 0;
+    if frame_size > 0 { var _q: int = 0; var _r: int = frames_len; while _r >= frame_size { _q += 1; _r -= frame_size; } nframes = _q; }
+    return [channels, sampwidth, framerate, nframes, frames_start, frames_len];
+}
+
+fn read_wave(path: str) -> List<int> {
+    var info: List<int> = _wv_parse(path);
+    return [info[0], info[1], info[2], info[3]];
+}
+
+fn get_frames(path: str) -> List<int> {
+    var info: List<int> = _wv_parse(path);
+    var data: List<int> = file_read_bytes(path);
+    var out: List<int> = [];
+    var i: int = 0;
+    while i < info[5] and info[4] + i < len(data) {
+        list_append(out, data[info[4] + i] & 255);
+        i += 1;
+    }
+    return out;
+}
+
+class Wave_write {
+    var _path: str;
+    var _channels: int;
+    var _sampwidth: int;
+    var _framerate: int;
+    var _frames: List<int>;
+
+    fn __init__(self, path: str = "") {
+        self._path = path;
+        self._channels = 1;
+        self._sampwidth = 2;
+        self._framerate = 44100;
+        self._frames = [];
+    }
+
+    fn setnchannels(self, n: int) -> bool { self._channels = n; return true; }
+    fn setsampwidth(self, n: int) -> bool { self._sampwidth = n; return true; }
+    fn setframerate(self, n: int) -> bool { self._framerate = n; return true; }
+
+    fn setparams(self, params: List<int>) -> bool {
+        if len(params) >= 1 { self._channels = params[0]; }
+        if len(params) >= 2 { self._sampwidth = params[1]; }
+        if len(params) >= 3 { self._framerate = params[2]; }
+        return true;
+    }
+
+    fn writeframes(self, frames: List<int>) -> bool {
+        var i: int = 0;
+        while i < len(frames) { list_append(self._frames, frames[i] & 255); i += 1; }
+        return true;
+    }
+
+    fn tell(self) -> int {
+        var fs: int = self._channels * self._sampwidth;
+        if fs == 0 { return 0; }
+        var _n: int = 0; var _r2: int = len(self._frames); while _r2 >= fs { _n += 1; _r2 -= fs; } return _n;
+    }
+
+    fn close(self) -> bool {
+        if len(self._path) == 0 { return false; }
+        return write_wave(self._path, self._channels, self._sampwidth, self._framerate, self._frames);
+    }
+}
+
+class Wave_read {
+    var _path: str;
+    var _info: List<int>;
+    var _frames: List<int>;
+
+    fn __init__(self, path: str) {
+        self._path = path;
+        self._info = _wv_parse(path);
+        self._frames = get_frames(path);
+    }
+
+    fn getparams(self) -> List<int> { return [self._info[0], self._info[1], self._info[2], self._info[3]]; }
+    fn getnchannels(self) -> int { return self._info[0]; }
+    fn getsampwidth(self) -> int { return self._info[1]; }
+    fn getframerate(self) -> int { return self._info[2]; }
+    fn getnframes(self) -> int { return self._info[3]; }
+    fn readframes(self, n: int) -> List<int> {
+        var fs: int = self._info[0] * self._info[1];
+        var want: int = n * fs;
+        var out: List<int> = [];
+        var i: int = 0;
+        while i < want and i < len(self._frames) { list_append(out, self._frames[i]); i += 1; }
+        return out;
+    }
+    fn rewind(self) -> bool { self._frames = get_frames(self._path); return true; }
+    fn close(self) -> bool { return true; }
+}

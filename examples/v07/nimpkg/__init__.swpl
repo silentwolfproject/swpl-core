@@ -1,0 +1,5 @@
+from .sub import greet, Greeter
+
+var pkg_marker: str = "pkg-init";
+
+fn pkg_hello() -> str { return "from-pkg-init"; }

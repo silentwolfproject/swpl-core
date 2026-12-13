@@ -1,0 +1,189 @@
+# Color conversions, modeled on Python's `colorsys` module,
+# implemented entirely in SWPL source.
+#
+# Adaptation rules (the stdlib-wide convention):
+# - Python tuple returns become SWPL `List<float>` in the documented
+#   order: rgb_to_hsv -> [h, s, v]; hsv_to_rgb -> [r, g, b];
+#   rgb_to_hls -> [h, l, s]; hls_to_rgb -> [r, g, b];
+#   rgb_to_yiq -> [y, i, q]; yiq_to_rgb -> [r, g, b].
+# - Inputs are floats in their usual ranges (rgb/hsv components in
+#   0..1, hue a turn in 0..1 as CPython assumes; out-of-range input is
+#   not validated, exactly as CPython does not validate either).
+#
+# Divergences from CPython, deliberately:
+# - This is an independent implementation written from the public
+#   algorithm descriptions (HSV/HLS hue geometry and the NTSC YIQ
+#   transform with its published inverse constants), following the
+#   same formulas and edge cases as CPython's colorsys: achromatic
+#   inputs return hue 0, `hsv_to_rgb` assumes hue in [0, 1], and
+#   `yiq_to_rgb` clamps each channel to [0, 1] while `rgb_to_yiq`
+#   does not clamp.
+#
+# Verified against CPython 3.x colorsys over the probe corpus in
+# examples/v07/stdlib_colorsys_probe.swpl within 1e-9.
+
+var ONE_THIRD: float = 0.3333333333333333;
+var ONE_SIXTH: float = 0.16666666666666666;
+var TWO_THIRD: float = 0.6666666666666666;
+
+fn _colorsys_max3(a: float, b: float, c: float) -> float {
+    var best: float = a;
+    if b > best {
+        best = b;
+    }
+    if c > best {
+        best = c;
+    }
+    return best;
+}
+
+fn _colorsys_min3(a: float, b: float, c: float) -> float {
+    var best: float = a;
+    if b < best {
+        best = b;
+    }
+    if c < best {
+        best = c;
+    }
+    return best;
+}
+
+fn _colorsys_frac(x: float) -> float {
+    return x - float(floor(x));
+}
+
+fn _colorsys_hue(r: float, g: float, b: float, maxc: float, rangec: float) -> float {
+    var rc: float = (maxc - r) / rangec;
+    var gc: float = (maxc - g) / rangec;
+    var bc: float = (maxc - b) / rangec;
+    var h: float = 0.0;
+    if r == maxc {
+        h = bc - gc;
+    } else if g == maxc {
+        h = 2.0 + rc - bc;
+    } else {
+        h = 4.0 + gc - rc;
+    }
+    return _colorsys_frac(h / 6.0);
+}
+
+fn rgb_to_hsv(r: float, g: float, b: float) -> List<float> {
+    var maxc: float = _colorsys_max3(r, g, b);
+    var minc: float = _colorsys_min3(r, g, b);
+    var rangec: float = maxc - minc;
+    if minc == maxc {
+        return [0.0, 0.0, maxc];
+    }
+    var s: float = rangec / maxc;
+    var h: float = _colorsys_hue(r, g, b, maxc, rangec);
+    return [h, s, maxc];
+}
+
+fn hsv_to_rgb(h: float, s: float, v: float) -> List<float> {
+    if s == 0.0 {
+        return [v, v, v];
+    }
+    var scaled: float = h * 6.0;
+    var sector: int = floor(scaled);
+    var f: float = scaled - float(sector);
+    var p: float = v * (1.0 - s);
+    var q: float = v * (1.0 - s * f);
+    var t: float = v * (1.0 - s * (1.0 - f));
+    var i: int = sector % 6;
+    if i == 0 {
+        return [v, t, p];
+    }
+    if i == 1 {
+        return [q, v, p];
+    }
+    if i == 2 {
+        return [p, v, t];
+    }
+    if i == 3 {
+        return [p, q, v];
+    }
+    if i == 4 {
+        return [t, p, v];
+    }
+    return [v, p, q];
+}
+
+fn rgb_to_hls(r: float, g: float, b: float) -> List<float> {
+    var maxc: float = _colorsys_max3(r, g, b);
+    var minc: float = _colorsys_min3(r, g, b);
+    var sumc: float = maxc + minc;
+    var rangec: float = maxc - minc;
+    var lightness: float = sumc / 2.0;
+    if minc == maxc {
+        return [0.0, lightness, 0.0];
+    }
+    var s: float = 0.0;
+    if lightness <= 0.5 {
+        s = rangec / sumc;
+    } else {
+        s = rangec / (2.0 - maxc - minc);
+    }
+    var h: float = _colorsys_hue(r, g, b, maxc, rangec);
+    return [h, lightness, s];
+}
+
+fn _colorsys_v(m1: float, m2: float, hue: float) -> float {
+    var h: float = _colorsys_frac(hue);
+    if h < 1.0 / 6.0 {
+        return m1 + (m2 - m1) * h * 6.0;
+    }
+    if h < 0.5 {
+        return m2;
+    }
+    if h < 2.0 / 3.0 {
+        return m1 + (m2 - m1) * (2.0 / 3.0 - h) * 6.0;
+    }
+    return m1;
+}
+
+fn hls_to_rgb(h: float, lightness: float, s: float) -> List<float> {
+    if s == 0.0 {
+        return [lightness, lightness, lightness];
+    }
+    var m2: float = 0.0;
+    if lightness <= 0.5 {
+        m2 = lightness * (1.0 + s);
+    } else {
+        m2 = lightness + s - lightness * s;
+    }
+    var m1: float = 2.0 * lightness - m2;
+    var third: float = 1.0 / 3.0;
+    return [_colorsys_v(m1, m2, h + third), _colorsys_v(m1, m2, h), _colorsys_v(m1, m2, h - third)];
+}
+
+fn rgb_to_yiq(r: float, g: float, b: float) -> List<float> {
+    var y: float = 0.30 * r + 0.59 * g + 0.11 * b;
+    var i: float = 0.74 * (r - y) - 0.27 * (b - y);
+    var q: float = 0.48 * (r - y) + 0.41 * (b - y);
+    return [y, i, q];
+}
+
+fn yiq_to_rgb(y: float, i: float, q: float) -> List<float> {
+    var r: float = y + 0.9468822170900693 * i + 0.6235565819861433 * q;
+    var g: float = y - 0.27478764629897834 * i - 0.6356910791873801 * q;
+    var b: float = y - 1.1085450346420322 * i + 1.7090069284064666 * q;
+    if r < 0.0 {
+        r = 0.0;
+    }
+    if g < 0.0 {
+        g = 0.0;
+    }
+    if b < 0.0 {
+        b = 0.0;
+    }
+    if r > 1.0 {
+        r = 1.0;
+    }
+    if g > 1.0 {
+        g = 1.0;
+    }
+    if b > 1.0 {
+        b = 1.0;
+    }
+    return [r, g, b];
+}

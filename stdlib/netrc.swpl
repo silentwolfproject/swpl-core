@@ -1,0 +1,128 @@
+# .netrc credentials, modeled on Python's `netrc`.
+# Documented divergences: authenticators() returns a flat
+# [login, password, account] list (CPython: 3-tuple or None; here the
+# login is "" when nothing matches and no default entry exists).
+# Macro definitions (macdef) are skipped, as in CPython's parser state.
+
+class NetrcParseError(Exception) {
+    var msg: str;
+    fn __init__(self, msg: str = "") { self.msg = msg; }
+}
+
+class netrc {
+    var _machines: List<str>;
+    var _logins: List<str>;
+    var _passwords: List<str>;
+    var _accounts: List<str>;
+
+    fn __init__(self, file: str = "") {
+        self._machines = [];
+        self._logins = [];
+        self._passwords = [];
+        self._accounts = [];
+        if len(file) > 0 {
+            if not file_exists(file) { raise NetrcParseError("no such file: " + file); }
+            self._parse(read_text(file));
+        }
+    }
+
+    fn _tokens(self, text: str) -> List<str> {
+        var out: List<str> = [];
+        var lines: List<str> = str_split(text, "\n");
+        var i: int = 0;
+        while i < len(lines) {
+            var line: str = lines[i];
+            var j: int = 0;
+            while j < len(line) and line[j] != "#" {
+                j += 1;
+            }
+            var clean: str = "";
+            var k: int = 0;
+            while k < j { clean += line[k]; k += 1; }
+            var parts: List<str> = str_split(clean, " ");
+            var p: int = 0;
+            while p < len(parts) {
+                if len(parts[p]) > 0 { list_append(out, parts[p]); }
+                p += 1;
+            }
+            i += 1;
+        }
+        return out;
+    }
+
+    fn _parse(self, text: str) {
+        var tokens: List<str> = self._tokens(text);
+        var current: int = -1;
+        var i: int = 0;
+        while i < len(tokens) {
+            var tok: str = tokens[i];
+            if tok == "machine" {
+                if i + 1 >= len(tokens) { raise NetrcParseError("machine without name"); }
+                list_append(self._machines, tokens[i + 1]);
+                list_append(self._logins, "");
+                list_append(self._passwords, "");
+                list_append(self._accounts, "");
+                current = len(self._machines) - 1;
+                i += 2;
+            } else if tok == "default" {
+                list_append(self._machines, "");
+                list_append(self._logins, "");
+                list_append(self._passwords, "");
+                list_append(self._accounts, "");
+                current = len(self._machines) - 1;
+                i += 1;
+            } else if tok == "login" {
+                if current < 0 or i + 1 >= len(tokens) { raise NetrcParseError("login outside machine"); }
+                self._logins[current] = tokens[i + 1];
+                i += 2;
+            } else if tok == "password" {
+                if current < 0 or i + 1 >= len(tokens) { raise NetrcParseError("password outside machine"); }
+                self._passwords[current] = tokens[i + 1];
+                i += 2;
+            } else if tok == "account" {
+                if current < 0 or i + 1 >= len(tokens) { raise NetrcParseError("account outside machine"); }
+                self._accounts[current] = tokens[i + 1];
+                i += 2;
+            } else if tok == "macdef" {
+                i += 2;
+                while i < len(tokens) and len(tokens[i]) > 0 { i += 1; }
+            } else {
+                raise NetrcParseError("unknown keyword: " + tok);
+            }
+        }
+    }
+
+    fn hosts(self) -> List<str> {
+        var out: List<str> = [];
+        var i: int = 0;
+        while i < len(self._machines) {
+            if len(self._machines[i]) > 0 { list_append(out, self._machines[i]); }
+            i += 1;
+        }
+        return out;
+    }
+
+    fn authenticators(self, machine: str) -> List<str> {
+        var i: int = 0;
+        while i < len(self._machines) {
+            if self._machines[i] == machine {
+                return [self._logins[i], self._passwords[i], self._accounts[i]];
+            }
+            i += 1;
+        }
+        var d: int = 0;
+        while d < len(self._machines) {
+            if len(self._machines[d]) == 0 {
+                return [self._logins[d], self._passwords[d], self._accounts[d]];
+            }
+            d += 1;
+        }
+        return ["", "", ""];
+    }
+}
+
+fn parse_netrc_text(text: str) -> netrc {
+    var parsed: netrc = netrc("");
+    parsed._parse(text);
+    return parsed;
+}

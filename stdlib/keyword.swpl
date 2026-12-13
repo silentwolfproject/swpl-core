@@ -1,0 +1,70 @@
+# Keyword list, modeled on Python's `keyword` module, but listing
+# SWPL's own keywords: the words the SWPL lexer reserves (see the
+# keyword match in crates/swpl/src/lexer.rs).
+#
+# Adaptation rules (the stdlib-wide convention):
+# - `kwlist()` mirrors Python's `keyword.kwlist`: a fresh
+#   `List<str>` on every call, sorted the way CPython sorts its
+#   list (capitalised words first, then alphabetical).
+# - `is_keyword(word)` mirrors `keyword.iskeyword`.
+# - `soft_kwlist()` mirrors `keyword.softkwlist`. SWPL's lexer
+#   has NO soft keywords: context-sensitive words such as `match`,
+#   `case`, `type` and `_` are ordinary identifiers in SWPL (no
+#   match statement exists in the lexer/parser), so this returns
+#   an empty list. It is provided so ported code calling the
+#   Python API keeps working.
+#
+# Divergences from CPython, deliberately:
+# - The list is SWPL's, not Python's: SWPL-only words (`fn`, `let`,
+#   `var`, `extern`, `static`) are present, and Python-only words
+#   (`def`, `elif`, `lambda`, `pass`, `is`, `yield`, `global`,
+#   `nonlocal`, `del`, `assert`) are NOT keywords here -- they are
+#   ordinary identifiers as far as the lexer is concerned.
+# - SWPL's lexer accepts both cases for the literal words
+#   (`true`/`True`, `false`/`False`, `none`/`None`), so both
+#   spellings are listed and `is_keyword` accepts both.
+# - The `f`/`r` string prefixes are lexer-contextual, not
+#   keywords, so they are not listed.
+
+fn kwlist() -> List<str> {
+    var result: List<str> = [
+        "False", "None", "True",
+        "and", "as", "async", "await", "break", "class", "continue",
+        "else", "except", "extern", "false", "finally", "fn", "for",
+        "from", "if", "import", "in", "let", "none", "not", "or",
+        "raise", "return", "static", "try", "true", "var", "while",
+        "with"
+    ];
+    return result;
+}
+
+fn is_keyword(word: str) -> bool {
+    var words: List<str> = kwlist();
+    var i: int = 0;
+    while i < len(words) {
+        if words[i] == word {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+# Python-soft-keyword analog: SWPL has none (see header).
+fn soft_kwlist() -> List<str> {
+    var result: List<str> = [];
+    return result;
+}
+
+# Exact CPython spellings (aliases of the SWPL-spelled forms above).
+fn iskeyword(word: str) -> bool { return is_keyword(word); }
+fn softkwlist() -> List<str> { return soft_kwlist(); }
+fn issoftkeyword(word: str) -> bool {
+    var words: List<str> = soft_kwlist();
+    var i: int = 0;
+    while i < len(words) {
+        if words[i] == word { return true; }
+        i += 1;
+    }
+    return false;
+}

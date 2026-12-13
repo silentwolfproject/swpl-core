@@ -1,0 +1,44 @@
+# Web browser control (subset), modeled on Python's `webbrowser`.
+# Documented divergence: SWPL has no OS browser-launch binding, so
+# `open*` functions return false (nothing was opened) instead of raising
+# webbrowser.Error. Registered browser names are kept in memory so
+# register()/get() round-trip like CPython's.
+
+var _registered: List<str> = [];
+
+class WebBrowser {
+    var _name: str;
+
+    fn __init__(self, name: str = "") { self._name = name; }
+    fn get_name(self) -> str { return self._name; }
+    fn open(self, url: str) -> bool { return false; }
+    fn open_new(self, url: str) -> bool { return false; }
+    fn open_new_tab(self, url: str) -> bool { return false; }
+}
+
+class Error {
+    var _message: str;
+    fn __init__(self, message: str = "") { self._message = message; }
+    fn message(self) -> str { return self._message; }
+}
+
+fn register(name: str, klass: str) -> bool {
+    var found: bool = false;
+    var i: int = 0;
+    while i < len(_registered) {
+        if _registered[i] == name { found = true; }
+        i += 1;
+    }
+    if not found { list_append(_registered, name); }
+    return true;
+}
+
+fn get(using_name: str = "") -> WebBrowser { return WebBrowser(using_name); }
+
+fn registered_names() -> List<str> { return _registered; }
+
+fn open(url: str, new_window: int = 0) -> bool { return false; }
+
+fn open_new(url: str) -> bool { return false; }
+
+fn open_new_tab(url: str) -> bool { return false; }

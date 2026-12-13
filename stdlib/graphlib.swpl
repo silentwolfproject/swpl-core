@@ -1,0 +1,125 @@
+# Topological ordering, modeled on Python's `graphlib`.
+# API mirrors CPython: TopologicalSorter.add(node, *predecessors) takes
+# the predecessor list as one List<str> here (no varargs in SWPL);
+# static_order()/get_ready()/done() follow CPython semantics.
+
+class CycleError(Exception) {
+    var msg: str;
+    fn __init__(self, msg: str = "nodes are in a cycle") { self.msg = msg; }
+}
+
+class TopologicalSorter {
+    var _nodes: List<str>;
+    var _preds: List<List<str> >;
+    var _done: List<str>;
+
+    fn __init__(self) {
+        self._nodes = [];
+        self._preds = [];
+        self._done = [];
+    }
+
+    fn _index(self, node: str) -> int {
+        var i: int = 0;
+        while i < len(self._nodes) {
+            if self._nodes[i] == node { return i; }
+            i += 1;
+        }
+        return -1;
+    }
+
+    fn _is_done(self, node: str) -> bool {
+        var i: int = 0;
+        while i < len(self._done) {
+            if self._done[i] == node { return true; }
+            i += 1;
+        }
+        return false;
+    }
+
+    fn add(self, node: str, predecessors: List<str>) -> bool {
+        var idx: int = self._index(node);
+        if idx < 0 {
+            list_append(self._nodes, node);
+            var blank: List<str> = [];
+            list_append(self._preds, blank);
+            idx = len(self._nodes) - 1;
+        }
+        var existing: List<str> = self._preds[idx];
+        var i: int = 0;
+        while i < len(predecessors) {
+            var pred: str = predecessors[i];
+            if self._index(pred) < 0 {
+                list_append(self._nodes, pred);
+                var blank2: List<str> = [];
+                list_append(self._preds, blank2);
+            }
+            var seen: bool = false;
+            var j: int = 0;
+            while j < len(existing) {
+                if existing[j] == pred { seen = true; }
+                j += 1;
+            }
+            if not seen { list_append(existing, pred); }
+            i += 1;
+        }
+        return true;
+    }
+
+    fn prepare(self) -> bool { return true; }
+
+    fn is_active(self) -> bool {
+        return len(self._done) < len(self._nodes);
+    }
+
+    fn get_ready(self) -> List<str> {
+        var out: List<str> = [];
+        var i: int = 0;
+        while i < len(self._nodes) {
+            var node: str = self._nodes[i];
+            if not self._is_done(node) {
+                var ready: bool = true;
+                var preds: List<str> = self._preds[i];
+                var j: int = 0;
+                while j < len(preds) {
+                    if not self._is_done(preds[j]) { ready = false; }
+                    j += 1;
+                }
+                if ready { list_append(out, node); }
+            }
+            i += 1;
+        }
+        return out;
+    }
+
+    fn done(self, node: str) -> bool {
+        if not self._is_done(node) { list_append(self._done, node); }
+        return true;
+    }
+
+    fn static_order(self) -> List<str> {
+        var saved_done: List<str> = [];
+        var i: int = 0;
+        while i < len(self._done) { list_append(saved_done, self._done[i]); i += 1; }
+        self._done = [];
+        var out: List<str> = [];
+        while true {
+            var ready: List<str> = self.get_ready();
+            if len(ready) == 0 {
+                if len(out) < len(self._nodes) {
+                    self._done = saved_done;
+                    raise CycleError("nodes are in a cycle");
+                }
+                break;
+            }
+            var r: int = 0;
+            while r < len(ready) {
+                list_append(out, ready[r]);
+                list_append(self._done, ready[r]);
+                r += 1;
+            }
+        }
+        self._done = saved_done;
+        return out;
+    }
+}

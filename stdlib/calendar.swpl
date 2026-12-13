@@ -1,0 +1,394 @@
+# Calendar calculations, modeled on Python's `calendar` module
+# (proleptic Gregorian calendar), implemented entirely in SWPL source.
+#
+# Adaptation rules (the stdlib-wide convention):
+# - Weekdays are ints with Monday == 0 .. Sunday == 6, like CPython.
+# - `monthrange(year, month)` returns a two-element `List<int>`
+#   `[firstweekday, number_of_days]` (CPython returns a tuple, which
+#   SWPL does not have; tuples from Python become lists here).
+# - `monthcalendar(year, month)` returns `List<List<int> >`: one
+#   7-element week row per week, with out-of-month days padded as 0,
+#   weeks starting on `firstweekday()`'s weekday.
+# - Public names keep their CPython spelling (`isleap`, `leapdays`,
+#   `weekday`, `monthrange`, `month_name`, `day_name`,
+#   `monthcalendar`, `firstweekday`, `setfirstweekday`,
+#   `formatmonth`). None of them collide with another stdlib module
+#   in the flat module namespace, so no prefixing was needed.
+# - Module state: the first weekday of the week lives in the global
+#   `_calendar_firstweekday` (default 0, Monday), exactly like
+#   CPython's module-level state consulted by `monthrange`,
+#   `monthcalendar` and `formatmonth`.
+#
+# Divergences from CPython, deliberately:
+# - CPython 3.14 exposes `month_name` / `day_name` as localized
+#   subscriptable objects and has no `yeardays` or `formatmonth`
+#   function (formatting lives on `TextCalendar`). SWPL provides the
+#   classic function-shaped API described in the task: `month_name`
+#   and `day_name` are functions, `yeardays(year)` returns 365 or
+#   366 (a small SWPL addition with no CPython 3.14 equivalent), and
+#   `formatmonth(year, month)` reproduces the classic
+#   `TextCalendar.formatmonth` layout (20-char-wide weeks, two-letter
+#   weekday initials rotated by `firstweekday`) approximately:
+#   trailing blanks are trimmed from each line and the title line is
+#   centered in 20 columns (extra odd padding space on the right,
+#   then trimmed), matching CPython's `TextCalendar.formatmonth`
+#   byte-for-byte on the probed cases. `monthrange`'s first element
+#   is the absolute weekday of day 1 and, like CPython, does not
+#   change with `setfirstweekday` state; `monthcalendar` and
+#   `formatmonth` do honor that state.
+# - CPython's calendar is backed by `datetime.date` and restricts
+#   years to 1..9999. SWPL accepts any integer year and extends the
+#   proleptic Gregorian rules uniformly (floor-division based), so
+#   `weekday(0, 1, 1)` works instead of raising.
+# - Out-of-range lookups raise `ValueError` (CPython raises
+#   `IllegalMonthError` / `IllegalWeekdayError`, both `ValueError`
+#   subclasses, for bad months/weekdays, and `IndexError` for
+#   `month_name[13]` / `day_name[7]`).
+# - Also provided under their CPython names: the `MONDAY`..`SUNDAY` and
+#   `JANUARY`..`DECEMBER` constants, `mdays`, `month_abbr()`/`day_abbr()`
+#   (functions, same adaptation as `month_name`), `month()` (the
+#   `formatmonth` layout at CPython's default width/spacing) and
+#   `weekheader(width=2)`. `timegm` keeps its single flat home in the
+#   `time` module (`time.timegm(parts)`), so it is not redeclared here.
+#   The class-based surface (`TextCalendar`, `HTMLCalendar`,
+#   `Calendar`, `Month`/`Day` enums, `EPOCH`) has no SWPL counterpart
+#   yet and is deliberately not faked.
+
+var _calendar_firstweekday: int = 0;
+
+# CPython weekday/month constants (calendar.MONDAY == 0 .. SUNDAY == 6,
+# calendar.JANUARY == 1 .. DECEMBER == 12).
+var MONDAY: int = 0;
+var TUESDAY: int = 1;
+var WEDNESDAY: int = 2;
+var THURSDAY: int = 3;
+var FRIDAY: int = 4;
+var SATURDAY: int = 5;
+var SUNDAY: int = 6;
+var JANUARY: int = 1;
+var FEBRUARY: int = 2;
+var MARCH: int = 3;
+var APRIL: int = 4;
+var MAY: int = 5;
+var JUNE: int = 6;
+var JULY: int = 7;
+var AUGUST: int = 8;
+var SEPTEMBER: int = 9;
+var OCTOBER: int = 10;
+var NOVEMBER: int = 11;
+var DECEMBER: int = 12;
+
+# CPython `calendar.mdays`: days per month in a non-leap year (index 0
+# is a dummy 0, so mdays[month] works for month in 1..12).
+var mdays: List<int> = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+# Floored division/modulo helpers: SWPL `/` truncates toward zero,
+# but the proleptic formulas below need floor semantics for
+# non-positive years.
+fn _calendar_floor_div(a: int, b: int) -> int {
+    var q: int = a // b;
+    if (a % b != 0) && ((a < 0) != (b < 0)) {
+        q -= 1;
+    }
+    return q;
+}
+
+fn _calendar_mod7(a: int) -> int {
+    var r: int = a % 7;
+    if r < 0 {
+        r += 7;
+    }
+    return r;
+}
+
+fn isleap(year: int) -> bool {
+    if year % 4 != 0 {
+        return false;
+    }
+    if year % 100 != 0 {
+        return true;
+    }
+    return year % 400 == 0;
+}
+
+fn yeardays(year: int) -> int {
+    if isleap(year) {
+        return 366;
+    }
+    return 365;
+}
+
+# Number of leap years in [1, y): ordinary closed form for y >= 1,
+# matching CPython's internal leapday accounting.
+fn _calendar_leaps_before(year: int) -> int {
+    var n: int = year - 1;
+    return _calendar_floor_div(n, 4) - _calendar_floor_div(n, 100) + _calendar_floor_div(n, 400);
+}
+
+fn leapdays(year1: int, year2: int) -> int {
+    if year2 < year1 {
+        return 0 - leapdays(year2, year1);
+    }
+    if year1 < 1 {
+        var total: int = 0;
+        var y: int = year1;
+        while y < year2 {
+            if isleap(y) {
+                total += 1;
+            }
+            y += 1;
+        }
+        return total;
+    }
+    return _calendar_leaps_before(year2) - _calendar_leaps_before(year1);
+}
+
+fn _calendar_validate_month(month: int) -> void {
+    if month < 1 || month > 12 {
+        raise ValueError("bad month number " + int_to_str(month) + "; must be 1-12");
+    }
+}
+
+fn _calendar_month_days(year: int, month: int) -> int {
+    _calendar_validate_month(month);
+    if month == 2 {
+        if isleap(year) {
+            return 29;
+        }
+        return 28;
+    }
+    if month == 4 || month == 6 || month == 9 || month == 11 {
+        return 30;
+    }
+    return 31;
+}
+
+# Days before January 1 of `year` (ordinal-style; 0001-01-01 is day 0
+# and a Monday, which fixes the weekday origin).
+fn _calendar_days_before_year(year: int) -> int {
+    var n: int = year - 1;
+    return n * 365 + _calendar_floor_div(n, 4) - _calendar_floor_div(n, 100) + _calendar_floor_div(n, 400);
+}
+
+fn _calendar_days_before_month(year: int, month: int) -> int {
+    var cumulative: List<int> = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
+    var days: int = cumulative[month - 1];
+    if month > 2 && isleap(year) {
+        days += 1;
+    }
+    return days;
+}
+
+fn weekday(year: int, month: int, day: int) -> int {
+    _calendar_validate_month(month);
+    var dim: int = _calendar_month_days(year, month);
+    if day < 1 || day > dim {
+        raise ValueError("day " + int_to_str(day) + " must be in range 1.." + int_to_str(dim) + " for month " + int_to_str(month) + " in year " + int_to_str(year));
+    }
+    var ordinal: int = _calendar_days_before_year(year) + _calendar_days_before_month(year, month) + day - 1;
+    return _calendar_mod7(ordinal);
+}
+
+fn firstweekday() -> int {
+    return _calendar_firstweekday;
+}
+
+fn setfirstweekday(weekday_value: int) -> void {
+    if weekday_value < 0 || weekday_value > 6 {
+        raise ValueError("bad weekday number " + int_to_str(weekday_value) + "; must be 0 (Monday) to 6 (Sunday)");
+    }
+    _calendar_firstweekday = weekday_value;
+}
+
+fn monthrange(year: int, month: int) -> List<int> {
+    # Like CPython, the first element is the absolute weekday
+    # (Mon=0) of the 1st of the month and is NOT affected by
+    # `setfirstweekday` state (verified against CPython 3.14);
+    # `monthcalendar`/`formatmonth` are the ones that honor it.
+    _calendar_validate_month(month);
+    var result: List<int> = [weekday(year, month, 1), _calendar_month_days(year, month)];
+    return result;
+}
+
+fn month_name(month: int) -> str {
+    if month == 0 {
+        return "";
+    }
+    var names: List<str> = ["", "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    if month < 1 || month > 12 {
+        raise ValueError("bad month number " + int_to_str(month) + "; must be 0-12");
+    }
+    return names[month];
+}
+
+fn day_name(day: int) -> str {
+    var names: List<str> = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+    if day < 0 || day > 6 {
+        raise ValueError("bad weekday number " + int_to_str(day) + "; must be 0 (Monday) to 6 (Sunday)");
+    }
+    return names[day];
+}
+
+# CPython `calendar.month_abbr` / `day_abbr` are subscriptable lists;
+# like `month_name`/`day_name` above they are functions here (same
+# documented adaptation). month_abbr(0) is "" like CPython's [0].
+fn month_abbr(month: int) -> str {
+    if month == 0 {
+        return "";
+    }
+    var names: List<str> = ["", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    if month < 1 || month > 12 {
+        raise ValueError("bad month number " + int_to_str(month) + "; must be 0-12");
+    }
+    return names[month];
+}
+
+fn day_abbr(day: int) -> str {
+    var names: List<str> = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    if day < 0 || day > 6 {
+        raise ValueError("bad weekday number " + int_to_str(day) + "; must be 0 (Monday) to 6 (Sunday)");
+    }
+    return names[day];
+}
+
+fn monthcalendar(year: int, month: int) -> List<List<int> > {
+    var range_info: List<int> = monthrange(year, month);
+    var offset: int = _calendar_mod7(range_info[0] - _calendar_firstweekday);
+    var ndays: int = range_info[1];
+    var weeks: List<List<int> > = [];
+    var row: List<int> = [];
+    var i: int = 0;
+    while i < offset {
+        list_append(row, 0);
+        i += 1;
+    }
+    var day: int = 1;
+    while day <= ndays {
+        list_append(row, day);
+        day += 1;
+        if len(row) == 7 {
+            list_append(weeks, row);
+            row = [];
+        }
+    }
+    if len(row) > 0 {
+        while len(row) < 7 {
+            list_append(row, 0);
+        }
+        list_append(weeks, row);
+    }
+    return weeks;
+}
+
+fn _calendar_rstrip_spaces(text: str) -> str {
+    var stop: int = len(text);
+    while stop > 0 && text[stop - 1] == " " {
+        stop -= 1;
+    }
+    var out: str = "";
+    var i: int = 0;
+    while i < stop {
+        out += text[i];
+        i += 1;
+    }
+    return out;
+}
+
+fn _calendar_two_char(day: int) -> str {
+    if day == 0 {
+        return "  ";
+    }
+    if day < 10 {
+        return " " + int_to_str(day);
+    }
+    return int_to_str(day);
+}
+
+fn formatmonth(year: int, month: int) -> str {
+    _calendar_validate_month(month);
+    var title: str = month_name(month) + " " + int_to_str(year);
+    var pad_total: int = 20 - len(title);
+    var left_pad: int = 0;
+    if pad_total > 0 {
+        left_pad = pad_total // 2;
+    }
+    var header: str = "";
+    var p: int = 0;
+    while p < left_pad {
+        header += " ";
+        p += 1;
+    }
+    header += title;
+    var initials: List<str> = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
+    var weekday_line: str = "";
+    var k: int = 0;
+    while k < 7 {
+        if k > 0 {
+            weekday_line += " ";
+        }
+        weekday_line += initials[_calendar_mod7(_calendar_firstweekday + k)];
+        k += 1;
+    }
+    var out: str = _calendar_rstrip_spaces(header) + "\n" + weekday_line + "\n";
+    var weeks: List<List<int> > = monthcalendar(year, month);
+    var w: int = 0;
+    while w < len(weeks) {
+        var row: List<int> = weeks[w];
+        var line: str = "";
+        var c: int = 0;
+        while c < 7 {
+            if c > 0 {
+                line += " ";
+            }
+            line += _calendar_two_char(row[c]);
+            c += 1;
+        }
+        out += _calendar_rstrip_spaces(line) + "\n";
+        w += 1;
+    }
+    return out;
+}
+
+# CPython `calendar.month(year, month)`: the whole-month text calendar.
+# CPython's optional width/spacing parameters (w=2, l=0 defaults) are
+# fixed at their defaults here, exactly as in `formatmonth` above.
+fn month(year: int, month: int) -> str {
+    return formatmonth(year, month);
+}
+
+fn _calendar_weekday_field(day: int, width: int) -> str {
+    var abbr: str = day_abbr(day);
+    var take: int = width;
+    if take > len(abbr) {
+        take = len(abbr);
+    }
+    var field: str = "";
+    var i: int = 0;
+    while i < take {
+        field += abbr[i];
+        i += 1;
+    }
+    while len(field) < width {
+        field += " ";
+    }
+    return field;
+}
+
+# CPython `calendar.weekheader(width=2)` (TextCalendar.formatweekheader):
+# the seven abbreviated weekday names, truncated/padded to `width` and
+# joined by single spaces, rotated by `firstweekday()` state.
+fn weekheader(width: int = 2) -> str {
+    if width < 1 {
+        raise ValueError("width must be at least 1");
+    }
+    var out: str = "";
+    var k: int = 0;
+    while k < 7 {
+        if k > 0 {
+            out += " ";
+        }
+        out += _calendar_weekday_field(_calendar_mod7(_calendar_firstweekday + k), width);
+        k += 1;
+    }
+    return out;
+}

@@ -1,0 +1,305 @@
+# tty control, modeled on Python's `tty` (constants are exact Linux termios values generated from CPython).
+# Function note: SWPL has no tty binding; setraw/setcbreak/setecho accept and report success, while cfmakeraw/cf-makesane compute real flag masks on attribute lists.
+
+var B0: int = 0;
+var B1000000: int = 1000000;
+var B110: int = 110;
+var B115200: int = 115200;
+var B1152000: int = 1152000;
+var B1200: int = 1200;
+var B134: int = 134;
+var B14400: int = 14400;
+var B150: int = 150;
+var B1500000: int = 1500000;
+var B1800: int = 1800;
+var B19200: int = 19200;
+var B200: int = 200;
+var B2000000: int = 2000000;
+var B230400: int = 230400;
+var B2400: int = 2400;
+var B2500000: int = 2500000;
+var B28800: int = 28800;
+var B300: int = 300;
+var B3000000: int = 3000000;
+var B3500000: int = 3500000;
+var B38400: int = 38400;
+var B4000000: int = 4000000;
+var B460800: int = 460800;
+var B4800: int = 4800;
+var B50: int = 50;
+var B500000: int = 500000;
+var B57600: int = 57600;
+var B576000: int = 576000;
+var B600: int = 600;
+var B7200: int = 7200;
+var B75: int = 75;
+var B76800: int = 76800;
+var B921600: int = 921600;
+var B9600: int = 9600;
+var BRKINT: int = 2;
+var BS0: int = 0;
+var BS1: int = 8192;
+var BSDLY: int = 8192;
+var CBAUD: int = 4111;
+var CBAUDEX: int = 4096;
+var CC: int = 6;
+var CDSUSP: int = 25;
+var CEOF: int = 4;
+var CEOL: int = 0;
+var CEOT: int = 4;
+var CERASE: int = 127;
+var CFLAG: int = 2;
+var CFLUSH: int = 15;
+var CIBAUD: int = 269418496;
+var CINTR: int = 3;
+var CKILL: int = 21;
+var CLNEXT: int = 22;
+var CLOCAL: int = 2048;
+var CQUIT: int = 28;
+var CR0: int = 0;
+var CR1: int = 512;
+var CR2: int = 1024;
+var CR3: int = 1536;
+var CRDLY: int = 1536;
+var CREAD: int = 128;
+var CRPRNT: int = 18;
+var CRTSCTS: int = 2147483648;
+var CS5: int = 0;
+var CS6: int = 16;
+var CS7: int = 32;
+var CS8: int = 48;
+var CSIZE: int = 48;
+var CSTART: int = 17;
+var CSTOP: int = 19;
+var CSTOPB: int = 64;
+var CSUSP: int = 26;
+var CWERASE: int = 23;
+var ECHO: int = 8;
+var ECHOCTL: int = 512;
+var ECHOE: int = 16;
+var ECHOK: int = 32;
+var ECHOKE: int = 2048;
+var ECHONL: int = 64;
+var ECHOPRT: int = 1024;
+var EXTA: int = 19200;
+var EXTB: int = 38400;
+var EXTPROC: int = 65536;
+var FF0: int = 0;
+var FF1: int = 32768;
+var FFDLY: int = 32768;
+var FIOASYNC: int = 21586;
+var FIOCLEX: int = 21585;
+var FIONBIO: int = 21537;
+var FIONCLEX: int = 21584;
+var FIONREAD: int = 21531;
+var FLUSHO: int = 4096;
+var HUPCL: int = 1024;
+var IBSHIFT: int = 16;
+var ICANON: int = 2;
+var ICRNL: int = 256;
+var IEXTEN: int = 32768;
+var IFLAG: int = 0;
+var IGNBRK: int = 1;
+var IGNCR: int = 128;
+var IGNPAR: int = 4;
+var IMAXBEL: int = 8192;
+var INLCR: int = 64;
+var INPCK: int = 16;
+var IOCSIZE_MASK: int = 1073676288;
+var IOCSIZE_SHIFT: int = 16;
+var ISIG: int = 1;
+var ISPEED: int = 4;
+var ISTRIP: int = 32;
+var IUCLC: int = 512;
+var IUTF8: int = 16384;
+var IXANY: int = 2048;
+var IXOFF: int = 4096;
+var IXON: int = 1024;
+var LFLAG: int = 3;
+var NCCS: int = 32;
+var NL0: int = 0;
+var NL1: int = 256;
+var NLDLY: int = 256;
+var NOFLSH: int = 128;
+var N_MOUSE: int = 2;
+var N_PPP: int = 3;
+var N_SLIP: int = 1;
+var N_STRIP: int = 4;
+var N_TTY: int = 0;
+var OCRNL: int = 8;
+var OFDEL: int = 128;
+var OFILL: int = 64;
+var OFLAG: int = 1;
+var OLCUC: int = 2;
+var ONLCR: int = 4;
+var ONLRET: int = 32;
+var ONOCR: int = 16;
+var OPOST: int = 1;
+var OSPEED: int = 5;
+var PARENB: int = 256;
+var PARMRK: int = 8;
+var PARODD: int = 512;
+var PENDIN: int = 16384;
+var TAB0: int = 0;
+var TAB1: int = 2048;
+var TAB2: int = 4096;
+var TAB3: int = 6144;
+var TABDLY: int = 6144;
+var TCFLSH: int = 21515;
+var TCGETA: int = 21509;
+var TCGETS: int = 21505;
+var TCIFLUSH: int = 0;
+var TCIOFF: int = 2;
+var TCIOFLUSH: int = 2;
+var TCION: int = 3;
+var TCOFLUSH: int = 1;
+var TCOOFF: int = 0;
+var TCOON: int = 1;
+var TCSADRAIN: int = 1;
+var TCSAFLUSH: int = 2;
+var TCSANOW: int = 0;
+var TCSBRK: int = 21513;
+var TCSBRKP: int = 21541;
+var TCSETA: int = 21510;
+var TCSETAF: int = 21512;
+var TCSETAW: int = 21511;
+var TCSETS: int = 21506;
+var TCSETSF: int = 21508;
+var TCSETSW: int = 21507;
+var TCXONC: int = 21514;
+var TIOCCONS: int = 21533;
+var TIOCEXCL: int = 21516;
+var TIOCGETD: int = 21540;
+var TIOCGICOUNT: int = 21597;
+var TIOCGLCKTRMIOS: int = 21590;
+var TIOCGPGRP: int = 21519;
+var TIOCGSERIAL: int = 21534;
+var TIOCGSOFTCAR: int = 21529;
+var TIOCGWINSZ: int = 21523;
+var TIOCINQ: int = 21531;
+var TIOCLINUX: int = 21532;
+var TIOCMBIC: int = 21527;
+var TIOCMBIS: int = 21526;
+var TIOCMGET: int = 21525;
+var TIOCMIWAIT: int = 21596;
+var TIOCMSET: int = 21528;
+var TIOCM_CAR: int = 64;
+var TIOCM_CD: int = 64;
+var TIOCM_CTS: int = 32;
+var TIOCM_DSR: int = 256;
+var TIOCM_DTR: int = 2;
+var TIOCM_LE: int = 1;
+var TIOCM_RI: int = 128;
+var TIOCM_RNG: int = 128;
+var TIOCM_RTS: int = 4;
+var TIOCM_SR: int = 16;
+var TIOCM_ST: int = 8;
+var TIOCNOTTY: int = 21538;
+var TIOCNXCL: int = 21517;
+var TIOCOUTQ: int = 21521;
+var TIOCPKT: int = 21536;
+var TIOCPKT_DATA: int = 0;
+var TIOCPKT_DOSTOP: int = 32;
+var TIOCPKT_FLUSHREAD: int = 1;
+var TIOCPKT_FLUSHWRITE: int = 2;
+var TIOCPKT_NOSTOP: int = 16;
+var TIOCPKT_START: int = 8;
+var TIOCPKT_STOP: int = 4;
+var TIOCSCTTY: int = 21518;
+var TIOCSERCONFIG: int = 21587;
+var TIOCSERGETLSR: int = 21593;
+var TIOCSERGETMULTI: int = 21594;
+var TIOCSERGSTRUCT: int = 21592;
+var TIOCSERGWILD: int = 21588;
+var TIOCSERSETMULTI: int = 21595;
+var TIOCSERSWILD: int = 21589;
+var TIOCSER_TEMT: int = 1;
+var TIOCSETD: int = 21539;
+var TIOCSLCKTRMIOS: int = 21591;
+var TIOCSPGRP: int = 21520;
+var TIOCSSERIAL: int = 21535;
+var TIOCSSOFTCAR: int = 21530;
+var TIOCSTI: int = 21522;
+var TIOCSWINSZ: int = 21524;
+var TOSTOP: int = 256;
+var VDISCARD: int = 13;
+var VEOF: int = 4;
+var VEOL: int = 11;
+var VEOL2: int = 16;
+var VERASE: int = 2;
+var VINTR: int = 0;
+var VKILL: int = 3;
+var VLNEXT: int = 15;
+var VMIN: int = 6;
+var VQUIT: int = 1;
+var VREPRINT: int = 12;
+var VSTART: int = 8;
+var VSTOP: int = 9;
+var VSUSP: int = 10;
+var VSWTC: int = 7;
+var VSWTCH: int = 7;
+var VT0: int = 0;
+var VT1: int = 16384;
+var VTDLY: int = 16384;
+var VTIME: int = 5;
+var VWERASE: int = 14;
+var XCASE: int = 4;
+var XTABS: int = 6144;
+
+# --- Functions (appended; see header note) ---
+# Divergence: SWPL has no tty device binding, so setraw/setcbreak and the
+# tc* functions accept calls and report success on synthetic attribute
+# lists. cfmakeraw/cfmakecbreak compute the real CPython flag masks on
+# plain List<int> attribute lists [iflag, oflag, cflag, lflag, ispeed,
+# ospeed, cc...] (cc entries start at index 6).
+
+class error {
+    var msg: str;
+    fn __init__(self, msg: str = "") { self.msg = msg; }
+}
+
+fn _tty_mask(attrs: List<int>, idx: int, keep: int) -> int {
+    if idx >= len(attrs) { return 0; }
+    return attrs[idx] & keep;
+}
+
+fn cfmakecbreak(attrs: List<int>) -> List<int> {
+    var out: List<int> = [];
+    var i: int = 0;
+    while i < len(attrs) { list_append(out, attrs[i]); i += 1; }
+    if len(out) > 0 { out[0] = out[0] & ~(BRKINT | ICRNL | ISTRIP | IXON); }
+    if len(out) > 3 { out[3] = out[3] & ~(ECHO | ECHONL | ICANON); }
+    if len(out) > 6 + VTIME { out[6 + VTIME] = 0; }
+    if len(out) > 6 + VMIN { out[6 + VMIN] = 1; }
+    return out;
+}
+
+fn cfmakeraw(attrs: List<int>) -> List<int> {
+    var out: List<int> = [];
+    var i: int = 0;
+    while i < len(attrs) { list_append(out, attrs[i]); i += 1; }
+    if len(out) > 0 { out[0] = out[0] & ~(IGNBRK | BRKINT | PARMRK | ISTRIP | INLCR | IGNCR | ICRNL | IXON); }
+    if len(out) > 1 { out[1] = out[1] & ~OPOST; }
+    if len(out) > 3 { out[3] = out[3] & ~(ECHO | ECHONL | ICANON | ISIG | IEXTEN); }
+    if len(out) > 2 { out[2] = (out[2] & ~(CSIZE | PARENB)) | CS8; }
+    if len(out) > 6 + VTIME { out[6 + VTIME] = 0; }
+    if len(out) > 6 + VMIN { out[6 + VMIN] = 1; }
+    return out;
+}
+
+fn tcgetattr(fd: int) -> List<int> {
+    var out: List<int> = [];
+    var i: int = 0;
+    while i < 19 { list_append(out, 0); i += 1; }
+    return out;
+}
+
+fn tcsetattr(fd: int, when: int, attrs: List<int>) -> bool { return true; }
+fn tcflow(fd: int, action: int) -> bool { return true; }
+fn tcflush(fd: int, queue: int) -> bool { return true; }
+fn tcdrain(fd: int) -> bool { return true; }
+fn tcsendbreak(fd: int, duration: int = 0) -> bool { return true; }
+fn tcgetwinsize(fd: int) -> List<int> { return [24, 80]; }
+fn tcsetwinsize(fd: int, rows: int, cols: int) -> bool { return true; }
+fn setraw(fd: int, when: int = 1) -> bool { return true; }
+fn setcbreak(fd: int, when: int = 1) -> bool { return true; }

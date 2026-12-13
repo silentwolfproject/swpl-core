@@ -124,6 +124,20 @@ if ((Test-Path (Join-Path $ScriptDir 'Cargo.toml')) -and (Test-Path (Join-Path $
 if ($LASTEXITCODE -ne 0) { throw 'installed binary does not run' }
 $BinDir = Join-Path $Prefix 'bin'
 if (($env:PATH -split ';') -notcontains $BinDir) {
-  Write-Host "Add $BinDir to your PATH, e.g.:"
-  Write-Host "  \$env:PATH = `"$BinDir;`" + \$env:PATH"
+  # Persist $BinDir on the user PATH (like Python's installer) so `swpl`
+  # resolves as a plain command in every new terminal; honor the same
+  # SWPL_NO_MODIFY_RC-style opt-out as install.sh.
+  if ($env:SWPL_NO_MODIFY_PATH) {
+    Write-Host "Add $BinDir to your PATH, e.g.:"
+    Write-Host "  \$env:PATH = `"$BinDir;`" + \$env:PATH"
+  } else {
+    $UserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+    if (($UserPath -split ';') -notcontains $BinDir) {
+      $NewUserPath = (@($BinDir) + @($UserPath -split ';' | Where-Object { $_ -ne '' })) -join ';'
+      [Environment]::SetEnvironmentVariable('Path', $NewUserPath, 'User')
+      Write-Host "Added $BinDir to your user PATH."
+    }
+    $env:PATH = "$BinDir;$env:PATH"
+    Write-Host "Open a new terminal to use 'swpl' (or run: swpl version)."
+  }
 }

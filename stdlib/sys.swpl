@@ -53,3 +53,20 @@ fn exit_with(code: int) -> void {
 fn exit(code: int) -> void {
     sys_exit(code);
 }
+
+# --- Generated CPython 3.14 parity constants for `sys` (Linux values,
+# values generated from CPython; functions remain as implemented above) ---
+var abiflags: str = "";
+var api_version: int = 1013;
+var base_exec_prefix: str = "/usr";
+var base_prefix: str = "/usr";
+var copyright: str = "Copyright (c) 2001 Python Software Foundation.\nAll Rights Reserved.\n\nCopyright (c) 2000 BeOpen.com.\nAll Rights Reserved.\n\nCopyright (c) 1995-2001 Corporation for National Research Initiatives.\nAll Rights Reserved.\n\nCopyright (c) 1991-1995 Stichting Mathematisch Centrum, Amsterdam.\nAll Rights Reserved.";
+var exec_prefix: str = "/usr";
+var executable: str = "/usr/bin/python3";
+var float_repr_style: str = "short";
+var hexversion: int = 51251952;
+var maxunicode: int = 1114111;
+var orig_argv: List<str> = ["/usr/bin/python3", "-c", "\nimport importlib, json, sys\nm=importlib.import_module(sys.argv[1])\nout={}\nfor n in dir(m):\n    if n.startswith('_'): continue\n    try: v=getattr(m,n)\n    except Exception: continue\n    if isinstance(v,bool): continue\n    if isinstance(v,int): out[n]=(\"int\",v)\n    elif isinstance(v,str): out[n]=(\"str\",v)\n    elif isinstance(v,list) and v and all(isinstance(x,str) for x in v): out[n]=(\"list_str\",v)\n    elif isinstance(v,float): out[n]=(\"float\",v)\nprint(json.dumps(out))\n", "sys"];
+var path: List<str> = ["", "/usr/lib/python314.zip", "/usr/lib/python3.14", "/usr/lib/python3.14/lib-dynload", "/home/juanhulu/.local/lib/python3.14/site-packages", "/usr/lib/python3.14/site-packages"];
+var platlibdir: str = "lib";
+var prefix: str = "/usr";

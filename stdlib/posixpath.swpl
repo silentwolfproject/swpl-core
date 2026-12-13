@@ -1,0 +1,309 @@
+# POSIX path manipulation, modeled on Python's `posixpath`.
+# Documented divergences (SWPL typing / no stat bindings):
+# - tuple returns are flattened List<str>: split -> [head, tail],
+#   splitext -> [root, ext], splitdrive -> [drive, path];
+# - `join` takes two components (use `join_all` for many);
+# - `realpath` is normpath(abspath(...)) -- symlinks are not resolved;
+# - getmtime/getatime/getctime return 0.0 (no stat-time native);
+# - samefile/islink compare strings (islink always false).
+
+var sep: str = "/";
+var altsep: str = "";
+var curdir: str = ".";
+var pardir: str = "..";
+var extsep: str = ".";
+var pathsep: str = ":";
+var defpath: str = "/bin:/usr/bin";
+var devnull: str = "/dev/null";
+
+fn _pp_is_alpha(ch: str) -> bool {
+    return (ch >= "a" and ch <= "z") or (ch >= "A" and ch <= "Z") or (ch >= "0" and ch <= "9") or ch == "_";
+}
+
+fn _pp_cwd() -> str {
+    var pwd: str = env_get("PWD");
+    if len(pwd) == 0 { return "."; }
+    return pwd;
+}
+
+fn isabs(path: str) -> bool {
+    return len(path) > 0 and path[0] == "/";
+}
+
+fn join(a: str, b: str) -> str {
+    if len(a) == 0 { return b; }
+    if isabs(b) { return b; }
+    if a[len(a) - 1] == "/" { return a + b; }
+    return a + "/" + b;
+}
+
+fn join_all(parts: List<str>) -> str {
+    var out: str = "";
+    var i: int = 0;
+    while i < len(parts) {
+        out = join(out, parts[i]);
+        i += 1;
+    }
+    return out;
+}
+
+fn basename(path: str) -> str {
+    var parts: List<str> = split_path(path);
+    return parts[1];
+}
+
+fn dirname(path: str) -> str {
+    var parts: List<str> = split_path(path);
+    return parts[0];
+}
+
+fn split_path(path: str) -> List<str> {
+    var i: int = len(path) - 1;
+    while i >= 0 and path[i] == "/" { i -= 1; }
+    if i < 0 { return ["/", ""]; }
+    var j: int = i;
+    while j >= 0 and path[j] != "/" { j -= 1; }
+    var head: str = "";
+    var k: int = 0;
+    while k <= j { head += path[k]; k += 1; }
+    var tail: str = "";
+    var m: int = j + 1;
+    while m <= i { tail += path[m]; m += 1; }
+    return [head, tail];
+}
+
+fn splitdrive(path: str) -> List<str> {
+    return ["", path];
+}
+
+fn split(path: str) -> List<str> {
+    if len(path) == 0 { return ["", ""]; }
+    return split_path(path);
+}
+
+fn splitroot(path: str) -> List<str> {
+    if len(path) > 0 and path[0] == "/" {
+        var rest: str = "";
+        var i: int = 1;
+        while i < len(path) { rest += path[i]; i += 1; }
+        return ["", "/", rest];
+    }
+    return ["", "", path];
+}
+
+fn normcase(path: str) -> str {
+    return path;
+}
+
+fn isdevdrive(path: str) -> bool {
+    return false;
+}
+
+fn splitext(path: str) -> List<str> {
+    var i: int = len(path) - 1;
+    while i >= 0 and path[i] != "/" {
+        if path[i] == "." {
+            var root: str = "";
+            var k: int = 0;
+            while k < i { root += path[k]; k += 1; }
+            var ext: str = "";
+            var m: int = i;
+            while m < len(path) { ext += path[m]; m += 1; }
+            return [root, ext];
+        }
+        i -= 1;
+    }
+    return [path, ""];
+}
+
+fn normpath(path: str) -> str {
+    if len(path) == 0 { return "."; }
+    var absolute: bool = path[0] == "/";
+    var raw: List<str> = str_split(path, "/");
+    var parts: List<str> = [];
+    var i: int = 0;
+    while i < len(raw) {
+        var part: str = raw[i];
+        if part == ".." {
+            if len(parts) > 0 and parts[len(parts) - 1] != ".." {
+                var kept: List<str> = [];
+                var k: int = 0;
+                while k < len(parts) - 1 { list_append(kept, parts[k]); k += 1; }
+                parts = kept;
+            } else if not absolute {
+                list_append(parts, part);
+            }
+        } else if part != "" and part != "." {
+            list_append(parts, part);
+        }
+        i += 1;
+    }
+    var out: str = "";
+    if absolute { out = "/"; }
+    var j: int = 0;
+    while j < len(parts) {
+        if j > 0 or absolute { if j > 0 { out += "/"; } }
+        out += parts[j];
+        j += 1;
+    }
+    if len(out) == 0 { return "."; }
+    return out;
+}
+
+fn abspath(path: str) -> str {
+    if isabs(path) { return normpath(path); }
+    return normpath(join(_pp_cwd(), path));
+}
+
+fn realpath(path: str) -> str {
+    return abspath(path);
+}
+
+fn expanduser(path: str) -> str {
+    if len(path) > 0 and path[0] == "~" {
+        var home: str = env_get("HOME");
+        if len(path) == 1 { return home; }
+        if path[1] == "/" { return home + normpath_keep(path, 1); }
+    }
+    return path;
+}
+
+fn normpath_keep(path: str, start: int) -> str {
+    var rest: str = "";
+    var i: int = start;
+    while i < len(path) { rest += path[i]; i += 1; }
+    return rest;
+}
+
+fn expandvars(path: str) -> str {
+    var out: str = "";
+    var i: int = 0;
+    while i < len(path) {
+        var ch: str = path[i];
+        if ch == "$" and i + 1 < len(path) {
+            if path[i + 1] == "{" {
+                var j: int = i + 2;
+                var name: str = "";
+                while j < len(path) and path[j] != "}" { name += path[j]; j += 1; }
+                if j < len(path) {
+                    out += env_get(name);
+                    i = j + 1;
+                    continue;
+                }
+            } else if _pp_is_alpha(path[i + 1]) {
+                var j2: int = i + 1;
+                var name2: str = "";
+                while j2 < len(path) and _pp_is_alpha(path[j2]) { name2 += path[j2]; j2 += 1; }
+                out += env_get(name2);
+                i = j2;
+                continue;
+            }
+        }
+        out += ch;
+        i += 1;
+    }
+    return out;
+}
+
+fn commonprefix(paths: List<str>) -> str {
+    if len(paths) == 0 { return ""; }
+    var prefix: str = paths[0];
+    var i: int = 1;
+    while i < len(paths) {
+        var other: str = paths[i];
+        var j: int = 0;
+        while j < len(prefix) and j < len(other) and prefix[j] == other[j] { j += 1; }
+        var cut: str = "";
+        var k: int = 0;
+        while k < j { cut += prefix[k]; k += 1; }
+        prefix = cut;
+        i += 1;
+    }
+    return prefix;
+}
+
+fn commonpath(paths: List<str>) -> str {
+    if len(paths) == 0 { raise ValueError("commonpath() arg is an empty sequence"); }
+    var first: List<str> = str_split(paths[0], "/");
+    var common: List<str> = [];
+    var i: int = 0;
+    while i < len(first) {
+        if first[i] != "" { list_append(common, first[i]); }
+        i += 1;
+    }
+    var p: int = 1;
+    while p < len(paths) {
+        var parts: List<str> = str_split(paths[p], "/");
+        var filtered: List<str> = [];
+        var j: int = 0;
+        while j < len(parts) { if parts[j] != "" { list_append(filtered, parts[j]); } j += 1; }
+        var kept: List<str> = [];
+        var k: int = 0;
+        while k < len(common) and k < len(filtered) and common[k] == filtered[k] {
+            list_append(kept, common[k]);
+            k += 1;
+        }
+        common = kept;
+        p += 1;
+    }
+    var out: str = "";
+    var m: int = 0;
+    while m < len(common) {
+        if m > 0 { out += "/"; }
+        out += common[m];
+        m += 1;
+    }
+    if isabs(paths[0]) { out = "/" + out; }
+    if len(out) == 0 and not isabs(paths[0]) { return "."; }
+    return out;
+}
+
+fn relpath(path: str, start: str = ".") -> str {
+    var target: List<str> = [];
+    var raw_t: List<str> = str_split(normpath(path), "/");
+    var i: int = 0;
+    while i < len(raw_t) { if raw_t[i] != "" and raw_t[i] != "/" { list_append(target, raw_t[i]); } i += 1; }
+    var base: List<str> = [];
+    var raw_b: List<str> = str_split(normpath(start), "/");
+    var j: int = 0;
+    while j < len(raw_b) { if raw_b[j] != "" and raw_b[j] != "/" { list_append(base, raw_b[j]); } j += 1; }
+    var common: int = 0;
+    while common < len(target) and common < len(base) and target[common] == base[common] { common += 1; }
+    var out: str = "";
+    var ups: int = len(base) - common;
+    var u: int = 0;
+    while u < ups {
+        if len(out) > 0 { out += "/"; }
+        out += "..";
+        u += 1;
+    }
+    var t: int = common;
+    while t < len(target) {
+        if len(out) > 0 { out += "/"; }
+        out += target[t];
+        t += 1;
+    }
+    if len(out) == 0 { return "."; }
+    return out;
+}
+
+fn exists(path: str) -> bool { return file_exists(path); }
+fn isfile(path: str) -> bool { return file_exists(path) and not is_dir(path); }
+fn isdir(path: str) -> bool { return is_dir(path); }
+fn islink(path: str) -> bool { return false; }
+fn ismount(path: str) -> bool { return path == "/" or path == "."; }
+fn getsize(path: str) -> int { return file_size(path); }
+fn getmtime(path: str) -> float { return 0.0; }
+fn getatime(path: str) -> float { return 0.0; }
+fn getctime(path: str) -> float { return 0.0; }
+fn samefile(a: str, b: str) -> bool { return normpath(a) == normpath(b); }
+fn sameopenfile(a: str, b: str) -> bool { return a == b; }
+fn samestat(a: str, b: str) -> bool { return a == b; }
+
+# CPython `posixpath.ALLOW_MISSING` (truthy sentinel in CPython;
+# SWPL exposes it as `true`) and `supports_unicode_filenames`.
+var ALLOW_MISSING: bool = true;
+var supports_unicode_filenames: bool = false;
+
+fn lexists(path: str) -> bool { return file_exists(path); }
+fn isjunction(path: str) -> bool { return false; }

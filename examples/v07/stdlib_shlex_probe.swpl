@@ -1,0 +1,104 @@
+# Probe for stdlib/shlex.swpl. Expected values verified against
+# CPython 3.14 `shlex.split(s, comments=False)` (POSIX mode) and
+# `shlex.quote`/`shlex.join`. Names are shlex_-prefixed because
+# bare `split`/`join`/`quote` belong to other stdlib modules in
+# the flat namespace.
+from shlex import shlex_split, shlex_quote, shlex_join
+
+fn list_str_eq(a: List<str>, b: List<str>) -> bool {
+    if len(a) != len(b) {
+        return false;
+    }
+    var i: int = 0;
+    while i < len(a) {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+fn main() {
+    assert(list_str_eq(shlex_split(""), []));
+    assert(list_str_eq(shlex_split("   "), []));
+    assert(list_str_eq(shlex_split("a b c"), ["a", "b", "c"]));
+    assert(list_str_eq(shlex_split("a\tb\nc"), ["a", "b", "c"]));
+    assert(list_str_eq(shlex_split("a \"b c\" 'd e' e\\ f #x \"\""), ["a", "b c", "d e", "e f", "#x", ""]));
+
+    # Adjacent fragments concatenate; empty quotes still tokenize.
+    assert(list_str_eq(shlex_split("'a'\"b\"c"), ["abc"]));
+    assert(list_str_eq(shlex_split("\"\""), [""]));
+    assert(list_str_eq(shlex_split("''"), [""]));
+    assert(list_str_eq(shlex_split("\"a\"\"b\""), ["ab"]));
+
+    # Single quotes are fully literal.
+    assert(list_str_eq(shlex_split("'a\\nb'"), ["a\\nb"]));
+    assert(list_str_eq(shlex_split("'a b'c"), ["a bc"]));
+
+    # Unquoted backslash escapes the next character literally.
+    assert(list_str_eq(shlex_split("a\\ b"), ["a b"]));
+    assert(list_str_eq(shlex_split("a\\nb"), ["anb"]));
+    assert(list_str_eq(shlex_split("\\$x"), ["$x"]));
+    assert(list_str_eq(shlex_split("a\\\nb"), ["a\nb"]));
+
+    # Double quotes: CPython shlex only lets backslash escape
+    # `"` and `\`; every other \x keeps its backslash.
+    assert(list_str_eq(shlex_split("\"a\\\"b\""), ["a\"b"]));
+    assert(list_str_eq(shlex_split("\"a\\\\b\""), ["a\\b"]));
+    assert(list_str_eq(shlex_split("\"a\\$b\""), ["a\\$b"]));
+    assert(list_str_eq(shlex_split("\"a\\`b\""), ["a\\`b"]));
+    assert(list_str_eq(shlex_split("\"a\\nb\""), ["a\\nb"]));
+    assert(list_str_eq(shlex_split("\"a\\\nb\""), ["a\\\nb"]));
+
+    # Errors: CPython messages.
+    var e1: int = 0;
+    try {
+        shlex_split("\"abc");
+    } except ValueError {
+        e1 = 1;
+    }
+    assert(e1 == 1);
+    var e2: int = 0;
+    try {
+        shlex_split("'abc");
+    } except ValueError {
+        e2 = 1;
+    }
+    assert(e2 == 1);
+    var e3: int = 0;
+    try {
+        shlex_split("\\");
+    } except ValueError {
+        e3 = 1;
+    }
+    assert(e3 == 1);
+    var e4: int = 0;
+    try {
+        shlex_split("\"a\\");
+    } except ValueError {
+        e4 = 1;
+    }
+    assert(e4 == 1);
+
+    # quote: CPython rules (safe set letters/digits/_@%+=:,./-).
+    assert(shlex_quote("") == "''");
+    assert(shlex_quote("safe-1_2.txt") == "safe-1_2.txt");
+    assert(shlex_quote("a,b:c/d=e%f+g@h") == "a,b:c/d=e%f+g@h");
+    assert(shlex_quote("a b") == "'a b'");
+    assert(shlex_quote("$HOME") == "'$HOME'");
+    assert(shlex_quote("a\nb") == "'a\nb'");
+    assert(shlex_quote("it's") == "'it'\"'\"'s'");
+    assert(shlex_quote("'") == "''\"'\"''");
+
+    # join.
+    assert(shlex_join([]) == "");
+    assert(shlex_join(["a"]) == "a");
+    assert(shlex_join(["a", "b c", "it's", ""]) == "a 'b c' 'it'\"'\"'s' ''");
+
+    # Round-trip: split(quote(x)) == [x] for tricky values.
+    assert(list_str_eq(shlex_split(shlex_quote("a b'c\"d\\e$f")), ["a b'c\"d\\e$f"]));
+    assert(list_str_eq(shlex_split(shlex_join(["x", "y z", ""])), ["x", "y z", ""]));
+
+    print("SHLEX_OK");
+}

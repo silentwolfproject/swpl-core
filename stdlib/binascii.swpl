@@ -1,0 +1,329 @@
+# Binary/ASCII conversions, modeled on Python's `binascii` module.
+# Documented divergences: hex/base64/quoted-printable functions return
+# (or, for decoders, accept) SWPL `str` text (CPython returns bytes);
+# `a2b_base64` is lenient about whitespace and missing padding where
+# CPython is stricter. `a2b_qp` matches CPython 3.14's observed edge
+# behaviour on truncated escapes: a lone trailing `=` is dropped, a
+# trailing `=X` (single hex digit) stays literal, and `Incomplete` is
+# exported for name parity (a2b_qp does not raise it in those cases).
+
+class Error(ValueError) {
+    var message: str;
+    fn __init__(self, message: str = "binascii error") {
+        self.message = message;
+    }
+}
+
+fn _binascii_hex_digit(value: int) -> str {
+    if value < 10 { return str(value); }
+    if value == 10 { return "a"; }
+    if value == 11 { return "b"; }
+    if value == 12 { return "c"; }
+    if value == 13 { return "d"; }
+    if value == 14 { return "e"; }
+    if value == 15 { return "f"; }
+    return "0";
+}
+
+fn _binascii_hex_value(ch: str) -> int {
+    if ch >= "0" and ch <= "9" { return ord(ch) - ord("0"); }
+    if ch >= "a" and ch <= "f" { return ord(ch) - ord("a") + 10; }
+    if ch >= "A" and ch <= "F" { return ord(ch) - ord("A") + 10; }
+    raise Error("non-hexadecimal digit found");
+    return 0;
+}
+
+fn b2a_hex(data: List<int>) -> str {
+    var out: str = "";
+    var i: int = 0;
+    while i < len(data) {
+        var b: int = data[i] & 255;
+        out += _binascii_hex_digit(b // 16);
+        out += _binascii_hex_digit(b % 16);
+        i += 1;
+    }
+    return out;
+}
+
+fn hexlify(data: List<int>) -> str { return b2a_hex(data); }
+
+fn a2b_hex(text: str) -> List<int> {
+    if len(text) % 2 != 0 { raise Error("Odd-length string"); }
+    var out: List<int> = [];
+    var i: int = 0;
+    while i < len(text) {
+        var hi: int = _binascii_hex_value(text[i]);
+        var lo: int = _binascii_hex_value(text[i + 1]);
+        list_append(out, hi * 16 + lo);
+        i += 2;
+    }
+    return out;
+}
+
+fn unhexlify(text: str) -> List<int> { return a2b_hex(text); }
+
+var _B64_ALPHABET: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+fn _binascii_b64_value(ch: str) -> int {
+    var i: int = 0;
+    while i < len(_B64_ALPHABET) {
+        if _B64_ALPHABET[i] == ch { return i; }
+        i += 1;
+    }
+    raise Error("invalid base64 character");
+    return 0;
+}
+
+fn b2a_base64(data: List<int>, newline: bool = true) -> str {
+    var out: str = "";
+    var i: int = 0;
+    while i < len(data) {
+        var remain: int = len(data) - i;
+        var b0: int = data[i] & 255;
+        var b1: int = 0;
+        var b2: int = 0;
+        if remain > 1 { b1 = data[i + 1] & 255; }
+        if remain > 2 { b2 = data[i + 2] & 255; }
+        out += _B64_ALPHABET[(b0 >> 2) & 63];
+        out += _B64_ALPHABET[((b0 & 3) << 4) | (b1 >> 4)];
+        if remain > 1 {
+            out += _B64_ALPHABET[((b1 & 15) << 2) | (b2 >> 6)];
+        } else {
+            out += "=";
+        }
+        if remain > 2 {
+            out += _B64_ALPHABET[b2 & 63];
+        } else {
+            out += "=";
+        }
+        i += 3;
+    }
+    if newline { out += "\n"; }
+    return out;
+}
+
+fn a2b_base64(text: str) -> List<int> {
+    var vals: List<int> = [];
+    var pad: int = 0;
+    var i: int = 0;
+    while i < len(text) {
+        var ch: str = text[i];
+        if ch == "=" {
+            pad += 1;
+        } else if ch != " " and ch != "\n" and ch != "\r" and ch != "\t" {
+            list_append(vals, _binascii_b64_value(ch));
+        }
+        i += 1;
+    }
+    var out: List<int> = [];
+    var j: int = 0;
+    while j + 4 <= len(vals) {
+        var n: int = (vals[j] << 18) | (vals[j + 1] << 12) | (vals[j + 2] << 6) | vals[j + 3];
+        list_append(out, (n >> 16) & 255);
+        list_append(out, (n >> 8) & 255);
+        list_append(out, n & 255);
+        j += 4;
+    }
+    var rem: int = len(vals) - j;
+    if rem == 2 {
+        var n2: int = (vals[j] << 18) | (vals[j + 1] << 12);
+        list_append(out, (n2 >> 16) & 255);
+    } else if rem == 3 {
+        var n3: int = (vals[j] << 18) | (vals[j + 1] << 12) | (vals[j + 2] << 6);
+        list_append(out, (n3 >> 16) & 255);
+        list_append(out, (n3 >> 8) & 255);
+    } else if rem == 1 {
+        raise Error("invalid base64 length");
+    }
+    var drop: int = 0;
+    if rem == 0 and pad == 1 { drop = 1; }
+    if rem == 0 and pad == 2 { drop = 2; }
+    if drop > 0 {
+        var trimmed: List<int> = [];
+        var k: int = 0;
+        while k < len(out) - drop { list_append(trimmed, out[k]); k += 1; }
+        return trimmed;
+    }
+    return out;
+}
+
+fn crc32(data: List<int>, value: int = 0) -> int {
+    var crc: int = (value ^ 4294967295) & 4294967295;
+    var i: int = 0;
+    while i < len(data) {
+        crc = crc ^ (data[i] & 255);
+        var bit: int = 0;
+        while bit < 8 {
+            if (crc & 1) != 0 { crc = (crc >> 1) ^ 3988292384; } else { crc = crc >> 1; }
+            bit += 1;
+        }
+        i += 1;
+    }
+    return (crc ^ 4294967295) & 4294967295;
+}
+
+fn crc_hqx(data: List<int>, value: int = 0) -> int {
+    var crc: int = value & 65535;
+    var i: int = 0;
+    while i < len(data) {
+        crc = crc ^ ((data[i] & 255) << 8);
+        var bit: int = 0;
+        while bit < 8 {
+            if (crc & 32768) != 0 { crc = ((crc << 1) ^ 4129) & 65535; } else { crc = (crc << 1) & 65535; }
+            bit += 1;
+        }
+        i += 1;
+    }
+    return crc;
+}
+
+fn _binascii_uu_char(v: int) -> str {
+    if v == 0 { return "`"; }
+    return chr(v + 32);
+}
+
+fn b2a_uu(data: List<int>) -> str {
+    var out: str = "";
+    var i: int = 0;
+    while i < len(data) {
+        var chunk: int = len(data) - i;
+        if chunk > 45 { chunk = 45; }
+        out += _binascii_uu_char(chunk);
+        var j: int = 0;
+        while j < chunk {
+            var b0: int = data[i + j] & 255;
+            var b1: int = 0;
+            var b2: int = 0;
+            if j + 1 < chunk { b1 = data[i + j + 1] & 255; }
+            if j + 2 < chunk { b2 = data[i + j + 2] & 255; }
+            out += _binascii_uu_char((b0 >> 2) & 63);
+            out += _binascii_uu_char(((b0 & 3) << 4) | (b1 >> 4));
+            if j + 1 < chunk { out += _binascii_uu_char(((b1 & 15) << 2) | (b2 >> 6)); }
+            if j + 2 < chunk { out += _binascii_uu_char(b2 & 63); }
+            j += 3;
+        }
+        out += "\n";
+        i += chunk;
+    }
+    return out;
+}
+
+class Incomplete(Exception) {
+    var message: str;
+    fn __init__(self, message: str = "Incomplete quoted-printable escape") {
+        self.message = message;
+    }
+}
+
+fn _binascii_qp_hexval(b: int) -> int {
+    if b >= 48 and b <= 57 { return b - 48; }
+    if b >= 65 and b <= 70 { return b - 65 + 10; }
+    if b >= 97 and b <= 102 { return b - 97 + 10; }
+    return -1;
+}
+
+fn _binascii_qp_hexbyte(b: int) -> str {
+    var upper: str = "0123456789ABCDEF";
+    return upper[(b >> 4) & 15] + upper[b & 15];
+}
+
+# CPython `binascii.b2a_qp(data, quotetabs=False, istext=True,
+# header=False)`: quoted-printable encoding. SWPL adaptation: bytes in
+# as List<int>, text out as str (module-wide convention). No soft line
+# wrapping is performed here (documented divergence; note that
+# `quopri.b2a_qp`, which returns bytes, does wrap at 76 columns like
+# CPython, while this text-returning form and `quopri.encode` do not).
+fn b2a_qp(data: List<int>, quotetabs: bool = false, istext: bool = true, header: bool = false) -> str {
+    var out: str = "";
+    var i: int = 0;
+    while i < len(data) {
+        var b: int = data[i] & 255;
+        if header and b == 32 {
+            out += "_";
+        } else if b == 10 and istext {
+            out += "\n";
+        } else if (b >= 33 and b <= 60) or (b >= 62 and b <= 126) {
+            out += chr(b);
+        } else if b == 9 or b == 32 {
+            var trailing: bool = false;
+            if i + 1 >= len(data) { trailing = true; }
+            if i + 1 < len(data) and (data[i + 1] & 255) == 10 { trailing = true; }
+            if not quotetabs and not trailing {
+                out += chr(b);
+            } else {
+                out += "=" + _binascii_qp_hexbyte(b);
+            }
+        } else {
+            out += "=" + _binascii_qp_hexbyte(b);
+        }
+        i += 1;
+    }
+    return out;
+}
+
+# CPython `binascii.a2b_qp(data, header=False)`: quoted-printable
+# decoding. SWPL adaptation: `=` soft line breaks (`=\n`, `=\r\n`) are
+# removed, `=XX` hex escapes decode, `_` means space only with
+# header=True. Truncated escapes follow CPython 3.14 (see header).
+fn a2b_qp(text: str, header: bool = false) -> List<int> {
+    var data: List<int> = str_to_bytes(text);
+    var out: List<int> = [];
+    var i: int = 0;
+    while i < len(data) {
+        var b: int = data[i] & 255;
+        if b == 61 {
+            if i + 1 < len(data) and (data[i + 1] & 255) == 10 {
+                i += 2;
+                continue;
+            }
+            if i + 2 < len(data) and (data[i + 1] & 255) == 13 and (data[i + 2] & 255) == 10 {
+                i += 3;
+                continue;
+            }
+            if i + 2 < len(data) and _binascii_qp_hexval(data[i + 1] & 255) >= 0 and _binascii_qp_hexval(data[i + 2] & 255) >= 0 {
+                list_append(out, _binascii_qp_hexval(data[i + 1] & 255) * 16 + _binascii_qp_hexval(data[i + 2] & 255));
+                i += 3;
+                continue;
+            }
+            if i + 1 >= len(data) {
+                i += 1;
+                continue;
+            }
+            list_append(out, 61);
+            i += 1;
+            continue;
+        }
+        if header and b == 95 {
+            list_append(out, 32);
+            i += 1;
+            continue;
+        }
+        list_append(out, b);
+        i += 1;
+    }
+    return out;
+}
+
+fn a2b_uu(line: str) -> List<int> {
+    var out: List<int> = [];
+    if len(line) == 0 { return out; }
+    var count: int = ord(line[0]) - 32;
+    if count < 0 or count > 45 { raise Error("bad uuencode length"); }
+    var i: int = 1;
+    while len(out) < count {
+        if i + 3 >= len(line) and i + 1 >= len(line) { break; }
+        var v0: int = 0;
+        var v1: int = 0;
+        var v2: int = 0;
+        var v3: int = 0;
+        if i < len(line) { v0 = ord(line[i]) - 32; if line[i] == "`" { v0 = 0; } }
+        if i + 1 < len(line) { v1 = ord(line[i + 1]) - 32; if line[i + 1] == "`" { v1 = 0; } }
+        if i + 2 < len(line) { v2 = ord(line[i + 2]) - 32; if line[i + 2] == "`" { v2 = 0; } }
+        if i + 3 < len(line) { v3 = ord(line[i + 3]) - 32; if line[i + 3] == "`" { v3 = 0; } }
+        list_append(out, ((v0 << 2) | (v1 >> 4)) & 255);
+        if len(out) < count { list_append(out, (((v1 & 15) << 4) | (v2 >> 2)) & 255); }
+        if len(out) < count { list_append(out, (((v2 & 3) << 6) | v3) & 255); }
+        i += 4;
+    }
+    return out;
+}

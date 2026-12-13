@@ -1,0 +1,74 @@
+# Abstract base classes, modeled on Python's `abc`.
+# Documented divergences: SWPL has no metaclasses and no decorators, so
+# ABC/ABCMeta are plain classes with an in-memory name registry and the
+# abstract* descriptors are marker classes wrapping a name string.
+# Instantiation of "abstract" classes is not prevented (no enforcement).
+
+class ABC {
+    var _registered: List<str>;
+
+    fn __init__(self) {
+        var names: List<str> = [];
+        self._registered = names;
+    }
+
+    fn register(self, subclass_name: str) -> bool {
+        list_append(self._registered, subclass_name);
+        return true;
+    }
+
+    fn registered(self) -> List<str> { return self._registered; }
+}
+
+class ABCMeta {
+    var _registry: List<str>;
+
+    fn __init__(self) {
+        var names: List<str> = [];
+        self._registry = names;
+    }
+
+    fn register(self, subclass_name: str) -> bool {
+        list_append(self._registry, subclass_name);
+        return true;
+    }
+
+    fn mro(self) -> List<str> { return self._registry; }
+
+    fn registered(self) -> List<str> { return self._registry; }
+}
+
+class abstractclassmethod {
+    var _name: str;
+
+    fn __init__(self, name: str = "") { self._name = name; }
+    fn get_name(self) -> str { return self._name; }
+}
+
+class abstractstaticmethod {
+    var _name: str;
+
+    fn __init__(self, name: str = "") { self._name = name; }
+    fn get_name(self) -> str { return self._name; }
+}
+
+class abstractproperty {
+    var _name: str;
+
+    fn __init__(self, name: str = "") { self._name = name; }
+    fn get_name(self) -> str { return self._name; }
+    fn getter(self) -> str { return self._name; }
+    fn setter(self) -> str { return self._name; }
+    fn deleter(self) -> str { return self._name; }
+}
+
+class abstractmethod {
+    var _name: str;
+
+    fn __init__(self, name: str = "") { self._name = name; }
+    fn get_name(self) -> str { return self._name; }
+}
+
+fn get_cache_token() -> int { return 0; }
+
+fn update_abstractmethods(class_name: str) -> str { return class_name; }

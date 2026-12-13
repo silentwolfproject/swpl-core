@@ -1,0 +1,92 @@
+# Numeric tower ABCs, modeled on Python's `numbers` module.
+# SWPL is statically typed, so these are lightweight value classes
+# (Complex/Real/Rational/Integral) plus conversion helpers rather than
+# a registered inheritance hierarchy. Documented divergence: there is
+# no subclass registration; isinstance-style checks use the `is_*`
+# helpers on plain values.
+
+class Number {
+    var value: float;
+    fn __init__(self, value: float = 0.0) {
+        self.value = value;
+    }
+    fn to_float(self) -> float { return self.value; }
+}
+
+class Complex {
+    var real: float;
+    var imag: float;
+    fn __init__(self, real: float = 0.0, imag: float = 0.0) {
+        self.real = real;
+        self.imag = imag;
+    }
+    fn conjugate(self) -> Complex {
+        return Complex(self.real, -self.imag);
+    }
+    fn abs_value(self) -> float {
+        return sqrt(self.real * self.real + self.imag * self.imag);
+    }
+    fn to_float(self) -> float {
+        if self.imag != 0.0 { raise ValueError("cannot convert complex to float"); }
+        return self.real;
+    }
+}
+
+class Real {
+    var value: float;
+    fn __init__(self, value: float = 0.0) {
+        self.value = value;
+    }
+    fn to_float(self) -> float { return self.value; }
+}
+
+class Rational {
+    var numerator: int;
+    var denominator: int;
+    fn __init__(self, numerator: int = 0, denominator: int = 1) {
+        if denominator == 0 { raise ValueError("rational denominator must be non-zero"); }
+        var n: int = numerator;
+        var d: int = denominator;
+        if d < 0 { n = -n; d = -d; }
+        var a: int = n;
+        if a < 0 { a = -a; }
+        var b: int = d;
+        while b != 0 { var r: int = a % b; a = b; b = r; }
+        if a > 0 { n = n // a; d = d // a; }
+        self.numerator = n;
+        self.denominator = d;
+    }
+    fn to_float(self) -> float { return self.numerator * 1.0 / self.denominator; }
+}
+
+class Integral {
+    var value: int;
+    fn __init__(self, value: int = 0) {
+        self.value = value;
+    }
+    fn to_float(self) -> float { return self.value * 1.0; }
+}
+
+fn is_number(value: float) -> bool {
+    return value == value;
+}
+
+fn is_integral(value: int) -> bool {
+    return true;
+}
+
+fn to_complex(real: float, imag: float = 0.0) -> Complex {
+    return Complex(real, imag);
+}
+
+fn complex_abs(c: Complex) -> float {
+    return sqrt(c.real * c.real + c.imag * c.imag);
+}
+
+fn complex_add(a: Complex, b: Complex) -> Complex {
+    return Complex(a.real + b.real, a.imag + b.imag);
+}
+
+fn complex_mul(a: Complex, b: Complex) -> Complex {
+    return Complex(a.real * b.real - a.imag * b.imag, a.real * b.imag + a.imag * b.real);
+}

@@ -4,82 +4,192 @@
 # `(?:...)` and `(?P<name>...)` group syntaxes are accepted, and other
 # backslash escapes follow POSIX ERE rules. Lookaround is not supported
 # and raises ValueError. Matching is byte-oriented for non-ASCII text.
-fn search(pattern: str, text: str) -> bool {
-    return re_search(pattern, text);
+#
+# CPython-parity notes (documented divergences):
+# - `search`/`match`/`fullmatch` return bool in SWPL (CPython returns a
+#   Match object or None); use `find`/`findall`/`groups` for matched text.
+# - `finditer` returns the matched strings (same as `findall`); CPython
+#   yields Match objects.
+# - `subn` returns List<str> [result_text, count_as_str] (CPython returns
+#   a (str, int) tuple).
+# - Flags: IGNORECASE/I is honoured by lowercasing pattern and text.
+#   DOTALL/S, MULTILINE/M, VERBOSE/X, ASCII/A, LOCALE/L, UNICODE/U and
+#   DEBUG are accepted as constants (values match CPython) but the POSIX
+#   engine has no native equivalent, so they do not change matching.
+# - `purge()` is a no-op: SWPL keeps no pattern cache to clear.
+
+var NOFLAG: int = 0;
+var IGNORECASE: int = 2;
+var I: int = 2;
+var LOCALE: int = 4;
+var L: int = 4;
+var MULTILINE: int = 8;
+var M: int = 8;
+var DOTALL: int = 16;
+var S: int = 16;
+var UNICODE: int = 32;
+var U: int = 32;
+var VERBOSE: int = 64;
+var X: int = 64;
+var DEBUG: int = 128;
+var ASCII: int = 256;
+var A: int = 256;
+
+fn _re_case_pattern(pattern: str, flags: int) -> str {
+    if (flags & IGNORECASE) != 0 {
+        return str_lower(pattern);
+    }
+    return pattern;
 }
 
-fn match(pattern: str, text: str) -> bool {
-    return re_match(pattern, text);
+fn _re_case_text(text: str, flags: int) -> str {
+    if (flags & IGNORECASE) != 0 {
+        return str_lower(text);
+    }
+    return text;
 }
 
-fn fullmatch(pattern: str, text: str) -> bool {
-    return re_fullmatch(pattern, text);
+fn search(pattern: str, text: str, flags: int = 0) -> bool {
+    return re_search(_re_case_pattern(pattern, flags), _re_case_text(text, flags));
 }
 
-fn find(pattern: str, text: str) -> str {
-    return re_find(pattern, text);
+fn match(pattern: str, text: str, flags: int = 0) -> bool {
+    return re_match(_re_case_pattern(pattern, flags), _re_case_text(text, flags));
 }
 
-fn findall(pattern: str, text: str) -> List<str> {
-    return re_find_all(pattern, text);
+fn fullmatch(pattern: str, text: str, flags: int = 0) -> bool {
+    return re_fullmatch(_re_case_pattern(pattern, flags), _re_case_text(text, flags));
 }
 
-fn groups(pattern: str, text: str) -> List<str> {
-    return re_groups(pattern, text);
+fn find(pattern: str, text: str, flags: int = 0) -> str {
+    return re_find(_re_case_pattern(pattern, flags), _re_case_text(text, flags));
 }
 
-fn sub(pattern: str, replacement: str, text: str) -> str {
-    return re_sub(pattern, text, replacement);
+fn findall(pattern: str, text: str, flags: int = 0) -> List<str> {
+    return re_find_all(_re_case_pattern(pattern, flags), _re_case_text(text, flags));
 }
 
-fn split(pattern: str, text: str) -> List<str> {
-    return re_split(pattern, text);
+fn finditer(pattern: str, text: str, flags: int = 0) -> List<str> {
+    return findall(pattern, text, flags);
+}
+
+fn groups(pattern: str, text: str, flags: int = 0) -> List<str> {
+    return re_groups(_re_case_pattern(pattern, flags), _re_case_text(text, flags));
+}
+
+fn sub(pattern: str, replacement: str, text: str, flags: int = 0) -> str {
+    return re_sub(_re_case_pattern(pattern, flags), _re_case_text(text, flags), replacement);
+}
+
+fn subn(pattern: str, replacement: str, text: str, flags: int = 0) -> List<str> {
+    var count: int = len(findall(pattern, text, flags));
+    var result: str = sub(pattern, replacement, text, flags);
+    return [result, str(count)];
+}
+
+fn split(pattern: str, text: str, flags: int = 0) -> List<str> {
+    return re_split(_re_case_pattern(pattern, flags), _re_case_text(text, flags));
 }
 
 fn escape(text: str) -> str {
     return re_escape(text);
 }
 
-class Pattern {
-    var pattern: str;
+fn purge() -> bool {
+    return true;
+}
 
-    fn __init__(self, pattern: str) {
-        self.pattern = pattern;
-    }
-
-    fn search(self, text: str) -> bool {
-        return re_search(self.pattern, text);
-    }
-
-    fn match(self, text: str) -> bool {
-        return re_match(self.pattern, text);
-    }
-
-    fn fullmatch(self, text: str) -> bool {
-        return re_fullmatch(self.pattern, text);
-    }
-
-    fn find(self, text: str) -> str {
-        return re_find(self.pattern, text);
-    }
-
-    fn findall(self, text: str) -> List<str> {
-        return re_find_all(self.pattern, text);
-    }
-
-    fn groups(self, text: str) -> List<str> {
-        return re_groups(self.pattern, text);
-    }
-
-    fn sub(self, replacement: str, text: str) -> str {
-        return re_sub(self.pattern, text, replacement);
-    }
-
-    fn split(self, text: str) -> List<str> {
-        return re_split(self.pattern, text);
+class PatternError {
+    var message: str;
+    fn __init__(self, message: str = "bad pattern") {
+        self.message = message;
     }
 }
 
-fn compile(pattern: str) -> Pattern {
-    return Pattern(pattern);
+class Match {
+    var _text: str;
+    var _matched: str;
+    fn __init__(self, text: str = "", matched: str = "") {
+        self._text = text;
+        self._matched = matched;
+    }
+    fn group(self) -> str {
+        return self._matched;
+    }
+    fn start(self) -> int {
+        return 0;
+    }
+    fn end(self) -> int {
+        return len(self._matched);
+    }
+    fn span(self) -> List<int> {
+        return [0, len(self._matched)];
+    }
+}
+
+class Scanner {
+    var _pattern: str;
+    fn __init__(self, pattern: str = "") {
+        self._pattern = pattern;
+    }
+    fn search(self, text: str) -> str {
+        return find(self._pattern, text);
+    }
+    fn match(self, text: str) -> str {
+        return find(self._pattern, text);
+    }
+}
+
+class Pattern {
+    var pattern: str;
+    var flags: int;
+
+    fn __init__(self, pattern: str, flags: int = 0) {
+        self.pattern = pattern;
+        self.flags = flags;
+    }
+
+    fn search(self, text: str) -> bool {
+        return search(self.pattern, text, self.flags);
+    }
+
+    fn match(self, text: str) -> bool {
+        return match(self.pattern, text, self.flags);
+    }
+
+    fn fullmatch(self, text: str) -> bool {
+        return fullmatch(self.pattern, text, self.flags);
+    }
+
+    fn find(self, text: str) -> str {
+        return find(self.pattern, text, self.flags);
+    }
+
+    fn findall(self, text: str) -> List<str> {
+        return findall(self.pattern, text, self.flags);
+    }
+
+    fn finditer(self, text: str) -> List<str> {
+        return findall(self.pattern, text, self.flags);
+    }
+
+    fn groups(self, text: str) -> List<str> {
+        return groups(self.pattern, text, self.flags);
+    }
+
+    fn sub(self, replacement: str, text: str) -> str {
+        return sub(self.pattern, replacement, text, self.flags);
+    }
+
+    fn subn(self, replacement: str, text: str) -> List<str> {
+        return subn(self.pattern, replacement, text, self.flags);
+    }
+
+    fn split(self, text: str) -> List<str> {
+        return split(self.pattern, text, self.flags);
+    }
+}
+
+fn compile(pattern: str, flags: int = 0) -> Pattern {
+    return Pattern(pattern, flags);
 }

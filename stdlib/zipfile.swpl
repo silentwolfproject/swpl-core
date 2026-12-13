@@ -1,10 +1,16 @@
-# ZIP archives, modeled on Python's `zipfile` module but stored-only:
-# entries are written with compression method 0 (STORE) and read back
-# from method 0 entries, which is all that formats like .xlsx/.docx/
-# .odt need -- they are payload containers, and most readers (Excel
-# included) accept stored entries. CRC-32 is computed here in pure
+# ZIP archives, modeled on Python's `zipfile` module: entries are
+# written with compression method 0 (STORE, the default) or 8 (DEFLATE,
+# via `ZipFile(path, "w", compression=ZIP_DEFLATED)` or a per-entry
+# `compress_type`), and read back from method 0 and method 8 entries.
+# DEFLATE writing uses the `zlib` module's raw RFC 1951 encoder (stored
+# blocks: standards-compliant, readable by CPython, but no size gain);
+# DEFLATE reading inflates any RFC 1951 stream, so archives produced by
+# CPython/Excel with real compression read correctly. BZIP2/LZMA/
+# ZSTANDARD entries are skipped on read and rejected on write with
+# `ValueError` (documented divergence). CRC-32 is computed here in pure
 # SWPL (bitwise, table-free), so this module needs no new core
-# primitive: it is built entirely on List<int> bytes.
+# primitive beyond the zlib import: it is built entirely on
+# List<int> bytes.
 #
 #     var z: ZipFile = ZipFile("book.xlsx", "w");
 #     z.writestr("xl/workbook.xml", "<workbook/>");
@@ -18,6 +24,29 @@
 # Reading verifies each entry's CRC-32; a mismatch yields an empty
 # byte list (loud failure would need exceptions at every call site,
 # and empty is unambiguous for non-empty entries).
+
+from zlib import zlib_inflate, zlib_deflate
+
+# CPython `zipfile` constants.
+var ZIP_STORED: int = 0;
+var ZIP_DEFLATED: int = 8;
+var ZIP_BZIP2: int = 12;
+var ZIP_LZMA: int = 14;
+var ZIP_ZSTANDARD: int = 93;
+var ZIP64_VERSION: int = 45;
+var DEFAULT_VERSION: int = 20;
+var ZIP_MAX_COMMENT: int = 65535;
+var ZIP_FILECOUNT_LIMIT: int = 65535;
+var ZIP64_LIMIT: int = 2147483647;
+var MAX_EXTRACT_VERSION: int = 63;
+var compressor_names: Map<int, str> = {0: "store", 1: "shrink", 2: "reduce", 3: "reduce", 4: "reduce", 5: "reduce", 6: "implode", 7: "tokenize", 8: "deflate", 9: "deflate64", 10: "implode", 12: "bzip2", 14: "lzma", 18: "terse", 19: "lz77", 93: "zstd", 97: "wavpack", 98: "ppmd"};
+
+class BadZipFile(Exception) {
+    var message: str;
+    fn __init__(self, message: str = "File is not a zip file") {
+        self.message = message;
+    }
+}
 
 fn crc32(data: List<int>) -> int {
     var crc: int = 4294967295;
@@ -83,16 +112,18 @@ var _ZIP_DOSDATE: int = 22561;
 class ZipReader {
     var names: List<str>;
     var datas: List<List<int> >;
+    var methods: List<int>;
 
     fn __init__(self, data: List<int>) {
         self.names = [];
         self.datas = [];
+        self.methods = [];
         var pos: int = 0;
         var n: int = len(data);
         while pos + 4 <= n {
             var sig: int = _zip_rd32(data, pos);
             if sig == 67324752 {
-                # Local file header PK\003\004; method must be STORE.
+                # Local file header PK\003\004; method 0 (STORE) or 8 (DEFLATE).
                 if pos + 30 > n {
                     return;
                 }
@@ -106,10 +137,25 @@ class ZipReader {
                     return;
                 }
                 var name_bytes: List<int> = _zip_slice(data, pos + 30, name_len);
-                var payload: List<int> = _zip_slice(data, data_start, comp_size);
-                if method == 0 and crc32(payload) == crc {
+                var raw: List<int> = _zip_slice(data, data_start, comp_size);
+                var payload: List<int> = raw;
+                var ok: bool = true;
+                if method == 8 {
+                    # DEFLATE: inflate the raw RFC 1951 stream; a corrupt
+                    # stream skips the entry (same policy as CRC mismatch).
+                    payload = [];
+                    try {
+                        payload = zlib_inflate(raw);
+                    } except Exception {
+                        ok = false;
+                    }
+                } else if method != 0 {
+                    ok = false;
+                }
+                if ok and crc32(payload) == crc {
                     list_append(self.names, bytes_to_str(name_bytes));
                     list_append(self.datas, payload);
+                    list_append(self.methods, method);
                 }
                 pos = data_start + comp_size;
             } else {
@@ -145,29 +191,50 @@ class ZipFile {
     var mode: str;
     var names: List<str>;
     var datas: List<List<int> >;
+    var methods: List<int>;
+    var compression: int;
     var reader: ZipReader;
 
-    fn __init__(self, path: str, mode: str) {
+    fn __init__(self, path: str, mode: str, compression: int = 0) {
+        if compression != 0 and compression != 8 {
+            raise ValueError("unsupported compression method " + int_to_str(compression) + "; use ZIP_STORED or ZIP_DEFLATED");
+        }
         self.path = path;
         self.mode = mode;
         self.names = [];
         self.datas = [];
+        self.methods = [];
+        self.compression = compression;
         self.reader = ZipReader([]);
         if mode == "r" {
             self.reader = ZipReader(file_read_bytes(path));
             self.names = self.reader.names;
             self.datas = self.reader.datas;
+            self.methods = self.reader.methods;
         }
     }
 
-    fn writestr(self, name: str, text: str) -> void {
-        list_append(self.names, name);
-        list_append(self.datas, str_to_bytes(text));
+    fn _entry_method(self, compress_type: int) -> int {
+        var method: int = self.compression;
+        if compress_type >= 0 {
+            method = compress_type;
+        }
+        if method != 0 and method != 8 {
+            raise ValueError("unsupported compression method " + int_to_str(method) + "; use ZIP_STORED or ZIP_DEFLATED");
+        }
+        return method;
     }
 
-    fn write(self, name: str, data: List<int>) -> void {
+    fn writestr(self, name: str, text: str, compress_type: int = -1) -> void {
+        list_append(self.names, name);
+        list_append(self.datas, str_to_bytes(text));
+        list_append(self.methods, self._entry_method(compress_type));
+    }
+
+    fn write(self, name: str, data: List<int>, compress_type: int = -1) -> void {
         list_append(self.names, name);
         list_append(self.datas, data);
+        list_append(self.methods, self._entry_method(compress_type));
     }
 
     fn namelist(self) -> List<str> {

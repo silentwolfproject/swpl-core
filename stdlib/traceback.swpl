@@ -1,0 +1,74 @@
+# Exception formatting, modeled on Python's `traceback` (subset).
+# Documented divergences: SWPL exceptions are message-based values with
+# no traceback/frame objects, so there is nothing to extract frames
+# from. The CPython entry points that take a traceback object
+# (`format_tb`, `extract_tb`, `StackSummary`, `FrameSummary`) have no
+# SWPL counterpart and are not faked here; instead the type name and
+# message travel as plain strings, exactly like the flattened style of
+# the other stdlib modules. `format_exception_only` matches CPython
+# byte-for-byte ("ValueError: bad\n"); `format_exception` prepends
+# CPython's "Traceback (most recent call last):\n" header line.
+
+fn format_exception_only(type_name: str, message: str) -> List<str> {
+    var out: List<str> = [];
+    if len(message) > 0 {
+        list_append(out, type_name + ": " + message + "\n");
+    } else {
+        list_append(out, type_name + "\n");
+    }
+    return out;
+}
+
+fn format_exception(type_name: str, message: str) -> List<str> {
+    var out: List<str> = [];
+    list_append(out, "Traceback (most recent call last):\n");
+    var tail: List<str> = format_exception_only(type_name, message);
+    var i: int = 0;
+    while i < len(tail) {
+        list_append(out, tail[i]);
+        i += 1;
+    }
+    return out;
+}
+
+fn format_exc(type_name: str = "Exception", message: str = "") -> str {
+    var lines: List<str> = format_exception(type_name, message);
+    var out: str = "";
+    var i: int = 0;
+    while i < len(lines) {
+        out += lines[i];
+        i += 1;
+    }
+    return out;
+}
+
+fn print_exception(type_name: str, message: str) -> bool {
+    print(format_exc(type_name, message));
+    return true;
+}
+
+fn print_exc(type_name: str = "Exception", message: str = "") -> bool {
+    return print_exception(type_name, message);
+}
+
+class TracebackException {
+    var _type_name: str;
+    var _message: str;
+
+    fn __init__(self, type_name: str = "Exception", message: str = "") {
+        self._type_name = type_name;
+        self._message = message;
+    }
+
+    fn format(self) -> List<str> {
+        return format_exception(self._type_name, self._message);
+    }
+
+    fn format_only(self) -> List<str> {
+        return format_exception_only(self._type_name, self._message);
+    }
+
+    fn str_text(self) -> str {
+        return format_exc(self._type_name, self._message);
+    }
+}

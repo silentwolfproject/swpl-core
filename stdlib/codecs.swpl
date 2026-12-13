@@ -1,0 +1,196 @@
+# Text encoding/decoding, modeled on Python's `codecs` module.
+# Documented divergences: only utf-8 (native str<->bytes), ascii, latin-1,
+# hex, base64 and rot-id are implemented; unknown encodings raise
+# ValueError instead of LookupError. encode() returns List<int> bytes
+# (CPython returns (bytes, length)); decode() takes List<int>.
+
+fn _codecs_normalize(encoding: str) -> str {
+    var lowered: str = str_lower(encoding);
+    var out: str = "";
+    var i: int = 0;
+    while i < len(lowered) {
+        if lowered[i] != "-" and lowered[i] != "_" and lowered[i] != " " {
+            out += lowered[i];
+        }
+        i += 1;
+    }
+    return out;
+}
+
+fn lookup(encoding: str) -> str {
+    var name: str = _codecs_normalize(encoding);
+    if name == "utf8" or name == "utf" { return "utf-8"; }
+    if name == "ascii" or name == "usascii" { return "ascii"; }
+    if name == "latin1" or name == "iso88591" or name == "latin" { return "latin-1"; }
+    if name == "hex" { return "hex"; }
+    if name == "base64" or name == "b64" { return "base64"; }
+    if name == "rot13" or name == "rot" { return "rot13"; }
+    raise ValueError("unknown encoding: " + encoding);
+    return name;
+}
+
+fn _codecs_hex_digit(v: int) -> str {
+    if v < 10 { return str(v); }
+    if v == 10 { return "a"; }
+    if v == 11 { return "b"; }
+    if v == 12 { return "c"; }
+    if v == 13 { return "d"; }
+    if v == 14 { return "e"; }
+    return "f";
+}
+
+fn _codecs_hex_encode(data: List<int>) -> str {
+    var out: str = "";
+    var i: int = 0;
+    while i < len(data) {
+        var b: int = data[i] & 255;
+        out += _codecs_hex_digit(b // 16);
+        out += _codecs_hex_digit(b % 16);
+        i += 1;
+    }
+    return out;
+}
+
+fn _codecs_hex_value(ch: str) -> int {
+    if ch >= "0" and ch <= "9" { return ord(ch) - ord("0"); }
+    if ch >= "a" and ch <= "f" { return ord(ch) - ord("a") + 10; }
+    if ch >= "A" and ch <= "F" { return ord(ch) - ord("A") + 10; }
+    return -1;
+}
+
+fn _codecs_hex_decode(text: str) -> List<int> {
+    if len(text) % 2 != 0 { raise ValueError("odd-length hex string"); }
+    var out: List<int> = [];
+    var i: int = 0;
+    while i < len(text) {
+        var hi: int = _codecs_hex_value(text[i]);
+        var lo: int = _codecs_hex_value(text[i + 1]);
+        if hi < 0 or lo < 0 { raise ValueError("non-hexadecimal digit"); }
+        list_append(out, hi * 16 + lo);
+        i += 2;
+    }
+    return out;
+}
+
+var _CODECS_B64: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+fn _codecs_b64_encode(data: List<int>) -> str {
+    var out: str = "";
+    var i: int = 0;
+    while i < len(data) {
+        var remain: int = len(data) - i;
+        var b0: int = data[i] & 255;
+        var b1: int = 0;
+        var b2: int = 0;
+        if remain > 1 { b1 = data[i + 1] & 255; }
+        if remain > 2 { b2 = data[i + 2] & 255; }
+        out += _CODECS_B64[(b0 >> 2) & 63];
+        out += _CODECS_B64[((b0 & 3) << 4) | (b1 >> 4)];
+        if remain > 1 { out += _CODECS_B64[((b1 & 15) << 2) | (b2 >> 6)]; } else { out += "="; }
+        if remain > 2 { out += _CODECS_B64[b2 & 63]; } else { out += "="; }
+        i += 3;
+    }
+    return out;
+}
+
+fn _codecs_b64_value(ch: str) -> int {
+    var i: int = 0;
+    while i < len(_CODECS_B64) {
+        if _CODECS_B64[i] == ch { return i; }
+        i += 1;
+    }
+    return -1;
+}
+
+fn _codecs_b64_decode(text: str) -> List<int> {
+    var vals: List<int> = [];
+    var i: int = 0;
+    while i < len(text) {
+        var ch: str = text[i];
+        if ch != "=" and ch != " " and ch != "\n" and ch != "\r" and ch != "\t" {
+            var v: int = _codecs_b64_value(ch);
+            if v < 0 { raise ValueError("invalid base64 character"); }
+            list_append(vals, v);
+        }
+        i += 1;
+    }
+    var out: List<int> = [];
+    var j: int = 0;
+    while j + 4 <= len(vals) {
+        var n: int = (vals[j] << 18) | (vals[j + 1] << 12) | (vals[j + 2] << 6) | vals[j + 3];
+        list_append(out, (n >> 16) & 255);
+        list_append(out, (n >> 8) & 255);
+        list_append(out, n & 255);
+        j += 4;
+    }
+    var rem: int = len(vals) - j;
+    if rem == 2 {
+        var n2: int = (vals[j] << 18) | (vals[j + 1] << 12);
+        list_append(out, (n2 >> 16) & 255);
+    } else if rem == 3 {
+        var n3: int = (vals[j] << 18) | (vals[j + 1] << 12) | (vals[j + 2] << 6);
+        list_append(out, (n3 >> 16) & 255);
+        list_append(out, (n3 >> 8) & 255);
+    } else if rem == 1 {
+        raise ValueError("invalid base64 length");
+    }
+    return out;
+}
+
+fn rot13(text: str) -> str {
+    var out: str = "";
+    var i: int = 0;
+    while i < len(text) {
+        var ch: str = text[i];
+        if ch >= "a" and ch <= "m" { out += chr(ord(ch) + 13); }
+        else if ch >= "n" and ch <= "z" { out += chr(ord(ch) - 13); }
+        else if ch >= "A" and ch <= "M" { out += chr(ord(ch) + 13); }
+        else if ch >= "N" and ch <= "Z" { out += chr(ord(ch) - 13); }
+        else { out += ch; }
+        i += 1;
+    }
+    return out;
+}
+
+fn encode(text: str, encoding: str = "utf-8") -> List<int> {
+    var name: str = lookup(encoding);
+    if name == "utf-8" { return str_to_bytes(text); }
+    if name == "ascii" {
+        var out: List<int> = [];
+        var bytes: List<int> = str_to_bytes(text);
+        var i: int = 0;
+        while i < len(bytes) {
+            if bytes[i] > 127 { raise ValueError("ascii codec cannot encode"); }
+            list_append(out, bytes[i]);
+            i += 1;
+        }
+        return out;
+    }
+    if name == "latin-1" { return str_to_bytes(text); }
+    if name == "hex" { return str_to_bytes(_codecs_hex_encode(str_to_bytes(text))); }
+    if name == "base64" { return str_to_bytes(_codecs_b64_encode(str_to_bytes(text))); }
+    if name == "rot13" { return str_to_bytes(rot13(text)); }
+    raise ValueError("unsupported encoding: " + encoding);
+    return [];
+}
+
+fn decode(data: List<int>, encoding: str = "utf-8") -> str {
+    var name: str = lookup(encoding);
+    if name == "utf-8" or name == "latin-1" { return bytes_to_str(data); }
+    if name == "ascii" {
+        var i: int = 0;
+        while i < len(data) {
+            if data[i] > 127 { raise ValueError("ascii codec cannot decode"); }
+            i += 1;
+        }
+        return bytes_to_str(data);
+    }
+    if name == "hex" { return bytes_to_str(_codecs_hex_decode(bytes_to_str(data))); }
+    if name == "base64" { return bytes_to_str(_codecs_b64_decode(bytes_to_str(data))); }
+    if name == "rot13" { return rot13(bytes_to_str(data)); }
+    raise ValueError("unsupported encoding: " + encoding);
+    return "";
+}
+
+fn utf8_encode(text: str) -> List<int> { return str_to_bytes(text); }
+fn utf8_decode(data: List<int>) -> str { return bytes_to_str(data); }

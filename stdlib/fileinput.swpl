@@ -1,0 +1,137 @@
+# Sequential file input, modeled on Python's `fileinput` (subset).
+# Documented divergences:
+# - files are read eagerly into memory at construction (CPython streams
+#   line by line); observable line sequence and counters are identical;
+# - `inplace=True` raises ValueError (no in-place editing support);
+# - the name "-" reads stdin via repeated `input_prompt("")` calls
+#   until an empty line; CPython reads until EOF;
+# - `input()` returns a FileInput object (not a module-level iterator
+#   over a global instance, as in CPython's `fileinput.input`).
+
+fn _fi_lines(path: str) -> List<str> {
+    var out: List<str> = [];
+    if path == "-" {
+        while true {
+            var line: str = input_prompt("");
+            if len(line) == 0 { break; }
+            list_append(out, line + "\n");
+        }
+        return out;
+    }
+    if not file_exists(path) { return out; }
+    var text: str = read_text(path);
+    var parts: List<str> = str_split(text, "\n");
+    var i: int = 0;
+    while i < len(parts) {
+        if i < len(parts) - 1 {
+            list_append(out, parts[i] + "\n");
+        } else if len(parts[i]) > 0 {
+            list_append(out, parts[i]);
+        }
+        i += 1;
+    }
+    return out;
+}
+
+class FileInput {
+    var _files: List<str>;
+    var _lines: List<str>;
+    var _index: int;
+    var _file_index: int;
+    var _line_no: int;
+    var _file_line_no: int;
+    var _closed: bool;
+
+    fn __init__(self, files: List<str>, inplace: bool = false) {
+        if inplace { raise ValueError("fileinput: in-place editing is not supported"); }
+        self._files = files;
+        self._lines = [];
+        self._index = 0;
+        self._file_index = 0;
+        self._line_no = 0;
+        self._file_line_no = 0;
+        self._closed = false;
+        var i: int = 0;
+        while i < len(files) {
+            var lines: List<str> = _fi_lines(files[i]);
+            var j: int = 0;
+            while j < len(lines) {
+                list_append(self._lines, lines[j]);
+                j += 1;
+            }
+            i += 1;
+        }
+    }
+
+    fn _file_of(self, global_index: int) -> int {
+        var remaining: int = global_index;
+        var f: int = 0;
+        while f < len(self._files) {
+            var count: int = len(_fi_lines(self._files[f]));
+            if remaining < count { return f; }
+            remaining -= count;
+            f += 1;
+        }
+        return len(self._files) - 1;
+    }
+
+    fn readline(self) -> str {
+        if self._closed or self._index >= len(self._lines) { return ""; }
+        self._file_index = self._file_of(self._index);
+        var line: str = self._lines[self._index];
+        self._index += 1;
+        self._line_no += 1;
+        self._file_line_no += 1;
+        return line;
+    }
+
+    fn read_all(self) -> List<str> {
+        var out: List<str> = [];
+        while true {
+            var line: str = self.readline();
+            if len(line) == 0 { break; }
+            list_append(out, line);
+        }
+        return out;
+    }
+
+    fn filename(self) -> str {
+        if len(self._files) == 0 { return ""; }
+        return self._files[self._file_index];
+    }
+
+    fn lineno(self) -> int { return self._line_no; }
+
+    fn filelineno(self) -> int { return self._file_line_no; }
+
+    fn isfirstline(self) -> bool { return self._file_line_no == 1; }
+
+    fn isstdin(self) -> bool { return self.filename() == "-"; }
+
+    fn nextfile(self) -> bool {
+        var i: int = self._index;
+        while i < len(self._lines) {
+            var f: int = self._file_of(i);
+            var current: int = self._file_index;
+            if self._index > 0 { current = self._file_of(self._index - 1); }
+            if f > current {
+                self._index = i;
+                self._file_index = f;
+                self._file_line_no = 0;
+                return true;
+            }
+            i += 1;
+        }
+        self._index = len(self._lines);
+        return false;
+    }
+
+    fn close(self) -> bool {
+        self._closed = true;
+        return true;
+    }
+}
+
+fn input(files: List<str>) -> FileInput {
+    return FileInput(files);
+}

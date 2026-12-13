@@ -1,0 +1,829 @@
+# Binary packing, modeled on Python's `struct` module, implemented
+# entirely in SWPL source. Python `bytes` is SWPL `List<int>` 0..255.
+#
+# Adaptation rules (SWPL has no variadic functions and no tuples):
+# - `struct_pack_ints(fmt, values)` packs the integer codes
+#   b B h H i I q Q from a List<int> (bools are not ints here).
+# - `struct_pack_floats(fmt, values)` packs f d from a List<float>.
+# - `struct_pack_str(fmt, text)` packs `s` codes (and `x` pads) from
+#   one str, UTF-8/ASCII bytes, NUL-padded or truncated to the field
+#   width, exactly like CPython for 1 field; if the format repeats an
+#   `s` code the same text is reused for each field (documented).
+# - `struct_unpack_ints` / `struct_unpack_floats` mirror that split.
+# Python tuple returns become List<T> in the obvious order.
+# - `x` pad bytes consume no value and pack as zero bytes.
+#
+# Divergences from CPython, deliberately:
+# - Codes supported: b B h H i I q Q f d s x. `c` (single bytes char),
+#   `p` (Pascal string), `e` (half float), `l/L`, `n/N`, `P` (pointer)
+#   raise ValueError("bad char in struct format").
+# - Prefixes: `<` little-endian, `>` and `!` big-endian, `=` and `@`
+#   are treated as little-endian with NO alignment padding (CPython's
+#   `@` native alignment inserts pad bytes; the task's format use is
+#   on little-endian hosts where sizes coincide, alignment does not).
+#   Default (no prefix) is little-endian. `l/L` sizes follow the
+#   standard-size rule only under an explicit prefix in CPython; they
+#   are unsupported here rather than silently 4- or 8-byte.
+# - SWPL int is signed 64-bit. `Q` values above 2^63-1 cannot be
+#   written as literals and unpack back as their signed two's-complement
+#   image; every value in i64 range round-trips byte-for-byte.
+# - Float-to-single (`f`) conversion implements IEEE-754 binary32
+#   encoding by pure arithmetic (no float-bits builtin exists in SWPL):
+#   normalize by repeated halving/doubling, round mantissa to nearest,
+#   ties to even, subnormals included. Finite values that overflow
+#   binary32 raise OverflowError like CPython. NaN packs to CPython's
+#   quiet-NaN pattern (sign 0) for both widths.
+# - Mixed formats (ints together with floats/strings in one call) are
+#   rejected; split them into the typed entry points above.
+# - Error messages mirror CPython wording but surface as ValueError
+#   (OverflowError for the f-overflow that CPython raises as such).
+#
+# Verified byte-identical against CPython 3.x `struct` over the probe
+# corpus in examples/v07/stdlib_struct_probe.swpl.
+
+# --- shared helpers ---------------------------------------------------
+
+fn _struct_is_digit(ch: str) -> bool {
+    var code: int = ord(ch);
+    return code >= 48 && code <= 57;
+}
+
+fn _struct_big_endian(fmt: str) -> bool {
+    if len(fmt) == 0 {
+        return false;
+    }
+    var first: str = fmt[0];
+    return first == ">" || first == "!";
+}
+
+fn _struct_start_index(fmt: str) -> int {
+    if len(fmt) == 0 {
+        return 0;
+    }
+    var first: str = fmt[0];
+    if first == "<" || first == ">" || first == "!" || first == "=" || first == "@" {
+        return 1;
+    }
+    return 0;
+}
+
+fn _struct_int_size(code: str) -> int {
+    if code == "b" || code == "B" {
+        return 1;
+    }
+    if code == "h" || code == "H" {
+        return 2;
+    }
+    if code == "i" || code == "I" {
+        return 4;
+    }
+    if code == "q" || code == "Q" {
+        return 8;
+    }
+    return 0;
+}
+
+fn _struct_is_int_code(code: str) -> bool {
+    return _struct_int_size(code) > 0;
+}
+
+fn _struct_is_float_code(code: str) -> bool {
+    return code == "f" || code == "d";
+}
+
+fn _struct_code_size(code: str) -> int {
+    var size: int = _struct_int_size(code);
+    if size > 0 {
+        return size;
+    }
+    if code == "f" {
+        return 4;
+    }
+    if code == "d" {
+        return 8;
+    }
+    return 0;
+}
+
+fn _struct_validate_bytes(data: List<int>) {
+    var i: int = 0;
+    while i < len(data) {
+        if data[i] < 0 || data[i] > 255 {
+            raise ValueError("bytes must be in range(0, 256)");
+        }
+        i += 1;
+    }
+}
+
+fn _struct_scale_pow2(value: float, exponent: int) -> float {
+    var out: float = value;
+    var e: int = exponent;
+    while e > 0 {
+        out = out * 2.0;
+        e -= 1;
+    }
+    while e < 0 {
+        out = out / 2.0;
+        e += 1;
+    }
+    return out;
+}
+
+fn _struct_round_even(y: float) -> int {
+    var base: int = floor(y);
+    var diff: float = y - float(base);
+    if diff > 0.5 {
+        return base + 1;
+    }
+    if diff == 0.5 {
+        if base % 2 != 0 {
+            return base + 1;
+        }
+    }
+    return base;
+}
+
+fn _struct_is_nan(x: float) -> bool {
+    return x != x;
+}
+
+fn _struct_is_inf(x: float) -> bool {
+    var inf: float = 1.0 / 0.0;
+    return x == inf || x == -inf;
+}
+
+fn _struct_sign_bit(x: float) -> int {
+    if x < 0.0 {
+        return 1;
+    }
+    if x == 0.0 {
+        var probe: float = 1.0 / x;
+        if probe < 0.0 {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+# --- integer encode/decode -------------------------------------------
+
+fn _struct_check_int_range(code: str, value: int) {
+    if code == "b" && (value < -128 || value > 127) {
+        raise ValueError("'b' format requires -128 <= number <= 127");
+    }
+    if code == "B" && (value < 0 || value > 255) {
+        raise ValueError("'B' format requires 0 <= number <= 255");
+    }
+    if code == "h" && (value < -32768 || value > 32767) {
+        raise ValueError("'h' format requires -32768 <= number <= 32767");
+    }
+    if code == "H" && (value < 0 || value > 65535) {
+        raise ValueError("'H' format requires 0 <= number <= 65535");
+    }
+    if code == "i" && (value < -2147483647 - 1 || value > 2147483647) {
+        raise ValueError("'i' format requires -2147483648 <= number <= 2147483647");
+    }
+    if code == "I" && (value < 0 || value > 4294967295) {
+        raise ValueError("'I' format requires 0 <= number <= 4294967295");
+    }
+    if code == "Q" && value < 0 {
+        raise ValueError("'Q' format requires 0 <= number <= 18446744073709551615");
+    }
+}
+
+fn _struct_append_int(out: List<int>, code: str, value: int, big: bool) {
+    _struct_check_int_range(code, value);
+    var size: int = _struct_int_size(code);
+    var idx: int = 0;
+    while idx < size {
+        var shift: int = 8 * idx;
+        if big {
+            shift = 8 * (size - 1 - idx);
+        }
+        list_append(out, (value >> shift) & 255);
+        idx += 1;
+    }
+}
+
+fn _struct_read_int(data: List<int>, pos: int, code: str, big: bool) -> int {
+    var size: int = _struct_int_size(code);
+    var signed: bool = code == "b" || code == "h" || code == "i" || code == "q";
+    var result: int = 0;
+    var k: int = size - 1;
+    while k >= 0 {
+        var byte_pos: int = pos + k;
+        if big {
+            byte_pos = pos + size - 1 - k;
+        }
+        var byte_val: int = data[byte_pos] & 255;
+        if k == size - 1 && signed && byte_val >= 128 {
+            result += (byte_val - 256) << (8 * k);
+        } else if k == size - 1 && !signed && size == 8 && byte_val >= 128 {
+            result += (byte_val - 256) << (8 * k);
+        } else {
+            result += byte_val << (8 * k);
+        }
+        k -= 1;
+    }
+    return result;
+}
+
+# --- float encode/decode (pure arithmetic IEEE-754) -------------------
+
+fn _struct_encode_f64_be(x: float) -> List<int> {
+    var out: List<int> = [];
+    if _struct_is_nan(x) {
+        list_append(out, 127);
+        list_append(out, 248);
+        var pad: int = 0;
+        while pad < 6 {
+            list_append(out, 0);
+            pad += 1;
+        }
+        return out;
+    }
+    var sign: int = _struct_sign_bit(x);
+    var mag: float = x;
+    if mag < 0.0 {
+        mag = -mag;
+    }
+    var biased: int = 0;
+    var frac: int = 0;
+    if mag == 0.0 {
+        biased = 0;
+        frac = 0;
+    } else if _struct_is_inf(x) {
+        biased = 2047;
+        frac = 0;
+    } else {
+        var m: float = mag;
+        var e: int = 0;
+        while m >= 2.0 {
+            m = m / 2.0;
+            e += 1;
+        }
+        while m < 1.0 {
+            m = m * 2.0;
+            e -= 1;
+        }
+        if e < -1022 {
+            var scaled: float = mag;
+            var steps: int = 0;
+            while steps < 1074 {
+                scaled = scaled * 2.0;
+                steps += 1;
+            }
+            frac = _struct_round_even(scaled);
+            if frac == 4503599627370496 {
+                biased = 1;
+                frac = 0;
+            } else {
+                biased = 0;
+            }
+        } else {
+            frac = _struct_round_even((m - 1.0) * 4503599627370496.0);
+            biased = e + 1023;
+            if frac == 4503599627370496 {
+                frac = 0;
+                biased += 1;
+            }
+        }
+    }
+    list_append(out, sign * 128 + (biased >> 4));
+    list_append(out, ((biased & 15) << 4) | (frac >> 48));
+    list_append(out, (frac >> 40) & 255);
+    list_append(out, (frac >> 32) & 255);
+    list_append(out, (frac >> 24) & 255);
+    list_append(out, (frac >> 16) & 255);
+    list_append(out, (frac >> 8) & 255);
+    list_append(out, frac & 255);
+    return out;
+}
+
+fn _struct_encode_f32_be(x: float) -> List<int> {
+    var out: List<int> = [];
+    if _struct_is_nan(x) {
+        list_append(out, 127);
+        list_append(out, 192);
+        list_append(out, 0);
+        list_append(out, 0);
+        return out;
+    }
+    var sign: int = _struct_sign_bit(x);
+    var mag: float = x;
+    if mag < 0.0 {
+        mag = -mag;
+    }
+    var biased: int = 0;
+    var frac: int = 0;
+    if mag == 0.0 {
+        biased = 0;
+        frac = 0;
+    } else if _struct_is_inf(x) {
+        biased = 255;
+        frac = 0;
+    } else {
+        var m: float = mag;
+        var e: int = 0;
+        while m >= 2.0 {
+            m = m / 2.0;
+            e += 1;
+        }
+        while m < 1.0 {
+            m = m * 2.0;
+            e -= 1;
+        }
+        if e < -126 {
+            var scaled: float = mag;
+            var steps: int = 0;
+            while steps < 149 {
+                scaled = scaled * 2.0;
+                steps += 1;
+            }
+            frac = _struct_round_even(scaled);
+            if frac == 8388608 {
+                biased = 1;
+                frac = 0;
+            } else {
+                biased = 0;
+            }
+        } else {
+            frac = _struct_round_even((m - 1.0) * 8388608.0);
+            biased = e + 127;
+            if frac == 8388608 {
+                frac = 0;
+                biased += 1;
+            }
+        }
+        if biased >= 255 {
+            raise OverflowError("float too large to pack with f format");
+        }
+    }
+    list_append(out, sign * 128 + (biased >> 1));
+    list_append(out, ((biased & 1) << 7) | (frac >> 16));
+    list_append(out, (frac >> 8) & 255);
+    list_append(out, frac & 255);
+    return out;
+}
+
+fn _struct_append_float_be(out: List<int>, be: List<int>, big: bool) {
+    var n: int = len(be);
+    var idx: int = 0;
+    while idx < n {
+        var src: int = idx;
+        if !big {
+            src = n - 1 - idx;
+        }
+        list_append(out, be[src]);
+        idx += 1;
+    }
+}
+
+fn _struct_decode_f64(data: List<int>, pos: int, big: bool) -> float {
+    var be: List<int> = [];
+    var idx: int = 0;
+    while idx < 8 {
+        var src: int = pos + idx;
+        if !big {
+            src = pos + 7 - idx;
+        }
+        list_append(be, data[src] & 255);
+        idx += 1;
+    }
+    var sign_negative: bool = (be[0] >> 7) == 1;
+    var exp: int = ((be[0] & 127) << 4) | (be[1] >> 4);
+    var frac: float = 0.0;
+    var bit: int = 0;
+    while bit < 4 {
+        frac = frac * 2.0 + float((be[1] >> (3 - bit)) & 1);
+        bit += 1;
+    }
+    var byte_idx: int = 2;
+    while byte_idx < 8 {
+        var b: int = 0;
+        while b < 8 {
+            frac = frac * 2.0 + float((be[byte_idx] >> (7 - b)) & 1);
+            b += 1;
+        }
+        byte_idx += 1;
+    }
+    var value: float = 0.0;
+    if exp == 2047 {
+        if frac == 0.0 {
+            value = 1.0 / 0.0;
+        } else {
+            return 0.0 / 0.0;
+        }
+    } else if exp == 0 {
+        value = _struct_scale_pow2(frac / 4503599627370496.0, -1022);
+    } else {
+        value = _struct_scale_pow2(1.0 + frac / 4503599627370496.0, exp - 1023);
+    }
+    if sign_negative {
+        return -value;
+    }
+    return value;
+}
+
+fn _struct_decode_f32(data: List<int>, pos: int, big: bool) -> float {
+    var be: List<int> = [];
+    var idx: int = 0;
+    while idx < 4 {
+        var src: int = pos + idx;
+        if !big {
+            src = pos + 3 - idx;
+        }
+        list_append(be, data[src] & 255);
+        idx += 1;
+    }
+    var sign_negative: bool = (be[0] >> 7) == 1;
+    var exp: int = ((be[0] & 127) << 1) | (be[1] >> 7);
+    var frac: float = float(be[1] & 127);
+    var byte_idx: int = 2;
+    while byte_idx < 4 {
+        var b: int = 0;
+        while b < 8 {
+            frac = frac * 2.0 + float((be[byte_idx] >> (7 - b)) & 1);
+            b += 1;
+        }
+        byte_idx += 1;
+    }
+    var value: float = 0.0;
+    if exp == 255 {
+        if frac == 0.0 {
+            value = 1.0 / 0.0;
+        } else {
+            return 0.0 / 0.0;
+        }
+    } else if exp == 0 {
+        value = _struct_scale_pow2(frac / 8388608.0, -126);
+    } else {
+        value = _struct_scale_pow2(1.0 + frac / 8388608.0, exp - 127);
+    }
+    if sign_negative {
+        return -value;
+    }
+    return value;
+}
+
+# --- format scanning --------------------------------------------------
+
+fn struct_calcsize(fmt: str) -> int {
+    var total: int = 0;
+    var i: int = _struct_start_index(fmt);
+    while i < len(fmt) {
+        var count: int = 0;
+        var has_count: bool = false;
+        while i < len(fmt) && _struct_is_digit(fmt[i]) {
+            has_count = true;
+            count = count * 10 + (ord(fmt[i]) - 48);
+            if count > 100000000 {
+                raise ValueError("repeat count too large");
+            }
+            i += 1;
+        }
+        if i >= len(fmt) {
+            raise ValueError("bad char in struct format");
+        }
+        var code: str = fmt[i];
+        i += 1;
+        if code == "x" {
+            if has_count {
+                total += count;
+            } else {
+                total += 1;
+            }
+        } else if code == "s" {
+            if has_count {
+                total += count;
+            } else {
+                total += 1;
+            }
+        } else if _struct_code_size(code) > 0 {
+            var reps: int = 1;
+            if has_count {
+                reps = count;
+            }
+            total += reps * _struct_code_size(code);
+        } else {
+            raise ValueError("bad char in struct format");
+        }
+    }
+    return total;
+}
+
+fn _struct_expected_count(fmt: str, want_ints: bool, want_floats: bool, want_strs: bool) -> int {
+    var expected: int = 0;
+    var i: int = _struct_start_index(fmt);
+    while i < len(fmt) {
+        var count: int = 0;
+        var has_count: bool = false;
+        while i < len(fmt) && _struct_is_digit(fmt[i]) {
+            has_count = true;
+            count = count * 10 + (ord(fmt[i]) - 48);
+            if count > 100000000 {
+                raise ValueError("repeat count too large");
+            }
+            i += 1;
+        }
+        if i >= len(fmt) {
+            raise ValueError("bad char in struct format");
+        }
+        var code: str = fmt[i];
+        i += 1;
+        var reps: int = 1;
+        if has_count {
+            reps = count;
+        }
+        if code == "x" {
+        } else if _struct_is_int_code(code) {
+            if !want_ints {
+                raise ValueError("struct_pack_ints/struct_unpack_ints cannot pack this format");
+            }
+            expected += reps;
+        } else if _struct_is_float_code(code) {
+            if !want_floats {
+                raise ValueError("struct_pack_floats/struct_unpack_floats cannot pack this format");
+            }
+            expected += reps;
+        } else if code == "s" {
+            if !want_strs {
+                raise ValueError("use struct_pack_str for 's' formats");
+            }
+            expected += reps;
+        } else {
+            raise ValueError("bad char in struct format");
+        }
+    }
+    return expected;
+}
+
+# --- pack entry points ------------------------------------------------
+
+fn struct_pack_ints(fmt: str, values: List<int>) -> List<int> {
+    var expected: int = _struct_expected_count(fmt, true, false, false);
+    if len(values) != expected {
+        raise ValueError("pack expected " + int_to_str(expected) + " items for packing (got " + int_to_str(len(values)) + ")");
+    }
+    var big: bool = _struct_big_endian(fmt);
+    var out: List<int> = [];
+    var value_idx: int = 0;
+    var i: int = _struct_start_index(fmt);
+    while i < len(fmt) {
+        var count: int = 0;
+        var has_count: bool = false;
+        while i < len(fmt) && _struct_is_digit(fmt[i]) {
+            has_count = true;
+            count = count * 10 + (ord(fmt[i]) - 48);
+            i += 1;
+        }
+        var code: str = fmt[i];
+        i += 1;
+        var reps: int = 1;
+        if has_count {
+            reps = count;
+        }
+        if code == "x" {
+            var pads: int = 0;
+            while pads < reps {
+                list_append(out, 0);
+                pads += 1;
+            }
+        } else {
+            var r: int = 0;
+            while r < reps {
+                _struct_append_int(out, code, values[value_idx], big);
+                value_idx += 1;
+                r += 1;
+            }
+        }
+    }
+    return out;
+}
+
+fn struct_pack_floats(fmt: str, values: List<float>) -> List<int> {
+    var expected: int = _struct_expected_count(fmt, false, true, false);
+    if len(values) != expected {
+        raise ValueError("pack expected " + int_to_str(expected) + " items for packing (got " + int_to_str(len(values)) + ")");
+    }
+    var big: bool = _struct_big_endian(fmt);
+    var out: List<int> = [];
+    var value_idx: int = 0;
+    var i: int = _struct_start_index(fmt);
+    while i < len(fmt) {
+        var count: int = 0;
+        var has_count: bool = false;
+        while i < len(fmt) && _struct_is_digit(fmt[i]) {
+            has_count = true;
+            count = count * 10 + (ord(fmt[i]) - 48);
+            i += 1;
+        }
+        var code: str = fmt[i];
+        i += 1;
+        var reps: int = 1;
+        if has_count {
+            reps = count;
+        }
+        if code == "x" {
+            var pads: int = 0;
+            while pads < reps {
+                list_append(out, 0);
+                pads += 1;
+            }
+        } else {
+            var r: int = 0;
+            while r < reps {
+                if code == "f" {
+                    _struct_append_float_be(out, _struct_encode_f32_be(values[value_idx]), big);
+                } else {
+                    _struct_append_float_be(out, _struct_encode_f64_be(values[value_idx]), big);
+                }
+                value_idx += 1;
+                r += 1;
+            }
+        }
+    }
+    return out;
+}
+
+fn struct_pack_str(fmt: str, text: str) -> List<int> {
+    var expected: int = _struct_expected_count(fmt, false, false, true);
+    var raw: List<int> = str_to_bytes(text);
+    var out: List<int> = [];
+    var i: int = _struct_start_index(fmt);
+    while i < len(fmt) {
+        var count: int = 0;
+        var has_count: bool = false;
+        while i < len(fmt) && _struct_is_digit(fmt[i]) {
+            has_count = true;
+            count = count * 10 + (ord(fmt[i]) - 48);
+            i += 1;
+        }
+        var code: str = fmt[i];
+        i += 1;
+        var reps: int = 1;
+        if has_count {
+            reps = count;
+        }
+        if code == "x" {
+            var pads: int = 0;
+            while pads < reps {
+                list_append(out, 0);
+                pads += 1;
+            }
+        } else {
+            var field: int = 0;
+            while field < reps {
+                if field < len(raw) {
+                    list_append(out, raw[field]);
+                } else {
+                    list_append(out, 0);
+                }
+                field += 1;
+            }
+        }
+    }
+    return out;
+}
+
+# --- unpack entry points ----------------------------------------------
+
+fn struct_unpack_ints(fmt: str, data: List<int>) -> List<int> {
+    var expected: int = _struct_expected_count(fmt, true, false, false);
+    _struct_validate_bytes(data);
+    var size: int = struct_calcsize(fmt);
+    if len(data) != size {
+        raise ValueError("unpack requires a buffer of " + int_to_str(size) + " bytes");
+    }
+    var big: bool = _struct_big_endian(fmt);
+    var out: List<int> = [];
+    var pos: int = 0;
+    var i: int = _struct_start_index(fmt);
+    while i < len(fmt) {
+        var count: int = 0;
+        var has_count: bool = false;
+        while i < len(fmt) && _struct_is_digit(fmt[i]) {
+            has_count = true;
+            count = count * 10 + (ord(fmt[i]) - 48);
+            i += 1;
+        }
+        var code: str = fmt[i];
+        i += 1;
+        var reps: int = 1;
+        if has_count {
+            reps = count;
+        }
+        if code == "x" {
+            pos += reps;
+        } else {
+            var r: int = 0;
+            while r < reps {
+                list_append(out, _struct_read_int(data, pos, code, big));
+                pos += _struct_int_size(code);
+                r += 1;
+            }
+        }
+    }
+    return out;
+}
+
+fn struct_unpack_floats(fmt: str, data: List<int>) -> List<float> {
+    var expected: int = _struct_expected_count(fmt, false, true, false);
+    _struct_validate_bytes(data);
+    var size: int = struct_calcsize(fmt);
+    if len(data) != size {
+        raise ValueError("unpack requires a buffer of " + int_to_str(size) + " bytes");
+    }
+    var big: bool = _struct_big_endian(fmt);
+    var out: List<float> = [];
+    var pos: int = 0;
+    var i: int = _struct_start_index(fmt);
+    while i < len(fmt) {
+        var count: int = 0;
+        var has_count: bool = false;
+        while i < len(fmt) && _struct_is_digit(fmt[i]) {
+            has_count = true;
+            count = count * 10 + (ord(fmt[i]) - 48);
+            i += 1;
+        }
+        var code: str = fmt[i];
+        i += 1;
+        var reps: int = 1;
+        if has_count {
+            reps = count;
+        }
+        if code == "x" {
+            pos += reps;
+        } else {
+            var r: int = 0;
+            while r < reps {
+                if code == "f" {
+                    list_append(out, _struct_decode_f32(data, pos, big));
+                    pos += 4;
+                } else {
+                    list_append(out, _struct_decode_f64(data, pos, big));
+                    pos += 8;
+                }
+                r += 1;
+            }
+        }
+    }
+    return out;
+}
+
+# --- CPython-exact primary names (typed struct_* forms kept) ---
+fn calcsize(fmt: str) -> int { return struct_calcsize(fmt); }
+fn pack(fmt: str, values: List<int>) -> List<int> { return struct_pack_ints(fmt, values); }
+fn unpack(fmt: str, data: List<int>) -> List<int> { return struct_unpack_ints(fmt, data); }
+fn pack_floats(fmt: str, values: List<float>) -> List<int> { return struct_pack_floats(fmt, values); }
+fn unpack_floats(fmt: str, data: List<int>) -> List<float> { return struct_unpack_floats(fmt, data); }
+fn pack_str(fmt: str, text: str) -> List<int> { return struct_pack_str(fmt, text); }
+fn unpack_from(fmt: str, data: List<int>, offset: int = 0) -> List<int> {
+    var sub: List<int> = [];
+    var i: int = offset;
+    while i < len(data) { list_append(sub, data[i]); i += 1; }
+    return struct_unpack_ints(fmt, sub);
+}
+fn pack_into(fmt: str, buf: List<int>, offset: int, values: List<int>) -> bool {
+    var packed: List<int> = struct_pack_ints(fmt, values);
+    var i: int = 0;
+    while i < len(packed) { buf[offset + i] = packed[i]; i += 1; }
+    return true;
+}
+fn iter_unpack(fmt: str, data: List<int>) -> List<int> {
+    var size: int = struct_calcsize(fmt);
+    if size <= 0 { raise ValueError("iter_unpack requires a non-empty format"); }
+    if len(data) % size != 0 { raise ValueError("data length is not a multiple of format size"); }
+    var out: List<int> = [];
+    var pos: int = 0;
+    while pos < len(data) {
+        var chunk: List<int> = [];
+        var k: int = 0;
+        while k < size { list_append(chunk, data[pos + k]); k += 1; }
+        var vals: List<int> = struct_unpack_ints(fmt, chunk);
+        var j: int = 0;
+        while j < len(vals) { list_append(out, vals[j]); j += 1; }
+        pos += size;
+    }
+    return out;
+}
+class Struct {
+    var fmt: str;
+    fn __init__(self, fmt: str) { self.fmt = fmt; }
+    fn calcsize(self) -> int { return struct_calcsize(self.fmt); }
+    fn pack(self, values: List<int>) -> List<int> { return struct_pack_ints(self.fmt, values); }
+    fn unpack(self, data: List<int>) -> List<int> { return struct_unpack_ints(self.fmt, data); }
+}
+
+# CPython `struct.error` exception class (name parity). Existing
+# format/range failures in this module still raise ValueError (see
+# header); the class itself is provided so ported code can
+# name/catch `struct.error`.
+class error(Exception) {
+    var message: str;
+    fn __init__(self, message: str = "struct error") {
+        self.message = message;
+    }
+    fn __str__(self) -> str { return self.message; }
+    fn __repr__(self) -> str { return "error()"; }
+}

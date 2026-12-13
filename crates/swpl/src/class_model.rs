@@ -127,6 +127,31 @@ impl ClassModel {
                 );
             }
         }
+        // Seed the builtin exception hierarchy as ordinary (empty) classes
+        // so `class MyError(ValueError)` / `class Empty(Exception)` are
+        // valid user classes, subclass queries see the full chain, and the
+        // native class registry contains every catchable exception type.
+        // A user declaration of the same name always wins.
+        for (builtin_name, builtin_base) in crate::stdlib::BUILTIN_EXCEPTION_BASES {
+            if declarations.contains_key(*builtin_name) {
+                continue;
+            }
+            model
+                .classes
+                .entry(builtin_name.to_string())
+                .or_insert_with(|| ClassInfo {
+                    base: builtin_base.map(|b| b.to_string()),
+                    fields: HashMap::new(),
+                    field_types: HashMap::new(),
+                    field_offsets: HashMap::new(),
+                    field_order: Vec::new(),
+                    pointer_offsets: vec![],
+                    methods: HashMap::new(),
+                    method_order: Vec::new(),
+                    vtable: vec![],
+                    instance_size: 0,
+                });
+        }
         for name in model.classes.keys() {
             let mut seen = HashSet::new();
             let mut cur = Some(name.as_str());
@@ -287,9 +312,35 @@ impl ClassModel {
             if !active.insert(name.to_string()) {
                 return Err(format!("inheritance cycle at class '{name}' in Typed HIR"));
             }
-            let class = source
-                .get(name)
-                .ok_or_else(|| format!("unknown Typed HIR base class '{name}'"))?;
+            let Some(class) = source.get(name) else {
+                // Builtin exception classes have no Typed HIR declaration;
+                // synthesise their (empty) layout from the builtin
+                // hierarchy so user subclasses of ValueError/Exception/...
+                // resolve through the same machinery as declared classes.
+                if let Some(base) = crate::stdlib::builtin_exception_base(name) {
+                    let mut info = match base {
+                        Some(b) => visit(b, source, built, active)?,
+                        None => ClassInfo {
+                            base: None,
+                            fields: HashMap::new(),
+                            field_types: HashMap::new(),
+                            field_offsets: HashMap::new(),
+                            field_order: Vec::new(),
+                            pointer_offsets: Vec::new(),
+                            methods: HashMap::new(),
+                            method_order: Vec::new(),
+                            vtable: Vec::new(),
+                            instance_size: 0,
+                        },
+                    };
+                    info.base = base.map(|b| b.to_string());
+                    info.instance_size = 0;
+                    active.remove(name);
+                    built.insert(name.to_string(), info.clone());
+                    return Ok(info);
+                }
+                return Err(format!("unknown Typed HIR base class '{name}'"));
+            };
             let mut info = if let Some(base) = class.base.as_deref() {
                 visit(base, source, built, active)?
             } else {
@@ -402,6 +453,15 @@ impl ClassModel {
         for name in source.keys() {
             let info = visit(name, &source, &mut built, &mut HashSet::new())?;
             model.classes.insert(name.clone(), info);
+        }
+        // Builtin exception bases were synthesised into `built` while
+        // resolving user subclasses; they must also appear in the model
+        // itself so native registration links `MyError -> ValueError ->
+        // Exception -> BaseException` with real base ids (instead of 0).
+        for (name, info) in built {
+            if crate::stdlib::is_exception_type(&name) {
+                model.classes.entry(name).or_insert(info);
+            }
         }
         Ok(model)
     }

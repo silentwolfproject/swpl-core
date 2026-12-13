@@ -1,0 +1,20 @@
+# Password prompt and user name, modeled on Python's `getpass`.
+# Documented divergence: the terminal no-echo mode of CPython's
+# unix_getpass cannot be expressed with SWPL's input binding, so
+# getpass(prompt) reads a line (echoed) via input_prompt. getuser()
+# checks $LOGNAME, $USER, then $USERNAME and falls back to "unknown"
+# (CPython raises KeyError when no name is found).
+
+fn getpass(prompt: str = "Password: ") -> str { return input_prompt(prompt); }
+
+fn unix_getpass(prompt: str = "Password: ") -> str { return input_prompt(prompt); }
+
+fn getuser() -> str {
+    var name: str = env_get("LOGNAME");
+    if len(name) > 0 { return name; }
+    name = env_get("USER");
+    if len(name) > 0 { return name; }
+    name = env_get("USERNAME");
+    if len(name) > 0 { return name; }
+    return "unknown";
+}

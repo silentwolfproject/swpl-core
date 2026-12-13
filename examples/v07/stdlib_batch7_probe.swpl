@@ -1,0 +1,262 @@
+# Batch-7 stdlib exact-name additions (conservative, unambiguous):
+# abc.abstractmethod, cmath inf/nan/infj/nanj, colorsys ONE_* constants,
+# errno.errorcode (full CPython table), zlib/struct error classes,
+# tomllib.TOMLDecodeError, zoneinfo.InvalidTZPathWarning, queue.ShutDown,
+# io SEEK_*/DEFAULT_BUFFER_SIZE, keyword exact spellings, secrets choice/
+# compare_digest, uuid3/uuid5, stat S_IMODE/S_IS*/filemode,
+# genericpath/posixpath/ntpath ALLOW_MISSING/lexists/isjunction,
+# token tok_name/EXACT_TOKEN_TYPES/ISEOF/ISTERMINAL/ISNONTERMINAL,
+# opcode opmap/cmp_op/has*, time CLOCK_*/clock_gettime*/get_clock_info,
+# quopri constants/quote/unhex/needsquoting/a2b_qp/b2a_qp, glob
+# escape/translate, binascii a2b_qp/b2a_qp (existing forms, pinned here).
+#
+# Documented divergences pinned honestly (see stdlib headers + TODO Sec S):
+# - zlib.error/struct.error/TOMLDecodeError are constructible classes;
+#   existing module failures still raise ValueError (not changed here).
+# - Qualified `except mod.Class` is a parser gap; catches use Exception.
+# - keyword.softkwlist() returns [] : SWPL has no soft keywords.
+# - posixpath/ntpath ALLOW_MISSING is `true` (CPython: truthy sentinel).
+# - time CLOCK_MONOTONIC_RAW/CLOCK_BOOTTIME map to monotonic and
+#   CLOCK_TAI to realtime; unknown clock ids raise ValueError.
+# - binascii.b2a_qp returns str and does not soft-wrap; quopri.b2a_qp
+#   returns List<int> and wraps at 76 columns like CPython.
+# Prints STDLIB_BATCH7_OK.
+import abc
+import binascii
+import cmath
+import colorsys
+import errno
+import genericpath
+import glob
+import io
+import keyword
+import ntpath
+import opcode
+import posixpath
+import queue
+import quopri
+import secrets
+import stat
+import struct
+import time
+import token
+import tomllib
+import uuid
+import zoneinfo
+import zlib
+
+from errno import errorcode
+from glob import escape, translate
+from opcode import opmap
+from token import tok_name
+
+fn bytes_eq(a: List<int>, b: List<int>) -> bool {
+    if len(a) != len(b) { return false; }
+    var i: int = 0;
+    while i < len(a) {
+        if a[i] != b[i] { return false; }
+        i += 1;
+    }
+    return true;
+}
+
+fn main() {
+    # --- abc.abstractmethod (marker class, exact CPython name) ---
+    var am = abc.abstractmethod("run");
+    assert(am.get_name() == "run");
+    assert(abc.abstractmethod().get_name() == "");
+
+    # --- cmath constants as flat List<float> pairs (documented form) ---
+    assert(cmath.inf > 1.0e308);
+    assert(cmath.nan != cmath.nan);
+    assert(cmath.infj[0] == 0.0 and cmath.infj[1] > 1.0e308);
+    assert(cmath.nanj[0] == 0.0 and cmath.nanj[1] != cmath.nanj[1]);
+    # asin sign regression pin (was -0.5235987755982989 for 0.5).
+    var av: List<float> = cmath.asin([0.5, 0.0]);
+    assert(av[0] > 0.5235 and av[0] < 0.5237 and av[1] == 0.0);
+    var tv: List<float> = cmath.atan([0.5, 0.0]);
+    assert(tv[0] > 0.4635 and tv[0] < 0.4638);
+
+    # --- colorsys constants ---
+    assert(colorsys.ONE_SIXTH == 0.16666666666666666);
+    assert(colorsys.ONE_THIRD == 0.3333333333333333);
+    assert(colorsys.TWO_THIRD == 0.6666666666666666);
+
+    # --- errno.errorcode: full CPython table, qualified and flat ---
+    assert(len(errno.errorcode) == 132);
+    assert(errno.errorcode.get(2) == "ENOENT");
+    assert(errno.errorcode.get(11) == "EAGAIN");
+    assert(errno.errorcode.get(35) == "EDEADLOCK");
+    assert(errno.errorcode.get(95) == "ENOTSUP");
+    assert(errno.errorcode.get(22) == "EINVAL");
+    assert(errorcode.get(2) == "ENOENT");
+    assert(errorcode[15] == "ENOTBLK");
+    assert(len(errorcode) == 132);
+
+    # --- exception classes (constructible; existing raises unchanged) ---
+    var caught: bool = false;
+    try { raise zlib.error("boom"); } except Exception as e { caught = true; }
+    assert(caught);
+    var ze = zlib.error("bad zlib data");
+    assert(str(ze) == "bad zlib data");
+    caught = false;
+    try { raise struct.error("bad"); } except Exception as e { caught = true; }
+    assert(caught);
+    var se = struct.error("bad struct");
+    assert(str(se) == "bad struct");
+    caught = false;
+    try { raise tomllib.TOMLDecodeError("bad toml"); } except ValueError as e { caught = true; }
+    assert(caught);
+    var te = tomllib.TOMLDecodeError("bad toml");
+    assert(te.message == "bad toml");
+    var w = zoneinfo.InvalidTZPathWarning("bad path");
+    assert(w.message() == "bad path");
+    assert(str(w) == "bad path");
+    var sd = queue.ShutDown();
+    assert(str(sd) == "queue shut down");
+
+    # --- io constants ---
+    assert(io.SEEK_SET == 0 and io.SEEK_CUR == 1 and io.SEEK_END == 2);
+    assert(io.DEFAULT_BUFFER_SIZE == 131072);
+
+    # --- keyword exact spellings ---
+    assert(keyword.iskeyword("class"));
+    assert(!keyword.iskeyword("Matches"));
+    assert(!keyword.issoftkeyword("match"));
+    assert(len(keyword.softkwlist()) == 0);
+
+    # --- secrets exact spellings ---
+    assert(secrets.DEFAULT_ENTROPY == 32);
+    assert(secrets.compare_digest("a", "a"));
+    assert(!secrets.compare_digest("a", "b"));
+    assert(secrets.compare_digest_bytes([1, 2], [1, 2]));
+    assert(!secrets.compare_digest_bytes([1, 2], [1, 2, 3]));
+    var ci: int = secrets.choice([10, 20, 30]);
+    assert(ci == 10 || ci == 20 || ci == 30);
+    var cs: str = secrets.choice(["a", "bb"]);
+    assert(cs == "a" || cs == "bb");
+    caught = false;
+    var empty: List<int> = [];
+    try { var x: int = secrets.choice(empty); } except IndexError as e { caught = true; }
+    assert(caught);
+
+    # --- uuid3/uuid5 name-based vectors (CPython reference values) ---
+    assert(uuid.uuid3(uuid.NAMESPACE_DNS, "python.org") == "6fa459ea-ee8a-3ca4-894e-db77e160355e");
+    assert(uuid.uuid5(uuid.NAMESPACE_DNS, "python.org") == "886313e1-3b8a-5372-9b90-0c9aee199e5d");
+    assert(uuid.uuid3(uuid.NAMESPACE_URL, "https://example.com") == "68794df6-5e20-385f-ab08-bb73f8a433cb");
+    assert(uuid.uuid5(uuid.NAMESPACE_OID, "1.2.3") == "42d5e23b-3a02-5135-85c6-52d1102f1f00");
+
+    # --- stat predicates / S_IMODE / filemode (decimal mode values) ---
+    assert(stat.S_IMODE(33188) == 420);
+    assert(stat.S_ISREG(33188) and !stat.S_ISDIR(33188));
+    assert(stat.S_ISDIR(16877) and stat.S_ISLNK(41471));
+    assert(stat.S_ISFIFO(4516) and stat.S_ISSOCK(49152));
+    assert(stat.S_ISBLK(26608) and stat.S_ISCHR(8656));
+    assert(!stat.S_ISDOOR(0) and !stat.S_ISPORT(0) and !stat.S_ISWHT(0));
+    assert(stat.filemode(33188) == "-rw-r--r--");
+    assert(stat.filemode(16877) == "drwxr-xr-x");
+    assert(stat.filemode(41471) == "lrwxrwxrwx");
+
+    # --- genericpath / posixpath / ntpath additions ---
+    assert(genericpath.ALLOW_MISSING);
+    assert(posixpath.ALLOW_MISSING);
+    assert(ntpath.ALLOW_MISSING);
+    assert(!genericpath.lexists("/nonexistent_swpl_xyz_7b"));
+    assert(!posixpath.lexists("/nonexistent_swpl_xyz_7b"));
+    assert(!genericpath.isjunction("/tmp"));
+    assert(!posixpath.isjunction("/tmp"));
+    assert(!posixpath.supports_unicode_filenames);
+    assert(ntpath.devnull == "nul");
+    assert(ntpath.supports_unicode_filenames);
+
+    # --- token tables ---
+    assert(token.tok_name.get(0) == "ENDMARKER");
+    assert(token.tok_name.get(55, "?") == "OP");
+    assert(token.tok_name.get(68) == "ENCODING");
+    assert(token.tok_name.get(256) == "NT_OFFSET");
+    assert(len(token.tok_name) == 71);
+    assert(tok_name.get(1) == "NAME");
+    assert(token.EXACT_TOKEN_TYPES.get("...") == 52);
+    assert(token.EXACT_TOKEN_TYPES.get(":=") == 53);
+    assert(len(token.EXACT_TOKEN_TYPES) == 48);
+    assert(token.ISEOF(0) and !token.ISEOF(1));
+    assert(token.ISTERMINAL(255) and !token.ISTERMINAL(256));
+    assert(token.ISNONTERMINAL(256) and !token.ISNONTERMINAL(0));
+
+    # --- opcode tables ---
+    assert(opcode.opmap.get("LOAD_FAST", -1) == 84);
+    assert(len(opcode.opmap) == 154);
+    assert(opmap.get("COMPARE_OP") == 56);
+    assert(len(opcode.cmp_op) == 6 and opcode.cmp_op[0] == "<" and opcode.cmp_op[5] == ">=");
+    assert(len(opcode.hasarg) == 101 and len(opcode.hasjump) == 16);
+    assert(len(opcode.hasjabs) == 0 and len(opcode.hasconst) == 1);
+    assert(opcode.hascompare[0] == 56);
+
+    # --- time clocks ---
+    assert(time.CLOCK_REALTIME == 0 and time.CLOCK_MONOTONIC == 1);
+    assert(time.CLOCK_PROCESS_CPUTIME_ID == 2 and time.CLOCK_THREAD_CPUTIME_ID == 3);
+    assert(time.CLOCK_MONOTONIC_RAW == 4 and time.CLOCK_BOOTTIME == 7 and time.CLOCK_TAI == 11);
+    assert(time.clock_getres(time.CLOCK_REALTIME) == 0.000000001);
+    assert(time.clock_gettime(time.CLOCK_REALTIME) > 0.0);
+    assert(time.clock_gettime_ns(time.CLOCK_MONOTONIC) > 0);
+    var info = time.get_clock_info("time");
+    assert(info.monotonic == false);
+    assert(info.adjustable == true);
+    assert(info.implementation == "clock_gettime(CLOCK_REALTIME)");
+    assert(info.resolution == 0.000000001);
+    assert(time.get_clock_info("monotonic").monotonic == true);
+    caught = false;
+    try { var y = time.get_clock_info("bogus"); } except ValueError as e { caught = true; }
+    assert(caught);
+    caught = false;
+    try { var z: float = time.clock_gettime(9999); } except ValueError as e { caught = true; }
+    assert(caught);
+
+    # --- quopri constants and byte helpers ---
+    assert(quopri.MAXLINESIZE == 76);
+    assert(len(quopri.EMPTYSTRING) == 0);
+    assert(bytes_eq(quopri.ESCAPE, [61]));
+    assert(len(quopri.HEX) == 16 and quopri.HEX[0] == 48 and quopri.HEX[15] == 70);
+    assert(bytes_eq(quopri.quote([65]), str_to_bytes("=41")));
+    assert(quopri.unhex(str_to_bytes("FF")) == 255);
+    assert(quopri.unhex([]) == 0);
+    assert(!quopri.needsquoting([65], false, false));
+    assert(quopri.needsquoting([61], false, false));
+    assert(quopri.needsquoting([32], true, false));
+    assert(!quopri.needsquoting([32], false, false));
+    assert(quopri.needsquoting([95], false, true));
+    assert(!quopri.needsquoting([95], false, false));
+    assert(bytes_eq(quopri.a2b_qp(str_to_bytes("a=FF")), [97, 255]));
+    assert(bytes_eq(quopri.a2b_qp(str_to_bytes("a=\n b")), str_to_bytes("a b")));
+    assert(bytes_eq(quopri.a2b_qp(str_to_bytes("a=")), str_to_bytes("a")));
+    assert(bytes_eq(quopri.a2b_qp(str_to_bytes("a=F")), str_to_bytes("a=F")));
+    assert(bytes_eq(quopri.a2b_qp(str_to_bytes("a_b"), true), str_to_bytes("a b")));
+    assert(bytes_eq(quopri.b2a_qp(str_to_bytes("hello")), str_to_bytes("hello")));
+    assert(bytes_eq(quopri.b2a_qp(str_to_bytes("a=b")), str_to_bytes("a=3Db")));
+    assert(bytes_eq(quopri.b2a_qp(str_to_bytes("a ")), str_to_bytes("a=20")));
+    assert(bytes_eq(quopri.b2a_qp(str_to_bytes("a b_c"), false, true, true), str_to_bytes("a_b=5Fc")));
+    var long_line: List<int> = [];
+    var li: int = 0;
+    while li < 80 {
+        list_append(long_line, 65);
+        li += 1;
+    }
+    var wrapped: List<int> = quopri.b2a_qp(long_line);
+    assert(len(wrapped) == 82 and wrapped[75] == 61 and wrapped[76] == 10);
+    assert(bytes_eq(quopri.a2b_qp(wrapped), long_line));
+
+    # --- binascii existing quoted-printable forms (pinned, not changed) ---
+    assert(binascii.b2a_qp([104, 105]) == "hi");
+    assert(bytes_eq(binascii.a2b_qp("a=FF"), [97, 255]));
+
+    # --- glob escape/translate (qualified and flat) ---
+    assert(glob.escape("a*b[c]d?e") == "a[*]b[[]c]d[?]e");
+    assert(escape("a*b") == "a[*]b");
+    assert(glob.translate("*.py") == "(?s:(?!\\.)[^/]*\\.py)\\z");
+    assert(glob.translate("a/b?.txt") == "(?s:a/b[^/]\\.txt)\\z");
+    assert(glob.translate("a*b") == "(?s:a[^/]*b)\\z");
+    assert(glob.translate("x[!y]") == "(?s:x[^y])\\z");
+    assert(translate("*.py") == "(?s:(?!\\.)[^/]*\\.py)\\z");
+
+    print("STDLIB_BATCH7_OK");
+}

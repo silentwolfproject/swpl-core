@@ -1,0 +1,144 @@
+# Interactive command loop, modeled on Python's `cmd` (subset).
+# Documented divergences:
+# - SWPL has no `do_*` method dispatch through attribute lookup, so
+#   commands are registered by name (`register_command`) and `onecmd`
+#   reports the outcome as a string instead of calling a bound method;
+# - `cmdloop(lines)` consumes a scripted list of lines (CPython reads
+#   interactively from stdin) and returns the transcript; an `EOF`
+#   line or a line whose command is `exit`/`quit` stops the loop;
+# - the empty-line rule matches CPython: an empty line repeats the
+#   last non-empty line;
+# - unknown commands go through `default()`, which records the line
+#   (`last_unknown()`) and yields "*** Unknown syntax: <line>".
+#   CPython prints that text and returns None to stdout.
+
+fn _cmd_trim(text: str) -> str {
+    var start: int = 0;
+    var stop: int = len(text);
+    while start < stop and (text[start] == " " or text[start] == "\t") { start += 1; }
+    while stop > start and (text[stop - 1] == " " or text[stop - 1] == "\t") { stop -= 1; }
+    var out: str = "";
+    var i: int = start;
+    while i < stop { out += text[i]; i += 1; }
+    return out;
+}
+
+class Cmd {
+    var _commands: List<str>;
+    var _last_line: str;
+    var _last_unknown: str;
+    var _history: List<str>;
+
+    fn __init__(self) {
+        self._commands = [];
+        self._last_line = "";
+        self._last_unknown = "";
+        self._history = [];
+    }
+
+    fn register_command(self, name: str) -> bool {
+        list_append(self._commands, name);
+        return true;
+    }
+
+    fn get_names(self) -> List<str> {
+        var out: List<str> = [];
+        var i: int = 0;
+        while i < len(self._commands) {
+            list_append(out, self._commands[i]);
+            i += 1;
+        }
+        list_append(out, "help");
+        list_append(out, "exit");
+        list_append(out, "quit");
+        return out;
+    }
+
+    fn _is_registered(self, name: str) -> bool {
+        var i: int = 0;
+        while i < len(self._commands) {
+            if self._commands[i] == name { return true; }
+            i += 1;
+        }
+        return false;
+    }
+
+    fn parseline(self, line: str) -> List<str> {
+        var trimmed: str = _cmd_trim(line);
+        if len(trimmed) == 0 { return ["", ""]; }
+        var split_at: int = len(trimmed);
+        var i: int = 0;
+        while i < len(trimmed) {
+            if trimmed[i] == " " or trimmed[i] == "\t" { split_at = i; break; }
+            i += 1;
+        }
+        var command: str = "";
+        var j: int = 0;
+        while j < split_at { command += trimmed[j]; j += 1; }
+        var rest: str = "";
+        var k: int = split_at;
+        while k < len(trimmed) { rest += trimmed[k]; k += 1; }
+        return [command, _cmd_trim(rest)];
+    }
+
+    fn default(self, line: str) -> str {
+        self._last_unknown = line;
+        return "*** Unknown syntax: " + _cmd_trim(line);
+    }
+
+    fn last_unknown(self) -> str { return self._last_unknown; }
+
+    fn emptyline(self) -> str {
+        if len(self._last_line) == 0 { return ""; }
+        return self.onecmd(self._last_line);
+    }
+
+    fn onecmd(self, line: str) -> str {
+        var trimmed: str = _cmd_trim(line);
+        if len(trimmed) == 0 { return self.emptyline(); }
+        self._last_line = trimmed;
+        list_append(self._history, trimmed);
+        var parsed: List<str> = self.parseline(trimmed);
+        if parsed[0] == "help" { return self.do_help(); }
+        if self._is_registered(parsed[0]) {
+            return "ok: " + parsed[0] + " " + parsed[1];
+        }
+        return self.default(trimmed);
+    }
+
+    fn do_help(self) -> str {
+        var names: List<str> = self.get_names();
+        var out: str = "Commands:";
+        var i: int = 0;
+        while i < len(names) {
+            out += " " + names[i];
+            i += 1;
+        }
+        return out;
+    }
+
+    fn history(self) -> List<str> { return self._history; }
+
+    fn cmdloop(self, lines: List<str>) -> List<str> {
+        var transcript: List<str> = [];
+        var i: int = 0;
+        while i < len(lines) {
+            var raw: str = lines[i];
+            var line: str = _cmd_trim(raw);
+            if line == "EOF" { break; }
+            if line == "exit" or line == "quit" { break; }
+            if len(line) == 0 {
+                list_append(transcript, self.emptyline());
+            } else {
+                var parsed: List<str> = self.parseline(line);
+                if parsed[0] == "help" {
+                    list_append(transcript, self.do_help());
+                } else {
+                    list_append(transcript, self.onecmd(line));
+                }
+            }
+            i += 1;
+        }
+        return transcript;
+    }
+}

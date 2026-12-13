@@ -9,13 +9,15 @@
 #   PREFIX/share/swpl/stdlib/
 #
 # Overrides:
-#   SWPL_PREFIX         install prefix (default: ~/.local)
+#   SWPL_PREFIX         install prefix (default: ~/.local; on Termux the
+#                       $PREFIX environment prefix, whose bin/ is already
+#                       on PATH like any other system toolchain)
 #   SWPL_VERSION        release version to fetch (default: 0.1.0)
 #   SWPL_RELEASE_BASE   base URL of the release assets
 #                       (default: https://github.com/silentwolfproject/swpl-core/releases)
+#   SWPL_NO_MODIFY_RC   set to skip adding PREFIX/bin to shell startup files
 set -eu
 
-PREFIX="${SWPL_PREFIX:-$HOME/.local}"
 VERSION="${SWPL_VERSION:-0.1.0}"
 BASE="${SWPL_RELEASE_BASE:-https://github.com/silentwolfproject/swpl-core/releases}"
 BASE="${BASE%/}"
@@ -25,22 +27,38 @@ esac
 
 os="$(uname -s 2>/dev/null || echo unknown)"
 arch="$(uname -m 2>/dev/null || echo unknown)"
-case "$PREFIX" in
-  ""|"/") echo "install.sh: refusing to install into an empty or root SWPL_PREFIX" >&2; exit 1 ;;
-esac
+# Termux detection must run before PREFIX (the install prefix) is derived:
+# uname -o reports Android; TERMUX_VERSION and the com.termux $PREFIX/$HOME
+# paths give it away even when uname -o is unavailable.
+IS_TERMUX=no
+if [ "$(uname -o 2>/dev/null || echo '')" = "Android" ]; then IS_TERMUX=yes; fi
+if [ -n "${TERMUX_VERSION:-}" ]; then IS_TERMUX=yes; fi
+case "${PREFIX:-}" in *com.termux*) IS_TERMUX=yes ;; esac
+case "${HOME:-}" in *com.termux*) IS_TERMUX=yes ;; esac
 case "$os" in
   Linux*)
-    # Termux: uname -o reports Android; TERMUX_VERSION is exported;
-    # otherwise the com.termux home directory gives it away.
-    if [ "$(uname -o 2>/dev/null || echo '')" = "Android" ] \
-       || [ -n "${TERMUX_VERSION:-}" ] \
-       || case "$PREFIX" in *com.termux*) true;; *) false;; esac; then
-      OS=android
-    else
-      OS=linux
-    fi ;;
+    if [ "$IS_TERMUX" = yes ]; then OS=android; else OS=linux; fi ;;
   Darwin*) OS=macos ;;
   *) echo "install.sh: unsupported OS '$os' (use install.ps1 on Windows)" >&2; exit 1 ;;
+esac
+# Default install prefix. On Termux/Android use the environment's $PREFIX
+# (…/files/usr): its bin/ is on PATH out of the box, so `swpl` works as a
+# plain command exactly like python3. Everywhere else use ~/.local and
+# persist bin/ onto PATH in the shell startup files (ensure_on_path).
+if [ -n "${SWPL_PREFIX:-}" ]; then
+  PREFIX="$SWPL_PREFIX"
+elif [ "$OS" = android ] && [ -n "${PREFIX:-}" ]; then
+  PREFIX="$PREFIX"
+elif [ "$OS" = android ]; then
+  case "${HOME:-}" in
+    */home) PREFIX="${HOME%/home}/usr" ;;
+    *) PREFIX="${HOME:-}/.local" ;;
+  esac
+else
+  PREFIX="${HOME:-}/.local"
+fi
+case "$PREFIX" in
+  ""|"/") echo "install.sh: refusing to install into an empty or root SWPL_PREFIX" >&2; exit 1 ;;
 esac
 case "$arch" in
   x86_64|amd64) ARCH=x86_64 ;;
@@ -82,6 +100,64 @@ sha256_of() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print tolower($1)}'
   elif command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | awk '{print tolower($1)}'
   else return 1; fi
+}
+
+_append_path_line() {
+  # _append_path_line <rcfile> <line>: append <line> unless the install
+  # prefix's bin/ directory is already mentioned in the file (idempotent
+  # across reinstalls and upgrades).
+  if [ -f "$1" ] && grep -Fq "$PREFIX/bin" "$1" 2>/dev/null; then
+    return 0
+  fi
+  { printf '\n# Added by SWPL installer\n'; printf '%s\n' "$2"; } >> "$1" 2>/dev/null || {
+    echo "install.sh: warning: could not update $1; add ${PREFIX}/bin to PATH manually" >&2
+  }
+}
+
+ensure_on_path() {
+  # After install, `swpl` must resolve as a plain PATH command in every new
+  # shell, like python3. If PREFIX/bin is already on PATH (the Termux
+  # default prefix is) there is nothing to persist. Otherwise append it to
+  # the user's shell startup file(s) — both the interactive rc and the
+  # login profile, so interactive non-login and login shells both see it.
+  case ":${PATH:-}:" in
+    *":$PREFIX/bin:"*)
+      echo "install.sh: ${PREFIX}/bin is already on PATH" >&2
+      return 0 ;;
+  esac
+  if [ -n "${SWPL_NO_MODIFY_RC:-}" ]; then
+    echo "install.sh: ${PREFIX}/bin is not on PATH; add it with:" >&2
+    echo "  export PATH=\"${PREFIX}/bin:\$PATH\"" >&2
+    return 0
+  fi
+  if [ -z "${HOME:-}" ]; then
+    echo "install.sh: HOME is unset; add ${PREFIX}/bin to PATH manually:" >&2
+    echo "  export PATH=\"${PREFIX}/bin:\$PATH\"" >&2
+    return 0
+  fi
+  local shell_name line zdir rc
+  shell_name="$(basename "${SHELL:-sh}")"
+  case "$shell_name" in
+    fish)
+      line="set -gx PATH \"$PREFIX/bin\" \$PATH # Added by SWPL installer"
+      rc="${XDG_CONFIG_HOME:-$HOME/.config}/fish/config.fish"
+      mkdir -p "$(dirname "$rc")" 2>/dev/null || true
+      _append_path_line "$rc" "$line" ;;
+    zsh)
+      line="export PATH=\"$PREFIX/bin:\$PATH\" # Added by SWPL installer"
+      zdir="${ZDOTDIR:-$HOME}"
+      _append_path_line "$zdir/.zshrc" "$line"
+      _append_path_line "$zdir/.zprofile" "$line" ;;
+    bash)
+      line="export PATH=\"$PREFIX/bin:\$PATH\" # Added by SWPL installer"
+      _append_path_line "$HOME/.bashrc" "$line"
+      _append_path_line "$HOME/.profile" "$line" ;;
+    *)
+      line="export PATH=\"$PREFIX/bin:\$PATH\" # Added by SWPL installer"
+      _append_path_line "$HOME/.profile" "$line" ;;
+  esac
+  echo "install.sh: added ${PREFIX}/bin to your shell startup file(s)." >&2
+  echo "Open a new terminal (or run: export PATH=\"${PREFIX}/bin:\$PATH\") to use `swpl`." >&2
 }
 
 if [ -f "$SCRIPT_DIR/Cargo.toml" ] && [ -d "$SCRIPT_DIR/stdlib" ]; then
@@ -149,8 +225,4 @@ else
 fi
 
 "$PREFIX/bin/swpl" version >/dev/null || { echo "install.sh: installed binary does not run" >&2; exit 1; }
-case ":$PATH:" in
-  *":$PREFIX/bin:"*) : ;;
-  *) echo "Add ${PREFIX}/bin to your PATH, e.g.:" >&2
-     echo "  export PATH=\"${PREFIX}/bin:\$PATH\"" >&2 ;;
-esac
+ensure_on_path

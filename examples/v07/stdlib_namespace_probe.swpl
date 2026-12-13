@@ -1,0 +1,148 @@
+# Two-style namespace probe (qualified style): primary APIs use exact
+# CPython names and are callable as `mod.name(...)` even when the name
+# also exists in another module (zlib.compress vs itertools.compress,
+# shlex.split vs re.split). Prints STDLIB_NAMESPACE_OK.
+import zlib
+import struct
+import operator
+import platform
+import shlex
+import warnings
+import uuid
+import tempfile
+import timeit
+import pprint
+import binascii
+import gzip
+import html
+import codecs
+import difflib
+import configparser
+import tomllib
+import argparse
+import shutil
+import numbers
+import random
+import re
+import math
+import statistics
+import string
+import os
+
+import atexit
+import nturl2path
+import genericpath
+import posixpath
+import getopt
+import quopri
+import graphlib
+import linecache
+import filecmp
+import cmath
+import wave
+import netrc
+import reprlib
+import gc
+import grp
+import pwd
+import gettext
+import contextlib
+import tty
+import signal
+import syslog
+import termios
+import fcntl
+import resource
+import token
+import opcode
+import errno
+import stat
+import this
+
+fn main() {
+    var packed: List<int> = zlib.compress([104, 105]);
+    var back: List<int> = zlib.decompress(packed);
+    assert(back[0] == 104 and back[1] == 105);
+    assert(zlib.crc32([49, 50, 51]) == 2286445522);
+    var rec: List<int> = struct.pack("<3i", [1, 2, 3]);
+    assert(struct.calcsize("<3i") == 12);
+    var vals: List<int> = struct.unpack("<3i", rec);
+    assert(vals[2] == 3);
+    assert(operator.add(2, 3) == 5 and operator.mul(4, 5) == 20);
+    assert(len(platform.python_version()) > 0);
+    var parts: List<str> = shlex.split("a 'b c'");
+    assert(len(parts) == 2 and parts[1] == "b c");
+    warnings.warn("x");
+    assert(len(uuid.uuid4()) == 36);
+    assert(len(tempfile.mkdtemp("swpl")) > 0);
+    assert(len(timeit.timeit(0.0, 1)) > 0);
+    assert(len(pprint.pformat(["a", "b"])) > 0);
+    assert(binascii.b2a_hex([255]) == "ff");
+    var gz: List<int> = gzip.decompress(gzip.compress([65]));
+    assert(gz[0] == 65);
+    assert(html.escape("<") == "&lt;");
+    var enc: List<int> = codecs.encode("hi", "utf-8");
+    assert(codecs.decode(enc, "utf-8") == "hi");
+    var sm = difflib.SequenceMatcher(["a"], ["a"]);
+    assert(sm.ratio() == 1.0);
+    var cp = configparser.parse_string("[s]\nk = v\n");
+    assert(cp.get("s", "k") == "v");
+    var doc: Map<str, any> = tomllib.loads("x = 1\n");
+    assert(doc["x"] == 1);
+    var ap = argparse.ArgumentParser("demo");
+    ap.add_argument("--port", "int", "80");
+    var av: Map<str, str> = ap.parse_args(["--port=81"]);
+    assert(ap.get_int(av, "port") == 81);
+    assert(len(shutil.which("ls")) >= 2);
+    var c = numbers.Complex(3.0, 4.0);
+    assert(numbers.complex_abs(c) == 5.0);
+    random.seed(42);
+    var r1: int = random.randint(1, 100);
+    assert(r1 >= 1 and r1 <= 100);
+    assert(re.search("a.c", "xxabcxx"));
+    assert(math.comb(10, 3) == 120);
+    assert(statistics.fmean([1.0, 3.0]) == 2.0);
+    var tmpl = string.Template("hi $x");
+    var tm: Map<str, str> = {"x": "there"};
+    assert(tmpl.substitute(tm) == "hi there");
+    assert(os.access(os.getcwd(), os.F_OK));
+
+    assert(this.s[0] == "G" and this.d["G"] == "T" and this.d["A"] == "N");
+    assert(this.c_counts()["a"] >= 1);
+    assert(atexit.register("x") == "x" and atexit.run_all() == 1);
+    assert(nturl2path.pathname2url("a b") == "a%20b");
+    assert(genericpath.commonprefix(["ab", "ac"]) == "a");
+    assert(posixpath.join("/a", "b") == "/a/b");
+    assert(posixpath.relpath("/a/b/c", "/a") == "b/c");
+    var go2: List<str> = getopt.gnu_getopt(["x", "-a"], "a", []);
+    assert(go2[0] == "-a" and go2[3] == "x");
+    assert(quopri.decode_str(quopri.encode_str("hi=there")) == "hi=there");
+    assert(signal.SIGTERM == 15 and signal.signal(15, 0) == 0);
+    assert(syslog.LOG_MASK(1) == 2);
+    assert(termios.TCSANOW == 0);
+    assert(fcntl.flock(0, 0));
+    assert(resource.getpagesize() == 4096);
+    assert(token.NAME == 1 and opcode.HAVE_ARGUMENT == 43);
+    assert(errno.EINVAL == 22 and stat.S_IFREG == 32768);
+    assert(gc.collect() == 0 and gc.isenabled());
+    assert(len(grp.getgrall()) >= 1 and len(pwd.getpwall()) >= 1);
+    assert(gettext.gettext("hi") == "hi");
+    var nt = gettext.NullTranslations();
+    assert(nt.ngettext("a", "b", 1) == "a");
+    var cm: List<float> = cmath.sqrt([4.0, 0.0]);
+    assert(cm[0] > 1.99 and cm[0] < 2.01);
+    assert(reprlib.Repr(6, 4, 5, 40, 30, 30).repr("hi") == "'hi'");
+    var nc = contextlib.nullcontext("v");
+    assert(nc.value() == "v");
+    assert((tty.cfmakeraw([258, 1, 304, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])[0] & 256) == 0);
+    assert(len(wave.build_wave(1, 2, 44100, [1, 0])) == 46);
+    var rc = netrc.parse_netrc_text("default login bob password pw\n");
+    assert(rc.authenticators("unknown")[0] == "bob");
+    assert(len(linecache.getlines("/tmp/opencode/lc_probe.txt")) == 2);
+    assert(filecmp.cmp("/tmp/opencode/lc_probe.txt", "/tmp/opencode/lc_probe.txt", false));
+    var ts = graphlib.TopologicalSorter();
+    ts.add("a", []);
+    assert(ts.get_ready()[0] == "a");
+
+    print("STDLIB_NAMESPACE_OK");
+}

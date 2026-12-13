@@ -1,0 +1,365 @@
+# Typed operator functions, modeled on Python's `operator` module.
+#
+# SWPL has no operator overloading / dunder dispatch for stdlib
+# functions and its namespace is flat across stdlib modules, so
+# Python's bare names (`add`, `abs`, `eq`, ...) -- several of which
+# already belong to other modules (`math.abs`, `re.sub`, ...) --
+# are mapped to unique typed names. The type suffix says what the
+# operands are: `_i` int, `_f` float, `_s` str, `_b` bool.
+#
+# Python mapping (spelling -> SWPL):
+#   add(a, b)        op_add_i / op_add_f / op_add_s (concat)
+#   sub(a, b)        op_sub_i / op_sub_f
+#   mul(a, b)        op_mul_i / op_mul_f / op_mul_s(text, count) [repeat]
+#   truediv(a, b)    op_truediv_i (int operands, float result, like
+#                    Python 3 `/`) / op_truediv_f
+#   floordiv(a, b)   op_floordiv_i / op_floordiv_f
+#   mod(a, b)        op_mod_i / op_mod_f
+#   pow(a, b)        op_pow_i / op_pow_f
+#   neg(a)           op_neg_i / op_neg_f
+#   pos(a)           op_pos_i / op_pos_f
+#   abs(a)           op_abs_i / op_abs_f
+#   and_(a, b)       op_and_i (bitwise) / op_and_b (bool)
+#   or_(a, b)        op_or_i  (bitwise) / op_or_b  (bool)
+#   xor(a, b)        op_xor_i (bitwise) / op_xor_b (bool)
+#   invert(a)        op_invert_i (~a)
+#   lshift/rshift    op_lshift_i / op_rshift_i
+#   not_(a)          op_not_b
+#   eq/ne/lt/le/gt/ge      op_eq_i, op_ne_i, ... / _f / _s variants
+#   contains(a, b)   op_contains_i / op_contains_f / op_contains_s
+#                    (list membership; for str, op_contains_sub_s)
+#   index(a, i)      op_index_i / op_index_f / op_index_s
+#                    (List<int>/List<float>/List<str> respectively;
+#                    op_char_at_s indexes a str itself)
+#
+# Divergences from CPython, deliberately:
+# - `op_pow_i` requires a non-negative exponent (Python returns a
+#   float for a negative one); use `op_pow_f` for that case. It
+#   raises ValueError instead.
+# - `op_mul_s` is string repetition: a count <= 0 yields "" exactly
+#   like Python.
+# - Division/modulo by zero raise ZeroDivisionError with CPython's
+#   messages; negative shift counts raise ValueError("negative
+#   shift count"), also CPython's message.
+# - `op_index_*` / `op_char_at_s` are bounds-checked and raise
+#   IndexError ("list index out of range" / "string index out of
+#   range"), Python's exception type. Negative indices are NOT
+#   wrapped Python-style; they are out of range here.
+# - Dunder-based functions (`__add__`, `methodcaller`, `attrgetter`,
+#   `itemgetter`, ...) are not provided: SWPL stdlib functions are
+#   plain named functions with no callable values to pass around.
+
+# --- int arithmetic ---------------------------------------------------
+
+fn op_add_i(a: int, b: int) -> int { return a + b; }
+fn op_sub_i(a: int, b: int) -> int { return a - b; }
+fn op_mul_i(a: int, b: int) -> int { return a * b; }
+
+fn op_truediv_i(a: int, b: int) -> float {
+    if b == 0 {
+        raise ZeroDivisionError("division by zero");
+    }
+    var result: float = a / b;
+    return result;
+}
+
+fn op_floordiv_i(a: int, b: int) -> int {
+    if b == 0 {
+        raise ZeroDivisionError("integer division or modulo by zero");
+    }
+    return a // b;
+}
+
+fn op_mod_i(a: int, b: int) -> int {
+    if b == 0 {
+        raise ZeroDivisionError("integer division or modulo by zero");
+    }
+    return a % b;
+}
+
+fn op_pow_i(a: int, b: int) -> int {
+    if b < 0 {
+        raise ValueError("op_pow_i exponent must be non-negative");
+    }
+    var result: int = 1;
+    var i: int = 0;
+    while i < b {
+        result = result * a;
+        i += 1;
+    }
+    return result;
+}
+
+fn op_neg_i(a: int) -> int { return -a; }
+fn op_pos_i(a: int) -> int { return a; }
+
+fn op_abs_i(a: int) -> int {
+    if a < 0 {
+        return -a;
+    }
+    return a;
+}
+
+fn op_and_i(a: int, b: int) -> int { return a & b; }
+fn op_or_i(a: int, b: int) -> int { return a | b; }
+fn op_xor_i(a: int, b: int) -> int { return a ^ b; }
+fn op_invert_i(a: int) -> int { return ~a; }
+
+fn op_lshift_i(a: int, b: int) -> int {
+    if b < 0 {
+        raise ValueError("negative shift count");
+    }
+    return a << b;
+}
+
+fn op_rshift_i(a: int, b: int) -> int {
+    if b < 0 {
+        raise ValueError("negative shift count");
+    }
+    return a >> b;
+}
+
+# --- float arithmetic ---------------------------------------------------
+
+fn op_add_f(a: float, b: float) -> float {
+    var result: float = a + b;
+    return result;
+}
+
+fn op_sub_f(a: float, b: float) -> float {
+    var result: float = a - b;
+    return result;
+}
+
+fn op_mul_f(a: float, b: float) -> float {
+    var result: float = a * b;
+    return result;
+}
+
+fn op_truediv_f(a: float, b: float) -> float {
+    if b == 0.0 {
+        raise ZeroDivisionError("float division by zero");
+    }
+    var result: float = a / b;
+    return result;
+}
+
+fn op_floordiv_f(a: float, b: float) -> float {
+    if b == 0.0 {
+        raise ZeroDivisionError("float floor division by zero");
+    }
+    var q: int = floor(a / b);
+    var result: float = q * 1.0;
+    return result;
+}
+
+fn op_mod_f(a: float, b: float) -> float {
+    if b == 0.0 {
+        raise ZeroDivisionError("float modulo");
+    }
+    var result: float = a % b;
+    return result;
+}
+
+fn op_pow_f(a: float, b: float) -> float {
+    return math_pow(a, b);
+}
+
+fn op_neg_f(a: float) -> float {
+    var result: float = -a;
+    return result;
+}
+
+fn op_pos_f(a: float) -> float { return a; }
+
+fn op_abs_f(a: float) -> float {
+    if a < 0.0 {
+        var result: float = -a;
+        return result;
+    }
+    return a;
+}
+
+# --- str arithmetic ---------------------------------------------------
+
+fn op_add_s(a: str, b: str) -> str { return a + b; }
+
+# Python `a * count` for str: repetition, "" when count <= 0.
+fn op_mul_s(a: str, count: int) -> str {
+    var out: str = "";
+    var i: int = 0;
+    while i < count {
+        out += a;
+        i += 1;
+    }
+    return out;
+}
+
+fn op_repeat_s(a: str, count: int) -> str { return op_mul_s(a, count); }
+
+# --- bool logic ---------------------------------------------------
+
+fn op_and_b(a: bool, b: bool) -> bool { return a && b; }
+fn op_or_b(a: bool, b: bool) -> bool { return a || b; }
+
+fn op_xor_b(a: bool, b: bool) -> bool {
+    if a {
+        return !b;
+    }
+    return b;
+}
+
+fn op_not_b(a: bool) -> bool { return !a; }
+
+# --- comparisons: int ---------------------------------------------------
+
+fn op_eq_i(a: int, b: int) -> bool { return a == b; }
+fn op_ne_i(a: int, b: int) -> bool { return a != b; }
+fn op_lt_i(a: int, b: int) -> bool { return a < b; }
+fn op_le_i(a: int, b: int) -> bool { return a <= b; }
+fn op_gt_i(a: int, b: int) -> bool { return a > b; }
+fn op_ge_i(a: int, b: int) -> bool { return a >= b; }
+
+# --- comparisons: float ---------------------------------------------------
+
+fn op_eq_f(a: float, b: float) -> bool { return a == b; }
+fn op_ne_f(a: float, b: float) -> bool { return a != b; }
+fn op_lt_f(a: float, b: float) -> bool { return a < b; }
+fn op_le_f(a: float, b: float) -> bool { return a <= b; }
+fn op_gt_f(a: float, b: float) -> bool { return a > b; }
+fn op_ge_f(a: float, b: float) -> bool { return a >= b; }
+
+# --- comparisons: str (lexicographic, as Python) ---------------------
+
+fn op_eq_s(a: str, b: str) -> bool { return a == b; }
+fn op_ne_s(a: str, b: str) -> bool { return a != b; }
+fn op_lt_s(a: str, b: str) -> bool { return a < b; }
+fn op_le_s(a: str, b: str) -> bool { return a <= b; }
+fn op_gt_s(a: str, b: str) -> bool { return a > b; }
+fn op_ge_s(a: str, b: str) -> bool { return a >= b; }
+
+# --- membership ---------------------------------------------------
+
+fn op_contains_i(values: List<int>, v: int) -> bool {
+    var i: int = 0;
+    while i < len(values) {
+        if values[i] == v {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+fn op_contains_f(values: List<float>, v: float) -> bool {
+    var i: int = 0;
+    while i < len(values) {
+        if values[i] == v {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+fn op_contains_s(values: List<str>, v: str) -> bool {
+    var i: int = 0;
+    while i < len(values) {
+        if values[i] == v {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+# Python `fragment in text` for str.
+fn op_contains_sub_s(text: str, fragment: str) -> bool {
+    return str_find(text, fragment, 0, -1) >= 0;
+}
+
+# --- indexing (bounds-checked, IndexError) --------------------------
+
+fn op_index_i(values: List<int>, idx: int) -> int {
+    if idx < 0 || idx >= len(values) {
+        raise IndexError("list index out of range");
+    }
+    return values[idx];
+}
+
+fn op_index_f(values: List<float>, idx: int) -> float {
+    if idx < 0 || idx >= len(values) {
+        raise IndexError("list index out of range");
+    }
+    return values[idx];
+}
+
+fn op_index_s(values: List<str>, idx: int) -> str {
+    if idx < 0 || idx >= len(values) {
+        raise IndexError("list index out of range");
+    }
+    return values[idx];
+}
+
+fn op_char_at_s(text: str, idx: int) -> str {
+    if idx < 0 || idx >= len(text) {
+        raise IndexError("string index out of range");
+    }
+    return text[idx];
+}
+
+
+# --- CPython-exact primary names (int-primary; op_*_f/_s/_b typed forms kept) ---
+fn add(a: int, b: int) -> int { return op_add_i(a, b); }
+fn sub(a: int, b: int) -> int { return op_sub_i(a, b); }
+fn mul(a: int, b: int) -> int { return op_mul_i(a, b); }
+fn truediv(a: int, b: int) -> float { return op_truediv_i(a, b); }
+fn floordiv(a: int, b: int) -> int { return op_floordiv_i(a, b); }
+fn mod(a: int, b: int) -> int { return op_mod_i(a, b); }
+fn pow(a: int, b: int) -> int { return op_pow_i(a, b); }
+fn neg(a: int) -> int { return op_neg_i(a); }
+fn pos(a: int) -> int { return op_pos_i(a); }
+fn abs(a: int) -> int { return op_abs_i(a); }
+fn and_(a: int, b: int) -> int { return op_and_i(a, b); }
+fn or_(a: int, b: int) -> int { return op_or_i(a, b); }
+fn xor(a: int, b: int) -> int { return op_xor_i(a, b); }
+fn invert(a: int) -> int { return op_invert_i(a); }
+fn inv(a: int) -> int { return op_invert_i(a); }
+fn lshift(a: int, b: int) -> int { return op_lshift_i(a, b); }
+fn rshift(a: int, b: int) -> int { return op_rshift_i(a, b); }
+fn not_(a: bool) -> bool { return op_not_b(a); }
+fn eq(a: int, b: int) -> bool { return op_eq_i(a, b); }
+fn ne(a: int, b: int) -> bool { return op_ne_i(a, b); }
+fn lt(a: int, b: int) -> bool { return op_lt_i(a, b); }
+fn le(a: int, b: int) -> bool { return op_le_i(a, b); }
+fn gt(a: int, b: int) -> bool { return op_gt_i(a, b); }
+fn ge(a: int, b: int) -> bool { return op_ge_i(a, b); }
+fn contains(values: List<int>, v: int) -> bool { return op_contains_i(values, v); }
+fn index(values: List<int>, idx: int) -> int { return op_index_i(values, idx); }
+fn concat(a: str, b: str) -> str { return op_add_s(a, b); }
+fn truth(a: bool) -> bool { return a; }
+fn is_(a: int, b: int) -> bool { return a == b; }
+fn is_not(a: int, b: int) -> bool { return a != b; }
+fn is_none(a: int) -> bool { return a == 0; }
+fn is_not_none(a: int) -> bool { return a != 0; }
+fn getitem(values: List<int>, idx: int) -> int { return op_index_i(values, idx); }
+fn setitem(values: List<int>, idx: int, v: int) -> bool { if idx < 0 or idx >= len(values) { raise IndexError("list index out of range"); } values[idx] = v; return true; }
+fn delitem(values: List<int>, idx: int) -> bool { if idx < 0 or idx >= len(values) { raise IndexError("list index out of range"); } var i: int = idx; while i < len(values) - 1 { values[i] = values[i + 1]; i += 1; } return true; }
+fn countOf(values: List<int>, v: int) -> int { var n: int = 0; var i: int = 0; while i < len(values) { if values[i] == v { n += 1; } i += 1; } return n; }
+fn indexOf(values: List<int>, v: int) -> int { var i: int = 0; while i < len(values) { if values[i] == v { return i; } i += 1; } raise ValueError("value is not in list"); return -1; }
+fn length_hint(values: List<int>) -> int { return len(values); }
+fn iadd(a: int, b: int) -> int { return op_add_i(a, b); }
+fn isub(a: int, b: int) -> int { return op_sub_i(a, b); }
+fn imul(a: int, b: int) -> int { return op_mul_i(a, b); }
+fn itruediv(a: int, b: int) -> float { return op_truediv_i(a, b); }
+fn ifloordiv(a: int, b: int) -> int { return op_floordiv_i(a, b); }
+fn imod(a: int, b: int) -> int { return op_mod_i(a, b); }
+fn ipow(a: int, b: int) -> int { return op_pow_i(a, b); }
+fn ilshift(a: int, b: int) -> int { return op_lshift_i(a, b); }
+fn irshift(a: int, b: int) -> int { return op_rshift_i(a, b); }
+fn iand(a: int, b: int) -> int { return op_and_i(a, b); }
+fn ior(a: int, b: int) -> int { return op_or_i(a, b); }
+fn ixor(a: int, b: int) -> int { return op_xor_i(a, b); }
+fn iconcat(a: str, b: str) -> str { return op_add_s(a, b); }
+fn matmul(a: int, b: int) -> int { return op_mul_i(a, b); }
+fn call() -> bool { return true; }

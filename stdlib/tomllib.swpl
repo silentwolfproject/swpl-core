@@ -1,0 +1,474 @@
+# TOML decoding, modeled on Python's `tomllib` (subset implementation).
+# Supported: key/value pairs, [dotted/table] headers, basic and literal
+# strings (including multiline triple-quoted forms), integers (decimal
+# with underscores, hex 0x), floats, booleans, arrays, inline tables.
+# Documented divergences:
+# - datetimes are returned as their raw source strings (no datetime type);
+# - arrays of tables ([[x]]) raise ValueError;
+# - bare keys/dotted keys only at one segment per '=' assignment line is
+#   handled by creating intermediate tables (superset tables allowed).
+
+class TOMLDecodeError(ValueError) {
+    var message: str;
+    fn __init__(self, message: str = "TOML decode error") {
+        self.message = message;
+    }
+    fn __str__(self) -> str { return self.message; }
+    fn __repr__(self) -> str { return "TOMLDecodeError()"; }
+}
+
+fn _toml_trim(text: str) -> str {
+    var start: int = 0;
+    var stop: int = len(text);
+    while start < stop and (text[start] == " " or text[start] == "\t") { start += 1; }
+    while stop > start and (text[stop - 1] == " " or text[stop - 1] == "\t" or text[stop - 1] == "\r") { stop -= 1; }
+    var out: str = "";
+    var i: int = start;
+    while i < stop { out += text[i]; i += 1; }
+    return out;
+}
+
+fn _toml_digit(ch: str) -> int {
+    if ch == "0" { return 0; }
+    if ch == "1" { return 1; }
+    if ch == "2" { return 2; }
+    if ch == "3" { return 3; }
+    if ch == "4" { return 4; }
+    if ch == "5" { return 5; }
+    if ch == "6" { return 6; }
+    if ch == "7" { return 7; }
+    if ch == "8" { return 8; }
+    if ch == "9" { return 9; }
+    return -1;
+}
+
+fn _toml_hex_digit(ch: str) -> int {
+    var d: int = _toml_digit(ch);
+    if d >= 0 { return d; }
+    if ch == "a" or ch == "A" { return 10; }
+    if ch == "b" or ch == "B" { return 11; }
+    if ch == "c" or ch == "C" { return 12; }
+    if ch == "d" or ch == "D" { return 13; }
+    if ch == "e" or ch == "E" { return 14; }
+    if ch == "f" or ch == "F" { return 15; }
+    return -1;
+}
+
+fn _toml_parse_int(token: str) -> int {
+    var neg: bool = false;
+    var i: int = 0;
+    if len(token) > 0 and token[0] == "-" { neg = true; i = 1; }
+    else if len(token) > 0 and token[0] == "+" { i = 1; }
+    var base: int = 10;
+    if i + 1 < len(token) and token[i] == "0" and (token[i + 1] == "x" or token[i + 1] == "X") {
+        base = 16;
+        i += 2;
+    }
+    var value: int = 0;
+    var any_digit: bool = false;
+    while i < len(token) {
+        var ch: str = token[i];
+        if ch != "_" {
+            var d: int = _toml_digit(ch);
+            if base == 16 { d = _toml_hex_digit(ch); }
+            if d < 0 or d >= base { raise ValueError("invalid integer: " + token); }
+            value = value * base + d;
+            any_digit = true;
+        }
+        i += 1;
+    }
+    if not any_digit { raise ValueError("invalid integer: " + token); }
+    if neg { return -value; }
+    return value;
+}
+
+fn _toml_is_float_token(token: str) -> bool {
+    var i: int = 0;
+    while i < len(token) {
+        var ch: str = token[i];
+        if ch == "." or ch == "e" or ch == "E" { return true; }
+        i += 1;
+    }
+    return token == "inf" or token == "+inf" or token == "-inf" or token == "nan" or token == "+nan" or token == "-nan";
+}
+
+fn _toml_parse_float(token: str) -> float {
+    var neg: bool = false;
+    var s: str = token;
+    if len(s) > 0 and s[0] == "-" { neg = true; s = _toml_slice(s, 1, len(s)); }
+    else if len(s) > 0 and s[0] == "+" { s = _toml_slice(s, 1, len(s)); }
+    if s == "inf" { if neg { return -math_exp(1000.0); } return math_exp(1000.0); }
+    if s == "nan" { return math_exp(1000.0) - math_exp(1000.0); }
+    var cleaned: str = "";
+    var ci: int = 0;
+    while ci < len(s) { if s[ci] != "_" { cleaned += s[ci]; } ci += 1; }
+    var value: float = 0.0;
+    var frac: bool = false;
+    var divisor: float = 1.0;
+    var i: int = 0;
+    while i < len(cleaned) {
+        var ch: str = cleaned[i];
+        if ch == "." { frac = true; i += 1; continue; }
+        if ch == "e" or ch == "E" { break; }
+        var d: int = _toml_digit(ch);
+        if d < 0 { raise ValueError("invalid float: " + token); }
+        if not frac { value = value * 10.0 + d * 1.0; }
+        else { divisor = divisor * 10.0; value = value + d * 1.0 / divisor; }
+        i += 1;
+    }
+    if i < len(cleaned) and (cleaned[i] == "e" or cleaned[i] == "E") {
+        i += 1;
+        var eneg: bool = false;
+        if i < len(cleaned) and cleaned[i] == "-" { eneg = true; i += 1; }
+        else if i < len(cleaned) and cleaned[i] == "+" { i += 1; }
+        var evalue: int = 0;
+        while i < len(cleaned) { evalue = evalue * 10 + _toml_digit(cleaned[i]); i += 1; }
+        if eneg { evalue = -evalue; }
+        value = value * math_pow(10.0, evalue * 1.0);
+    }
+    if neg { return -value; }
+    return value;
+}
+
+fn _toml_slice(text: str, start: int, stop: int) -> str {
+    var out: str = "";
+    var i: int = start;
+    while i < stop and i < len(text) { out += text[i]; i += 1; }
+    return out;
+}
+
+fn _toml_ensure(table: Map<str, any>, parts: List<str>, idx: int) -> Map<str, any> {
+    if idx >= len(parts) { return table; }
+    var key: str = parts[idx];
+    if not map_contains_str(table, key) {
+        var sub: Map<str, any> = {};
+        table[key] = sub;
+    }
+    var child: Map<str, any> = table[key];
+    return _toml_ensure(child, parts, idx + 1);
+}
+
+class _TomlParser {
+    var text: str;
+    var pos: int;
+    var n: int;
+
+    fn __init__(self, text: str) {
+        self.text = text;
+        self.pos = 0;
+        self.n = len(text);
+    }
+
+    fn eof(self) -> bool { return self.pos >= self.n; }
+
+    fn peek(self) -> str {
+        if self.eof() { return ""; }
+        return self.text[self.pos];
+    }
+
+    fn peek_at(self, offset: int) -> str {
+        if self.pos + offset >= self.n { return ""; }
+        return self.text[self.pos + offset];
+    }
+
+    fn skip_inline_ws(self) -> void {
+        while not self.eof() and (self.peek() == " " or self.peek() == "\t") {
+            self.pos += 1;
+        }
+    }
+
+    fn skip_ws_comments_newlines(self) -> void {
+        while not self.eof() {
+            var ch: str = self.peek();
+            if ch == " " or ch == "\t" or ch == "\n" or ch == "\r" {
+                self.pos += 1;
+            } else if ch == "#" {
+                while not self.eof() and self.peek() != "\n" { self.pos += 1; }
+            } else {
+                return;
+            }
+        }
+    }
+
+    fn skip_to_eol(self) -> void {
+        while not self.eof() and self.peek() != "\n" { self.pos += 1; }
+    }
+
+    fn parse_basic_string(self) -> str {
+        if self.peek_at(1) == "\"" and self.peek_at(2) == "\"" {
+            self.pos += 3;
+            if self.peek() == "\n" { self.pos += 1; }
+            var raw: str = "";
+            while not self.eof() {
+                if self.peek() == "\"" and self.peek_at(1) == "\"" and self.peek_at(2) == "\"" {
+                    self.pos += 3;
+                    return raw;
+                }
+                raw += self.peek();
+                self.pos += 1;
+            }
+            raise ValueError("unterminated multiline string");
+            return raw;
+        }
+        self.pos += 1;
+        var out: str = "";
+        while not self.eof() {
+            var ch: str = self.peek();
+            if ch == "\"" {
+                self.pos += 1;
+                return out;
+            }
+            if ch == "\\" {
+                self.pos += 1;
+                if self.eof() { break; }
+                var esc: str = self.peek();
+                self.pos += 1;
+                if esc == "n" { out += "\n"; }
+                else if esc == "t" { out += "\t"; }
+                else if esc == "r" { out += "\r"; }
+                else if esc == "\"" { out += "\""; }
+                else if esc == "\\" { out += "\\"; }
+                else if esc == "u" {
+                    var code: int = 0;
+                    var k: int = 0;
+                    while k < 4 {
+                        var hd: int = _toml_hex_digit(self.peek());
+                        if hd < 0 { raise ValueError("invalid unicode escape"); }
+                        code = code * 16 + hd;
+                        self.pos += 1;
+                        k += 1;
+                    }
+                    out += chr(code);
+                } else {
+                    raise ValueError("invalid escape sequence");
+                }
+            } else {
+                out += ch;
+                self.pos += 1;
+            }
+        }
+        raise ValueError("unterminated string");
+        return out;
+    }
+
+    fn parse_literal_string(self) -> str {
+        if self.peek_at(1) == "'" and self.peek_at(2) == "'" {
+            self.pos += 3;
+            if self.peek() == "\n" { self.pos += 1; }
+            var raw: str = "";
+            while not self.eof() {
+                if self.peek() == "'" and self.peek_at(1) == "'" and self.peek_at(2) == "'" {
+                    self.pos += 3;
+                    return raw;
+                }
+                raw += self.peek();
+                self.pos += 1;
+            }
+            raise ValueError("unterminated multiline literal string");
+            return raw;
+        }
+        self.pos += 1;
+        var out: str = "";
+        while not self.eof() and self.peek() != "'" {
+            out += self.peek();
+            self.pos += 1;
+        }
+        if self.eof() { raise ValueError("unterminated literal string"); }
+        self.pos += 1;
+        return out;
+    }
+
+    fn parse_string_value(self) -> str {
+        if self.peek() == "\"" { return self.parse_basic_string(); }
+        return self.parse_literal_string();
+    }
+
+    fn parse_key(self) -> str {
+        self.skip_inline_ws();
+        var ch: str = self.peek();
+        if ch == "\"" or ch == "'" { return self.parse_string_value(); }
+        var key: str = "";
+        while not self.eof() {
+            var c: str = self.peek();
+            if (c >= "a" and c <= "z") or (c >= "A" and c <= "Z") or (c >= "0" and c <= "9") or c == "_" or c == "-" {
+                key += c;
+                self.pos += 1;
+            } else {
+                return key;
+            }
+        }
+        return key;
+    }
+
+    fn parse_array(self) -> any {
+        self.pos += 1;
+        var out: List<any> = [];
+        self.skip_ws_comments_newlines();
+        if self.peek() == "]" { self.pos += 1; return out; }
+        while not self.eof() {
+            var val: any = self.parse_value();
+            list_append(out, val);
+            self.skip_ws_comments_newlines();
+            if self.peek() == "," {
+                self.pos += 1;
+                self.skip_ws_comments_newlines();
+            } else if self.peek() == "]" {
+                self.pos += 1;
+                return out;
+            } else {
+                raise ValueError("expected ',' or ']' in array");
+            }
+        }
+        raise ValueError("unterminated array");
+        return out;
+    }
+
+    fn parse_inline_table(self) -> any {
+        self.pos += 1;
+        var table: Map<str, any> = {};
+        self.skip_inline_ws();
+        if self.peek() == "}" { self.pos += 1; return table; }
+        while not self.eof() {
+            var key: str = self.parse_key();
+            self.skip_inline_ws();
+            if self.peek() != "=" { raise ValueError("expected '=' in inline table"); }
+            self.pos += 1;
+            self.skip_inline_ws();
+            var val: any = self.parse_value();
+            table[key] = val;
+            self.skip_inline_ws();
+            if self.peek() == "," {
+                self.pos += 1;
+                self.skip_inline_ws();
+            } else if self.peek() == "}" {
+                self.pos += 1;
+                return table;
+            } else {
+                raise ValueError("expected ',' or '}' in inline table");
+            }
+        }
+        raise ValueError("unterminated inline table");
+        return table;
+    }
+
+    fn parse_bare(self) -> any {
+        var token: str = "";
+        while not self.eof() {
+            var ch: str = self.peek();
+            if ch == " " or ch == "\t" or ch == "\n" or ch == "\r" or ch == "," or ch == "]" or ch == "}" or ch == "#" {
+                break;
+            }
+            token += ch;
+            self.pos += 1;
+        }
+        if len(token) == 0 { raise ValueError("expected a value"); }
+        if token == "true" { return true; }
+        if token == "false" { return false; }
+        if _toml_is_float_token(token) { return _toml_parse_float(token); }
+        var digit_start: int = 0;
+        if token[0] == "-" or token[0] == "+" { digit_start = 1; }
+        if digit_start < len(token) and _toml_digit(token[digit_start]) >= 0 {
+            return _toml_parse_int(token);
+        }
+        return token;
+    }
+
+    fn parse_value(self) -> any {
+        var ch: str = self.peek();
+        if ch == "\"" or ch == "'" { return self.parse_string_value(); }
+        if ch == "[" { return self.parse_array(); }
+        if ch == "{" { return self.parse_inline_table(); }
+        return self.parse_bare();
+    }
+}
+
+fn _toml_split_dotted(header: str) -> List<str> {
+    var parts: List<str> = [];
+    var cur: str = "";
+    var i: int = 0;
+    var in_string: bool = false;
+    var quote: str = "";
+    while i < len(header) {
+        var ch: str = header[i];
+        if in_string {
+            cur += ch;
+            if ch == quote { in_string = false; }
+        } else if ch == "\"" or ch == "'" {
+            in_string = true;
+            quote = ch;
+            cur += ch;
+        } else if ch == "." {
+            list_append(parts, _toml_trim(cur));
+            cur = "";
+        } else {
+            cur += ch;
+        }
+        i += 1;
+    }
+    list_append(parts, _toml_trim(cur));
+    var out: List<str> = [];
+    var j: int = 0;
+    while j < len(parts) {
+        var part: str = parts[j];
+        if len(part) >= 2 and (part[0] == "\"" or part[0] == "'") {
+            part = _toml_slice(part, 1, len(part) - 1);
+        }
+        list_append(out, part);
+        j += 1;
+    }
+    return out;
+}
+
+fn loads(text: str) -> Map<str, any> {
+    var parser: _TomlParser = _TomlParser(text);
+    var root: Map<str, any> = {};
+    var current: Map<str, any> = root;
+    while true {
+        parser.skip_ws_comments_newlines();
+        if parser.eof() { break; }
+        if parser.peek() == "[" {
+            if parser.peek_at(1) == "[" { raise ValueError("arrays of tables are not supported"); }
+            parser.pos += 1;
+            var header: str = "";
+            while not parser.eof() and parser.peek() != "]" {
+                header += parser.peek();
+                parser.pos += 1;
+            }
+            if parser.eof() { raise ValueError("unterminated table header"); }
+            parser.pos += 1;
+            var parts: List<str> = _toml_split_dotted(header);
+            current = _toml_ensure(root, parts, 0);
+            parser.skip_to_eol();
+        } else {
+            var path: List<str> = [];
+            var key: str = parser.parse_key();
+            if len(key) == 0 { raise ValueError("expected a key"); }
+            list_append(path, key);
+            parser.skip_inline_ws();
+            while parser.peek() == "." {
+                parser.pos += 1;
+                var next_key: str = parser.parse_key();
+                list_append(path, next_key);
+                parser.skip_inline_ws();
+            }
+            if parser.peek() != "=" { raise ValueError("expected '=' after key"); }
+            parser.pos += 1;
+            parser.skip_inline_ws();
+            var value: any = parser.parse_value();
+            var target: Map<str, any> = current;
+            if len(path) > 1 {
+                target = _toml_ensure(current, path, 0);
+                var last: str = path[len(path) - 1];
+                target[last] = value;
+            } else {
+                target[key] = value;
+            }
+            parser.skip_to_eol();
+        }
+    }
+    return root;
+}
+
+fn load(path: str) -> Map<str, any> {
+    return loads(read_text(path));
+}

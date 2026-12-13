@@ -1,0 +1,41 @@
+# Time zone database (subset), modeled on Python's `zoneinfo`.
+# Documented divergences: no tzdata files are read; every zone reports a
+# zero UTC offset and its key as tzname (UTC behaviour). `available_timezones`
+# therefore lists only "UTC". ZoneInfoNotFoundError conditions raise
+# ValueError (custom-class raise has no native lowering in SWPL).
+
+class InvalidTZPathWarning(Exception) {
+    var _message: str;
+    fn __init__(self, message: str = "") { self._message = message; }
+    fn message(self) -> str { return self._message; }
+    fn __str__(self) -> str { return self._message; }
+    fn __repr__(self) -> str { return "InvalidTZPathWarning()"; }
+}
+
+class ZoneInfoNotFoundError {
+    var _message: str;
+    fn __init__(self, message: str = "") { self._message = message; }
+    fn message(self) -> str { return self._message; }
+}
+
+class ZoneInfo {
+    var key: str;
+
+    fn __init__(self, key_name: str = "UTC") { self.key = key_name; }
+
+    fn utcoffset(self) -> int { return 0; }
+
+    fn tzname(self) -> str { return self.key; }
+
+    fn dst(self) -> int { return 0; }
+
+    fn from_key(self, key_name: str) -> ZoneInfo { return ZoneInfo(key_name); }
+}
+
+fn utc() -> ZoneInfo { return ZoneInfo("UTC"); }
+
+fn available_timezones() -> List<str> { return ["UTC"]; }
+
+fn reset_tzpath() -> bool { return true; }
+
+var TZPATH: List<str> = ["/usr/share/zoneinfo"];

@@ -1,0 +1,173 @@
+# Localization, modeled on Python's `gettext`.
+# Documented divergences: no .mo binary catalogues are read; the module
+# functions are the identity/null translations (CPython NullTranslations
+# behaviour) and Catalog is an in-memory Map<str,str> wrapper. find()
+# therefore returns "" (not found) and translation() returns a
+# NullTranslations instance. c2py's returned callable is replaced by
+# eval_plural(expr, n) because SWPL has no first-class callables.
+
+var _domain: str = "messages";
+var _localedir: str = "";
+
+class NullTranslations {
+    fn __init__(self) {}
+
+    fn gettext(self, message: str) -> str { return message; }
+    fn ngettext(self, singular: str, plural: str, n: int) -> str {
+        if n == 1 { return singular; }
+        return plural;
+    }
+    fn pgettext(self, context: str, message: str) -> str { return message; }
+    fn npgettext(self, context: str, singular: str, plural: str, n: int) -> str {
+        if n == 1 { return singular; }
+        return plural;
+    }
+    fn dgettext(self, domain: str, message: str) -> str { return message; }
+    fn dngettext(self, domain: str, singular: str, plural: str, n: int) -> str {
+        if n == 1 { return singular; }
+        return plural;
+    }
+    fn dpgettext(self, domain: str, context: str, message: str) -> str { return message; }
+    fn dnpgettext(self, domain: str, context: str, singular: str, plural: str, n: int) -> str {
+        if n == 1 { return singular; }
+        return plural;
+    }
+}
+
+class GNUTranslations {
+    var _catalog: Map<str, str>;
+
+    fn __init__(self, catalog: Map<str, str> = {}) { self._catalog = catalog; }
+
+    fn gettext(self, message: str) -> str {
+        if map_contains_str(self._catalog, message) { return self._catalog[message]; }
+        return message;
+    }
+    fn ngettext(self, singular: str, plural: str, n: int) -> str {
+        if n == 1 { return singular; }
+        var key: str = singular + "\x00" + plural;
+        if map_contains_str(self._catalog, key) { return self._catalog[key]; }
+        return plural;
+    }
+    fn pgettext(self, context: str, message: str) -> str {
+        var key: str = context + "\x04" + message;
+        if map_contains_str(self._catalog, key) { return self._catalog[key]; }
+        return message;
+    }
+    fn npgettext(self, context: str, singular: str, plural: str, n: int) -> str {
+        if n == 1 { return singular; }
+        return plural;
+    }
+    fn dgettext(self, domain: str, message: str) -> str { return self.gettext(message); }
+    fn dngettext(self, domain: str, singular: str, plural: str, n: int) -> str {
+        return self.ngettext(singular, plural, n);
+    }
+    fn dpgettext(self, domain: str, context: str, message: str) -> str { return self.pgettext(context, message); }
+    fn dnpgettext(self, domain: str, context: str, singular: str, plural: str, n: int) -> str {
+        return self.npgettext(context, singular, plural, n);
+    }
+    fn add(self, message: str, translation: str) -> bool {
+        self._catalog[message] = translation;
+        return true;
+    }
+}
+
+class Catalog {
+    var _map: Map<str, str>;
+
+    fn __init__(self) {
+        var m: Map<str, str> = {};
+        self._map = m;
+    }
+
+    fn set(self, message: str, translation: str) -> bool {
+        self._map[message] = translation;
+        return true;
+    }
+    fn get(self, message: str) -> str {
+        if map_contains_str(self._map, message) { return self._map[message]; }
+        return message;
+    }
+    fn contains(self, message: str) -> bool { return map_contains_str(self._map, message); }
+}
+
+fn bindtextdomain(domain: str, localedir: str = "") -> str {
+    _domain = domain;
+    _localedir = localedir;
+    return domain;
+}
+
+fn textdomain(domain: str = "") -> str {
+    if len(domain) > 0 { _domain = domain; }
+    return _domain;
+}
+
+fn gettext(message: str) -> str { return message; }
+fn ngettext(singular: str, plural: str, n: int) -> str {
+    if n == 1 { return singular; }
+    return plural;
+}
+fn pgettext(context: str, message: str) -> str { return message; }
+fn npgettext(context: str, singular: str, plural: str, n: int) -> str {
+    if n == 1 { return singular; }
+    return plural;
+}
+fn dgettext(domain: str, message: str) -> str { return message; }
+fn dngettext(domain: str, singular: str, plural: str, n: int) -> str {
+    if n == 1 { return singular; }
+    return plural;
+}
+fn dpgettext(domain: str, context: str, message: str) -> str { return message; }
+fn dnpgettext(domain: str, context: str, singular: str, plural: str, n: int) -> str {
+    if n == 1 { return singular; }
+    return plural;
+}
+
+fn find(domain: str, localedir: str = "", languages: List<str> = [], all: bool = false) -> str {
+    return "";
+}
+
+fn translation(domain: str, localedir: str = "", languages: List<str> = [], class_: str = "", fallback: bool = false) -> NullTranslations {
+    return NullTranslations();
+}
+
+fn install() -> bool { return true; }
+
+fn eval_plural(expr: str, n: int) -> int {
+    var cond: str = expr;
+    var when_true: int = 0;
+    var when_false: int = 1;
+    var q: int = -1;
+    var i: int = 0;
+    while i < len(expr) {
+        if expr[i] == "?" { q = i; break; }
+        i += 1;
+    }
+    if q >= 0 {
+        cond = "";
+        var k: int = 0;
+        while k < q { cond += expr[k]; k += 1; }
+        var rest: str = "";
+        var m: int = q + 1;
+        while m < len(expr) { rest += expr[m]; m += 1; }
+        if eval_plural(cond, n) != 0 { return when_true; }
+        return when_false;
+    }
+    var trimmed: str = "";
+    var a: int = 0;
+    while a < len(expr) {
+        if expr[a] != " " and expr[a] != "\t" { trimmed += expr[a]; }
+        a += 1;
+    }
+    if trimmed == "n!=1" or trimmed == "n>1" { if n != 1 { return 1; } return 0; }
+    if trimmed == "n==1" or trimmed == "n==0" {
+        if trimmed == "n==1" and n == 1 { return 1; }
+        if trimmed == "n==0" and n == 0 { return 1; }
+        return 0;
+    }
+    if trimmed == "0" { return 0; }
+    if len(trimmed) == 1 and trimmed[0] >= "0" and trimmed[0] <= "9" { return str_to_int(trimmed); }
+    return 0;
+}
+
+fn c2py(plural: str) -> str { return plural; }

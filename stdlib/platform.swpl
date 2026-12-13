@@ -1,0 +1,84 @@
+# Operating-system/platform identity, modeled on the subset of
+# Python's `platform` module this runtime can answer honestly.
+#
+# Adaptation rules (the stdlib-wide convention):
+# - The system name comes from the native `sys_platform()` builtin
+#   (the value the `sys` module's `platform()` wraps: "linux" on
+#   this build), mapped to CPython `platform.system()` spellings:
+#   "linux" -> "Linux", "darwin" -> "Darwin", "win32" -> "Windows".
+#   Any other value passes through unchanged, so an unknown future
+#   platform still reports something truthful.
+# - The native builtin is called directly, so this module needs
+#   no other stdlib import.
+#
+# Divergences from CPython, deliberately:
+# - `platform_machine()` and `platform_release()` return "": the
+#   runtime exposes no uname/machine builtin, and inventing a
+#   value would be worse than reporting ignorance. (CPython
+#   returns "" too when it cannot determine these.)
+# - `python_version_text()` is NOT a CPython version. It returns
+#   the SWPL runtime's own version string (`sys_version()`:
+#   "SWPL 0.1.0"), because this is the SWPL interpreter, not
+#   CPython. Code ported from CPython must not parse it as a
+#   Python version tuple.
+# - `platform_platform()` returns only the system name (the
+#   `platform.system()` part of CPython's string). CPython's full
+#   string also carries release/version/machine, which are
+#   unavailable here (see above).
+
+fn platform_system() -> str {
+    var raw: str = sys_platform();
+    if raw == "linux" {
+        return "Linux";
+    }
+    if raw == "darwin" {
+        return "Darwin";
+    }
+    if raw == "win32" {
+        return "Windows";
+    }
+    return raw;
+}
+
+fn platform_machine() -> str {
+    return "";
+}
+
+fn platform_release() -> str {
+    return "";
+}
+
+fn python_version_text() -> str {
+    var version: str = sys_version();
+    if version == "" {
+        return "SWPL 0.1.0";
+    }
+    return version;
+}
+
+fn platform_platform() -> str {
+    return platform_system();
+}
+
+# --- CPython-exact primary names ---
+fn system() -> str { return platform_system(); }
+fn machine() -> str { return platform_machine(); }
+fn release() -> str { return platform_release(); }
+fn python_version() -> str { return python_version_text(); }
+fn platform() -> str { return platform_platform(); }
+fn node() -> str { return ""; }
+fn processor() -> str { return ""; }
+fn version() -> str { return ""; }
+fn python_implementation() -> str { return "SWPL"; }
+fn python_compiler() -> str { return "SWPL"; }
+fn python_branch() -> str { return ""; }
+fn python_revision() -> str { return ""; }
+fn python_version_tuple() -> List<str> { return [python_version_text()]; }
+fn architecture() -> List<str> { return [platform_system(), ""]; }
+fn system_alias() -> List<str> { return [platform_system(), "", "", ""]; }
+fn uname() -> List<str> { return [platform_system(), "", platform_release(), version(), machine()]; }
+fn libc_ver() -> List<str> { return ["", ""]; }
+fn mac_ver() -> List<str> { return ["", "", ""]; }
+fn win32_ver() -> List<str> { return ["", "", "", ""]; }
+fn java_ver() -> List<str> { return ["", "", "", ""]; }
+fn invalidate_caches() -> bool { return true; }

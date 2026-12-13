@@ -165,6 +165,18 @@ int64_t swpl_list_remove_raw(void *list,int64_t value,int64_t mode); int64_t swp
 int64_t swpl_list_count_raw(void *list,int64_t value,int64_t mode); void swpl_list_clear_raw(void *list);
 void swpl_list_reverse_inplace(void *list); void swpl_list_sort_inplace(void *list,int64_t mode,int64_t reverse);
 int64_t swpl_str_format_any_list(int64_t fmt_id,void *args,void *kwargs);
+int64_t swpl_str_swapcase_id(int64_t id); int64_t swpl_str_justify_id(int64_t id,int64_t width,int64_t fill_id,int64_t mode);
+int64_t swpl_str_expandtabs_id(int64_t id,int64_t tabsize); int64_t swpl_str_pred_id(int64_t id,int64_t code);
+void *swpl_str_partition_id(int64_t id,int64_t sep_id,int64_t reverse);
+int64_t swpl_str_translate_id(int64_t id,void *map,int64_t mode); void *swpl_str_maketrans_id(int64_t from_id,int64_t to_id,int64_t del_id); void *swpl_str_maketrans_map_id(void *map,int64_t mode);
+int64_t swpl_str_format_map_id(int64_t fmt_id,void *map,int64_t value_mode);
+int64_t swpl_map_get_or(void *map,int64_t key,int64_t fallback); int64_t swpl_map_get_or_str(void *map,int64_t key,int64_t fallback);
+int64_t swpl_map_pop_or(void *map,int64_t key,int64_t fallback); int64_t swpl_map_pop_or_str(void *map,int64_t key,int64_t fallback);
+int64_t swpl_map_setdefault(void *map,int64_t key,int64_t fallback); int64_t swpl_map_setdefault_str(void *map,int64_t key,int64_t fallback);
+void swpl_map_clear(void *map); void *swpl_map_copy_raw(void *map);
+void *swpl_map_keys_list(void *map); void *swpl_map_values_list(void *map);
+void *swpl_map_items_list(void *map,int64_t key_mode,int64_t value_mode); void *swpl_map_popitem_list(void *map,int64_t key_mode,int64_t value_mode);
+void *swpl_map_fromkeys_list(void *keys,int64_t value,int64_t key_mode);
 int64_t swpl_percent_format_list(int64_t fmt_id,void *container,int64_t mode); int64_t swpl_percent_format_any(int64_t fmt_id,int64_t value);
 int64_t swpl_format_i64(int64_t v,int64_t spec_id); int64_t swpl_format_f64(double v,int64_t spec_id);
 int64_t swpl_format_str_id(int64_t text_id,int64_t spec_id); int64_t swpl_format_bool(int64_t v,int64_t spec_id); int64_t swpl_format_any(int64_t value,int64_t spec_id);

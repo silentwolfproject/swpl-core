@@ -1,0 +1,176 @@
+# Complex-number mathematics, modeled on Python's `cmath`.
+# Documented divergence (SWPL typing): complex values are flat
+# List<float> pairs [real, imag] instead of Python complex objects;
+# polar(z) returns [radius, phi] and rect(r, phi) builds a pair.
+# All functions use CPython's principal-branch conventions.
+
+fn _cm_inf() -> float { return math_exp(1000.0); }
+fn _cm_nan() -> float { var v: float = _cm_inf(); return v - v; }
+
+var inf: float = _cm_inf();
+var nan: float = _cm_nan();
+var infj: List<float> = [0.0, _cm_inf()];
+var nanj: List<float> = [0.0, _cm_nan()];
+
+var pi: float = 3.141592653589793;
+var e: float = 2.718281828459045;
+var tau: float = 6.283185307179586;
+
+fn _cm_pair(re: float, im: float) -> List<float> { return [re, im]; }
+fn _cm_add(a: List<float>, b: List<float>) -> List<float> { return [a[0] + b[0], a[1] + b[1]]; }
+fn _cm_sub(a: List<float>, b: List<float>) -> List<float> { return [a[0] - b[0], a[1] - b[1]]; }
+fn _cm_mul(a: List<float>, b: List<float>) -> List<float> { return [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]]; }
+fn _cm_div(a: List<float>, b: List<float>) -> List<float> {
+    var d: float = b[0] * b[0] + b[1] * b[1];
+    return [(a[0] * b[0] + a[1] * b[1]) / d, (a[1] * b[0] - a[0] * b[1]) / d];
+}
+fn _cm_neg(a: List<float>) -> List<float> { return [-a[0], -a[1]]; }
+
+fn _cm_sqrt(x: float) -> float {
+    if x <= 0.0 { return 0.0; }
+    var g: float = x;
+    if g < 1.0 { g = 1.0; }
+    var i: int = 0;
+    while i < 80 { g = (g + x / g) / 2.0; i += 1; }
+    return g;
+}
+
+fn _cm_abs(z: List<float>) -> float { return _cm_sqrt(z[0] * z[0] + z[1] * z[1]); }
+
+fn exp(z: List<float>) -> List<float> {
+    var r: float = math_exp(z[0]);
+    return [r * math_cos(z[1]), r * math_sin(z[1])];
+}
+
+fn log(z: List<float>, base: float = 0.0) -> List<float> {
+    var re: float = math_log(_cm_abs(z));
+    var im: float = math_atan2(z[1], z[0]);
+    if base != 0.0 {
+        var lnb: float = math_log(base);
+        re = re / lnb;
+        im = im / lnb;
+    }
+    return [re, im];
+}
+
+fn log10(z: List<float>) -> List<float> {
+    var ln: List<float> = log(z, 0.0);
+    var f: float = 2.302585092994046;
+    return [ln[0] / f, ln[1] / f];
+}
+
+# Private complex-sqrt core. Internal callers use this name because
+# the bare name `sqrt` resolves to the float builtin unless the
+# `math` module is also linked (pre-existing resolution quirk).
+fn _cm_sqrt_c(z: List<float>) -> List<float> {
+    var r: float = _cm_sqrt(_cm_abs(z));
+    var half: float = math_atan2(z[1], z[0]) / 2.0;
+    return [r * math_cos(half), r * math_sin(half)];
+}
+
+fn sqrt(z: List<float>) -> List<float> {
+    return _cm_sqrt_c(z);
+}
+
+fn sin(z: List<float>) -> List<float> {
+    return [math_sin(z[0]) * math_cosh(z[1]), math_cos(z[0]) * math_sinh(z[1])];
+}
+
+fn cos(z: List<float>) -> List<float> {
+    return [math_cos(z[0]) * math_cosh(z[1]), -math_sin(z[0]) * math_sinh(z[1])];
+}
+
+fn tan(z: List<float>) -> List<float> {
+    return _cm_div(sin(z), cos(z));
+}
+
+fn sinh(z: List<float>) -> List<float> {
+    return [math_sinh(z[0]) * math_cos(z[1]), math_cosh(z[0]) * math_sin(z[1])];
+}
+
+fn cosh(z: List<float>) -> List<float> {
+    return [math_cosh(z[0]) * math_cos(z[1]), math_sinh(z[0]) * math_sin(z[1])];
+}
+
+fn tanh(z: List<float>) -> List<float> {
+    return _cm_div(sinh(z), cosh(z));
+}
+
+fn asin(z: List<float>) -> List<float> {
+    var w: List<float> = _cm_add(_cm_mul([0.0, 1.0], z), _cm_sqrt_c(_cm_sub([1.0, 0.0], _cm_mul(z, z))));
+    var l: List<float> = log(w, 0.0);
+    return [l[1], -l[0]];
+}
+
+fn acos(z: List<float>) -> List<float> {
+    var a: List<float> = asin(z);
+    return [pi / 2.0 - a[0], -a[1]];
+}
+
+fn atan(z: List<float>) -> List<float> {
+    var num: List<float> = log(_cm_sub([1.0, 0.0], _cm_mul([0.0, 1.0], z)), 0.0);
+    var den: List<float> = log(_cm_add([1.0, 0.0], _cm_mul([0.0, 1.0], z)), 0.0);
+    var d: List<float> = _cm_sub(num, den);
+    return [-d[1] / 2.0, d[0] / 2.0];
+}
+
+fn asinh(z: List<float>) -> List<float> {
+    return log(_cm_add(z, _cm_sqrt_c(_cm_add([1.0, 0.0], _cm_mul(z, z)))), 0.0);
+}
+
+fn acosh(z: List<float>) -> List<float> {
+    return log(_cm_add(z, _cm_sqrt_c(_cm_sub(_cm_mul(z, z), [1.0, 0.0]))), 0.0);
+}
+
+fn atanh(z: List<float>) -> List<float> {
+    var num: List<float> = log(_cm_add([1.0, 0.0], z), 0.0);
+    var den: List<float> = log(_cm_sub([1.0, 0.0], z), 0.0);
+    var d: List<float> = _cm_sub(num, den);
+    return [d[0] / 2.0, d[1] / 2.0];
+}
+
+fn phase(z: List<float>) -> float {
+    return math_atan2(z[1], z[0]);
+}
+
+fn polar(z: List<float>) -> List<float> {
+    return [_cm_abs(z), phase(z)];
+}
+
+fn rect(radius: float, phi: float) -> List<float> {
+    return [radius * math_cos(phi), radius * math_sin(phi)];
+}
+
+fn isfinite(z: List<float>) -> bool {
+    var big: float = math_exp(1000.0);
+    return z[0] != big and z[0] != -big and z[0] == z[0] and z[1] != big and z[1] != -big and z[1] == z[1];
+}
+
+fn isinf(z: List<float>) -> bool {
+    var big: float = math_exp(1000.0);
+    return z[0] == big or z[0] == -big or z[1] == big or z[1] == -big;
+}
+
+fn isnan(z: List<float>) -> bool {
+    return z[0] != z[0] or z[1] != z[1];
+}
+
+fn isclose(a: List<float>, b: List<float>, rel_tol: float = 0.000000001, abs_tol: float = 0.0) -> bool {
+    var dre: float = a[0] - b[0];
+    if dre < 0.0 { dre = -dre; }
+    var dim: float = a[1] - b[1];
+    if dim < 0.0 { dim = -dim; }
+    var mre: float = a[0];
+    if mre < 0.0 { mre = -mre; }
+    var mb: float = b[0];
+    if mb < 0.0 { mb = -mb; }
+    if mb > mre { mre = mb; }
+    var mim: float = a[1];
+    if mim < 0.0 { mim = -mim; }
+    var mb2: float = b[1];
+    if mb2 < 0.0 { mb2 = -mb2; }
+    if mb2 > mim { mim = mb2; }
+    if dre > mre * rel_tol + abs_tol { return false; }
+    if dim > mim * rel_tol + abs_tol { return false; }
+    return true;
+}

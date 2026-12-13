@@ -32,6 +32,40 @@ pub fn is_exception_type(name: &str) -> bool {
     EXCEPTION_TYPES.contains(&name)
 }
 
+/// Direct builtin exception hierarchy (CPython): (class, base).
+/// `None` base only for `BaseException`. `IOError` is an alias of
+/// `OSError` in Python 3; keeping it modelled under `OSError` preserves
+/// `except IOError`/`except OSError` interoperability via the runtime
+/// matcher's alias rules.
+pub const BUILTIN_EXCEPTION_BASES: &[(&str, Option<&str>)] = &[
+    ("BaseException", None),
+    ("Exception", Some("BaseException")),
+    ("ArithmeticError", Some("Exception")),
+    ("LookupError", Some("Exception")),
+    ("RuntimeError", Some("Exception")),
+    ("AttributeError", Some("Exception")),
+    ("ValueError", Some("Exception")),
+    ("TypeError", Some("Exception")),
+    ("NameError", Some("Exception")),
+    ("IndexError", Some("LookupError")),
+    ("KeyError", Some("LookupError")),
+    ("ZeroDivisionError", Some("ArithmeticError")),
+    ("OverflowError", Some("ArithmeticError")),
+    ("MemoryError", Some("Exception")),
+    ("EOFError", Some("Exception")),
+    ("IOError", Some("OSError")),
+    ("OSError", Some("Exception")),
+    ("AssertionError", Some("Exception")),
+    ("InvalidToken", Some("Exception")),
+];
+
+pub fn builtin_exception_base(name: &str) -> Option<Option<&'static str>> {
+    BUILTIN_EXCEPTION_BASES
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, base)| *base)
+}
+
 pub const BUILTINS: &[Builtin] = &[
     Builtin{name:"print",signature:"fn print(value: any) -> void",module:"core",description:"Write a value to standard output"},
     Builtin{name:"range",signature:"fn range(start: int, stop: int) -> Range<int>",module:"core",description:"Create an integer range for native for-loop iteration"},
@@ -69,6 +103,16 @@ pub const BUILTINS: &[Builtin] = &[
     Builtin{name:"str_removesuffix",signature:"fn str_removesuffix(text: str, suffix: str) -> str",module:"strings",description:"Remove a trailing suffix if present (str.removesuffix)"},
     Builtin{name:"str_starts_with_list",signature:"fn str_starts_with_list(text: str, parts: List<any>, mode: int) -> bool",module:"strings",description:"startswith against a tuple/list of prefixes (mode 0 = List<str>, 1 = List<any>)"},
     Builtin{name:"str_ends_with_list",signature:"fn str_ends_with_list(text: str, parts: List<any>, mode: int) -> bool",module:"strings",description:"endswith against a tuple/list of suffixes (mode 0 = List<str>, 1 = List<any>)"},
+    Builtin{name:"str_swapcase",signature:"fn str_swapcase(text: str) -> str",module:"strings",description:"Swap case of each character (str.swapcase)"},
+    Builtin{name:"str_justify",signature:"fn str_justify(text: str, width: int, fill: str, mode: int) -> str",module:"strings",description:"Pad text to width (str.ljust mode 0, rjust mode 1, center mode 2, zfill mode 3)"},
+    Builtin{name:"str_expandtabs",signature:"fn str_expandtabs(text: str, tabsize: int) -> str",module:"strings",description:"Expand tabs to spaces with tab stops (str.expandtabs)"},
+    Builtin{name:"str_pred",signature:"fn str_pred(text: str, code: int) -> bool",module:"strings",description:"Unicode-aware is* predicates (str.isalnum/isalpha/isascii/isdecimal/isdigit/isidentifier/islower/isnumeric/isprintable/isspace/istitle/isupper via codes 0-11)"},
+    Builtin{name:"str_partition",signature:"fn str_partition(text: str, sep: str, reverse: int) -> List<str>",module:"strings",description:"Split at first separator into [before, sep, after] (str.partition; reverse=1 gives rpartition)"},
+    Builtin{name:"str_rpartition",signature:"fn str_rpartition(text: str, sep: str, reverse: int) -> List<str>",module:"strings",description:"Split at last separator into [before, sep, after] (str.rpartition)"},
+    Builtin{name:"str_translate",signature:"fn str_translate(text: str, table: Map<int, any>, mode: int) -> str",module:"strings",description:"Translate characters through a codepoint map (str.translate; mode 0=int, 2=str, 3=any, 4=bool)"},
+    Builtin{name:"str_maketrans",signature:"fn str_maketrans(from: str, to: str, del: str) -> Map<int, any>",module:"strings",description:"Build a str.translate table from equal-length strings (str.maketrans)"},
+    Builtin{name:"str_maketrans_map",signature:"fn str_maketrans_map(table: Map<int, any>, mode: int) -> Map<int, any>",module:"strings",description:"Normalize a codepoint mapping into a str.translate table (str.maketrans)"},
+    Builtin{name:"str_format_map",signature:"fn str_format_map(fmt: str, values: Map<str, any>, value_mode: int) -> str",module:"strings",description:"Format with named fields taken from a map (str.format_map)"},
     Builtin{name:"list_pop_at",signature:"fn list_pop_at(values: List<any>, index: int) -> any",module:"collections",description:"Remove and return item at index, negatives allowed (list.pop(i))"},
     Builtin{name:"list_extend",signature:"fn list_extend(values: List<any>, other: List<any>) -> void",module:"collections",description:"Extend a list with all items of another list (list.extend)"},
     Builtin{name:"list_insert",signature:"fn list_insert(values: List<any>, index: int, value: any) -> void",module:"collections",description:"Insert value before index, clamped like Python (list.insert)"},
@@ -213,6 +257,19 @@ pub const BUILTINS: &[Builtin] = &[
     Builtin{name:"map_remove",signature:"fn map_remove(values: Map<int, any>, key: int) -> bool",module:"collections",description:"Remove an integer key and report whether it existed"},
     Builtin{name:"map_remove_str",signature:"fn map_remove_str(values: Map<str, any>, key: str) -> bool",module:"collections",description:"Remove a string key and report whether it existed"},
     Builtin{name:"map_update",signature:"fn map_update(values: Map<any, any>, other: Map<any, any>) -> void",module:"collections",description:"Copy every entry from other into values (backs Map.update)"},
+    Builtin{name:"map_get_or",signature:"fn map_get_or(values: Map<int, any>, key: int, fallback: any) -> any",module:"collections",description:"Value for key or fallback without raising (dict.get)"},
+    Builtin{name:"map_get_or_str",signature:"fn map_get_or_str(values: Map<str, any>, key: str, fallback: any) -> any",module:"collections",description:"Value for a string key or fallback without raising (dict.get)"},
+    Builtin{name:"map_pop_or",signature:"fn map_pop_or(values: Map<int, any>, key: int, fallback: any) -> any",module:"collections",description:"Remove and return value for key, or fallback when absent (dict.pop)"},
+    Builtin{name:"map_pop_or_str",signature:"fn map_pop_or_str(values: Map<str, any>, key: str, fallback: any) -> any",module:"collections",description:"Remove and return value for a string key, or fallback when absent (dict.pop)"},
+    Builtin{name:"map_setdefault",signature:"fn map_setdefault(values: Map<int, any>, key: int, fallback: any) -> any",module:"collections",description:"Insert fallback when key is absent and return the value (dict.setdefault)"},
+    Builtin{name:"map_setdefault_str",signature:"fn map_setdefault_str(values: Map<str, any>, key: str, fallback: any) -> any",module:"collections",description:"Insert fallback for an absent string key and return the value (dict.setdefault)"},
+    Builtin{name:"map_clear",signature:"fn map_clear(values: Map<any, any>) -> void",module:"collections",description:"Remove all entries (dict.clear)"},
+    Builtin{name:"map_copy",signature:"fn map_copy(values: Map<any, any>) -> Map<any, any>",module:"collections",description:"Shallow copy preserving the map representation (dict.copy)"},
+    Builtin{name:"map_keys",signature:"fn map_keys(values: Map<any, any>) -> List<any>",module:"collections",description:"List of keys in hash order (dict.keys)"},
+    Builtin{name:"map_values",signature:"fn map_values(values: Map<any, any>) -> List<any>",module:"collections",description:"List of values in hash order (dict.values)"},
+    Builtin{name:"map_items",signature:"fn map_items(values: Map<any, any>, key_mode: int, value_mode: int) -> List<List<any>>",module:"collections",description:"List of [key, value] pair lists in hash order (dict.items)"},
+    Builtin{name:"map_popitem",signature:"fn map_popitem(values: Map<any, any>, key_mode: int, value_mode: int) -> List<any>",module:"collections",description:"Remove and return the last [key, value] pair in SWPL entry-scan order (dict.popitem)"},
+    Builtin{name:"map_fromkeys",signature:"fn map_fromkeys(keys: List<any>, value: any, key_mode: int) -> Map<any, any>",module:"collections",description:"New map mapping every key to value (dict.fromkeys)"},
     Builtin{name:"type_of",signature:"fn type_of(value: any) -> str",module:"core",description:"Return runtime type name"},
     Builtin{name:"assert",signature:"fn assert(condition: bool) -> void",module:"testing",description:"Fail if condition is false"},
     Builtin{name:"abs",signature:"fn abs(value: int) -> int",module:"math",description:"Absolute value for signed integers"},

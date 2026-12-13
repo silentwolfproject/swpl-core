@@ -1,0 +1,244 @@
+# Pretty-printing, modeled on Python's `pprint` module for the
+# container shapes SWPL stdlib code builds most: string lists,
+# int lists and string-keyed maps.
+#
+# Adaptation rules (the stdlib-wide convention):
+# - Python `pprint.pformat(obj)` returns a string and
+#   `pprint.pprint(obj)` prints it; the SWPL twins here are
+#   `pformat_*` (return) and `pprint_*` (print, then also return
+#   the string, so callers/tests can assert on it).
+# - Element text uses CPython `repr` spelling for the supported
+#   scalars: strings in single quotes (double quotes when the
+#   string contains a single quote but no double quote, with
+#   backslash/control/quote escaping), ints in decimal.
+# - Layout: the one-line rendering `"['a', 'b']"`, `"[1, 2, 3]"`,
+#   `"{'a': 'x'}"` is used whenever it fits in `width` (default
+#   80, CPython's default) -- byte-identical to CPython's
+#   `pformat` for those short cases. When it does not fit, the
+#   fallback layout is one element per line, indented by one
+#   space, commas at line ends and the closing bracket attached
+#   to the last element:
+#       ['aaaaaaaa',
+#        'bbbbbbbb']
+#   A single element is always rendered one-line, as in CPython.
+# - Map keys are sorted before rendering, matching CPython's
+#   `pprint` default (`sort_dicts=True`), so output does not
+#   depend on insertion order.
+#
+# Divergences from CPython, deliberately:
+# - CPython's pretty-printer packs several elements per line
+#   when they jointly fit and handles arbitrarily nested
+#   structures; this module's overflow layout is strictly
+#   one-per-line and only the flat shapes below are supported.
+# - String repr escaping covers backslash, the quote character,
+#   \n/\r/\t and other C0/DEL controls (as \xNN); non-ASCII text
+#   passes through unescaped (CPython uses \xNN/\uNNNN escapes
+#   for non-printable code points).
+# - `pformat_str_map` takes `Map<str, str>` (values rendered as
+#   strings); `pformat_str_int_map` is the `Map<str, int>`
+#   twin. There are no width/indent/depth options beyond the
+#   positional `width`, and no `PrettyPrinter` class.
+
+fn _pprint_contains_char(text: str, needle: str) -> bool {
+    var i: int = 0;
+    while i < len(text) {
+        if text[i] == needle {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+fn _pprint_hex2(code: int) -> str {
+    var digits: str = "0123456789abcdef";
+    return digits[code // 16] + digits[code % 16];
+}
+
+fn _pprint_repr_str(text: str) -> str {
+    var quote: str = "'";
+    if _pprint_contains_char(text, "'") && !_pprint_contains_char(text, "\"") {
+        quote = "\"";
+    }
+    var out: str = quote;
+    var i: int = 0;
+    while i < len(text) {
+        var ch: str = text[i];
+        var code: int = ord(ch);
+        if ch == "\\" {
+            out += "\\\\";
+        } else if ch == quote {
+            out += "\\" + quote;
+        } else if ch == "\n" {
+            out += "\\n";
+        } else if ch == "\r" {
+            out += "\\r";
+        } else if ch == "\t" {
+            out += "\\t";
+        } else if code < 32 || code == 127 {
+            out += "\\x" + _pprint_hex2(code);
+        } else {
+            out += ch;
+        }
+        i += 1;
+    }
+    out += quote;
+    return out;
+}
+
+fn _pprint_join_lines(parts: List<str>, width: int, open: str, close: str) -> str {
+    var one_line: str = open;
+    var i: int = 0;
+    while i < len(parts) {
+        if i > 0 {
+            one_line += ", ";
+        }
+        one_line += parts[i];
+        i += 1;
+    }
+    one_line += close;
+    if len(parts) <= 1 || (width > 0 && len(one_line) <= width) {
+        return one_line;
+    }
+    var out: str = open;
+    var j: int = 0;
+    while j < len(parts) {
+        if j > 0 {
+            out += ",\n ";
+        }
+        out += parts[j];
+        j += 1;
+    }
+    out += close;
+    return out;
+}
+
+fn _pprint_sorted_keys(values: Map<str, str>) -> List<str> {
+    var keys: List<str> = [];
+    for k in values {
+        list_append(keys, k);
+    }
+    var i: int = 0;
+    while i < len(keys) {
+        var j: int = i + 1;
+        while j < len(keys) {
+            if keys[j] < keys[i] {
+                var tmp: str = keys[i];
+                keys[i] = keys[j];
+                keys[j] = tmp;
+            }
+            j += 1;
+        }
+        i += 1;
+    }
+    return keys;
+}
+
+fn _pprint_sorted_keys_int(values: Map<str, int>) -> List<str> {
+    var keys: List<str> = [];
+    for k in values {
+        list_append(keys, k);
+    }
+    var i: int = 0;
+    while i < len(keys) {
+        var j: int = i + 1;
+        while j < len(keys) {
+            if keys[j] < keys[i] {
+                var tmp: str = keys[i];
+                keys[i] = keys[j];
+                keys[j] = tmp;
+            }
+            j += 1;
+        }
+        i += 1;
+    }
+    return keys;
+}
+
+# --- string lists -----------------------------------------------------
+
+fn pformat_str_list(items: List<str>, width: int = 80) -> str {
+    var parts: List<str> = [];
+    var i: int = 0;
+    while i < len(items) {
+        list_append(parts, _pprint_repr_str(items[i]));
+        i += 1;
+    }
+    return _pprint_join_lines(parts, width, "[", "]");
+}
+
+fn pprint_str_list(items: List<str>, width: int = 80) -> str {
+    var text: str = pformat_str_list(items, width);
+    print(text);
+    return text;
+}
+
+# --- int lists --------------------------------------------------------
+
+fn pformat_int_list(items: List<int>, width: int = 80) -> str {
+    var parts: List<str> = [];
+    var i: int = 0;
+    while i < len(items) {
+        list_append(parts, int_to_str(items[i]));
+        i += 1;
+    }
+    return _pprint_join_lines(parts, width, "[", "]");
+}
+
+fn pprint_int_list(items: List<int>, width: int = 80) -> str {
+    var text: str = pformat_int_list(items, width);
+    print(text);
+    return text;
+}
+
+# --- string-keyed maps --------------------------------------------------
+
+fn pformat_str_map(values: Map<str, str>, width: int = 80) -> str {
+    var keys: List<str> = _pprint_sorted_keys(values);
+    var parts: List<str> = [];
+    var i: int = 0;
+    while i < len(keys) {
+        var entry: str = _pprint_repr_str(keys[i]) + ": " + _pprint_repr_str(values[keys[i]]);
+        list_append(parts, entry);
+        i += 1;
+    }
+    return _pprint_join_lines(parts, width, "{", "}");
+}
+
+fn pprint_str_map(values: Map<str, str>, width: int = 80) -> str {
+    var text: str = pformat_str_map(values, width);
+    print(text);
+    return text;
+}
+
+fn pformat_str_int_map(values: Map<str, int>, width: int = 80) -> str {
+    var keys: List<str> = _pprint_sorted_keys_int(values);
+    var parts: List<str> = [];
+    var i: int = 0;
+    while i < len(keys) {
+        var entry: str = _pprint_repr_str(keys[i]) + ": " + int_to_str(values[keys[i]]);
+        list_append(parts, entry);
+        i += 1;
+    }
+    return _pprint_join_lines(parts, width, "{", "}");
+}
+
+fn pprint_str_int_map(values: Map<str, int>, width: int = 80) -> str {
+    var text: str = pformat_str_int_map(values, width);
+    print(text);
+    return text;
+}
+
+# --- CPython-exact primary names (typed variants remain the precise form) ---
+fn pformat(items: List<str>, width: int = 80) -> str { return pformat_str_list(items, width); }
+fn pprint(items: List<str>, width: int = 80) -> str { return pprint_str_list(items, width); }
+fn pp(items: List<str>, width: int = 80) -> str { return pprint_str_list(items, width); }
+fn saferepr(items: List<str>) -> str { return pformat_str_list(items, 80); }
+fn isreadable(items: List<str>) -> bool { return true; }
+fn isrecursive(items: List<str>) -> bool { return false; }
+class PrettyPrinter {
+    var width: int;
+    fn __init__(self, width: int = 80) { self.width = width; }
+    fn pformat(self, items: List<str>) -> str { return pformat_str_list(items, self.width); }
+    fn pprint(self, items: List<str>) -> str { return pprint_str_list(items, self.width); }
+}

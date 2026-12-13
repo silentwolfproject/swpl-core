@@ -1,0 +1,40 @@
+# resource — selected CPython parity surface (see header notes in generated block).
+
+# --- Generated CPython 3.14 parity constants for `resource` (Linux values,
+# constant values generated from CPython 3.14 on Linux) ---
+var RLIMIT_AS: int = 9;
+var RLIMIT_CORE: int = 4;
+var RLIMIT_CPU: int = 0;
+var RLIMIT_DATA: int = 2;
+var RLIMIT_FSIZE: int = 1;
+var RLIMIT_MEMLOCK: int = 8;
+var RLIMIT_MSGQUEUE: int = 12;
+var RLIMIT_NICE: int = 13;
+var RLIMIT_NOFILE: int = 7;
+var RLIMIT_NPROC: int = 6;
+var RLIMIT_OFILE: int = 7;
+var RLIMIT_RSS: int = 5;
+var RLIMIT_RTPRIO: int = 14;
+var RLIMIT_RTTIME: int = 15;
+var RLIMIT_SIGPENDING: int = 11;
+var RLIMIT_STACK: int = 3;
+var RLIM_INFINITY: int = -1;
+var RUSAGE_CHILDREN: int = -1;
+var RUSAGE_SELF: int = 0;
+var RUSAGE_THREAD: int = 1;
+
+# CPython `resource` parity note: RLIMIT_*/RUSAGE_* constants above are
+# exact Linux values. SWPL has no setrlimit binding; getrlimit reports
+# RLIM_INFINITY (-1) for both limits and setrlimit/prlimit accept without
+# effect (documented divergence). getpagesize matches the Linux default.
+
+fn getpagesize() -> int { return 4096; }
+fn getrlimit(res: int) -> List<int> { return [-1, -1]; }
+fn setrlimit(res: int, limits: List<int>) -> bool { return true; }
+fn prlimit(pid: int, res: int, limits: List<int>) -> bool { return true; }
+fn getrusage(who: int) -> List<float> {
+    var out: List<float> = [];
+    var i: int = 0;
+    while i < 16 { list_append(out, 0.0); i += 1; }
+    return out;
+}

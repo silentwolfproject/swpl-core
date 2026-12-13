@@ -1,0 +1,146 @@
+# Batch-6 stdlib runtime probe (qualified style): modules landed in
+# batch 6 exercised with real value asserts against CPython 3.14
+# behaviour. Documented divergences are pinned explicitly:
+# traceback is message-based (no frame objects), mmap is in-memory
+# (mmap_file constructor), fileinput reads eagerly and rejects
+# inplace=True, optparse returns Map<str, str> like argparse, cmd
+# uses register_command + scripted cmdloop lines, socket supports
+# AF_INET stream/datagram only (getsockname is the port; gethostname
+# comes from $HOSTNAME). Prints STDLIB_BATCH6_OK.
+import traceback
+import mmap
+import fileinput
+import optparse
+import cmd
+import socket
+
+fn main() {
+    # traceback: CPython format_exception_only output is byte-exact.
+    var only: List<str> = traceback.format_exception_only("ValueError", "bad");
+    assert(len(only) == 1 and only[0] == "ValueError: bad\n");
+    var empty_msg: List<str> = traceback.format_exception_only("KeyError", "");
+    assert(empty_msg[0] == "KeyError\n");
+    var full: str = traceback.format_exc("RuntimeError", "boom");
+    assert(full == "Traceback (most recent call last):\nRuntimeError: boom\n");
+    var exc = traceback.TracebackException("ValueError", "bad");
+    assert(exc.format_only()[0] == "ValueError: bad\n");
+    assert(exc.format()[0] == "Traceback (most recent call last):\n");
+    assert(exc.str_text() == "Traceback (most recent call last):\nValueError: bad\n");
+
+    # mmap: in-memory mapping over file bytes.
+    assert(file_write_bytes("/tmp/opencode/batch6_mmap.txt", str_to_bytes("hello\nworld\n")));
+    var mm = mmap.mmap_file("/tmp/opencode/batch6_mmap.txt");
+    assert(mm.size() == 12);
+    assert(bytes_to_str(mm.read(5)) == "hello");
+    assert(bytes_to_str(mm.readline()) == "\n");
+    assert(mm.tell() == 6);
+    assert(mm.seek(0));
+    assert(bytes_to_str(mm.read(5)) == "hello");
+    assert(mm.seek(1, mmap.SEEK_CUR));
+    assert(bytes_to_str(mm.read(5)) == "world");
+    assert(mm.find(str_to_bytes("world")) == 6);
+    assert(mm.find(str_to_bytes("nope")) == -1);
+    assert(mm.seek(0));
+    assert(mm.write(str_to_bytes("HELLO")) == 5);
+    assert(bytes_to_str(mm.slice_bytes(0, 5)) == "HELLO");
+    assert(mm.truncate(5));
+    assert(mm.size() == 5);
+    assert(not mm.closed());
+    assert(mm.close());
+    assert(mm.closed());
+    assert(len(mm.read(1)) == 0);
+
+    # fileinput: two eager files, counters and nextfile.
+    assert(file_write_bytes("/tmp/opencode/batch6_a.txt", str_to_bytes("a1\na2\n")));
+    assert(file_write_bytes("/tmp/opencode/batch6_b.txt", str_to_bytes("b1\n")));
+    var fi = fileinput.input(["/tmp/opencode/batch6_a.txt", "/tmp/opencode/batch6_b.txt"]);
+    assert(fi.filename() == "/tmp/opencode/batch6_a.txt");
+    assert(fi.readline() == "a1\n");
+    assert(fi.lineno() == 1 and fi.filelineno() == 1 and fi.isfirstline());
+    assert(fi.readline() == "a2\n");
+    assert(fi.lineno() == 2 and not fi.isfirstline());
+    assert(fi.nextfile());
+    assert(fi.filename() == "/tmp/opencode/batch6_b.txt");
+    assert(fi.filelineno() == 0);
+    assert(fi.readline() == "b1\n");
+    assert(fi.isfirstline());
+    assert(fi.readline() == "");
+    assert(fi.close());
+    assert(fi.readline() == "");
+
+    # optparse: long/short/attached/flag/default/positional forms.
+    var parser = optparse.OptionParser("demo");
+    assert(parser.add_option("-v", "--verbose", "verbose", "str", "", true));
+    assert(parser.add_option("-n", "--name", "name", "str", "anon"));
+    assert(parser.add_option("", "--count", "count", "int", "0"));
+    var opts: Map<str, str> = parser.parse_args(["--name=ann", "-v", "--count", "3", "pos1"]);
+    assert(opts["name"] == "ann");
+    assert(opts["verbose"] == "true");
+    assert(parser.get_int(opts, "count") == 3);
+    assert(opts["_positional"] == "pos1");
+    var opts2: Map<str, str> = parser.parse_args(["-nBob"]);
+    assert(opts2["name"] == "Bob");
+    assert(opts2["count"] == "0");
+    var unknown_raised: bool = false;
+    try {
+        parser.parse_args(["--nope"]);
+    } except ValueError {
+        unknown_raised = true;
+    }
+    assert(unknown_raised);
+    assert(len(parser.format_help()) > 0);
+
+    # cmd: registration, unknown syntax, empty-line repeat, loop.
+    var shell = cmd.Cmd();
+    assert(shell.register_command("greet"));
+    var parsed: List<str> = shell.parseline("greet world");
+    assert(parsed[0] == "greet" and parsed[1] == "world");
+    assert(shell.onecmd("greet world") == "ok: greet world");
+    assert(shell.onecmd("") == "ok: greet world");
+    assert(shell.onecmd("bogus x") == "*** Unknown syntax: bogus x");
+    assert(shell.last_unknown() == "bogus x");
+    var names: List<str> = shell.get_names();
+    assert(names[0] == "greet");
+    assert(shell.do_help() == "Commands: greet help exit quit");
+    var transcript: List<str> = shell.cmdloop(["greet a", "help", "exit", "greet b"]);
+    assert(len(transcript) == 2);
+    assert(transcript[0] == "ok: greet a");
+    assert(transcript[1] == "Commands: greet help exit quit");
+
+    # socket: constants and a real loopback exchange. The client
+    # connects first (handshake queues in the listen backlog), then
+    # the same process accepts -- the pattern of tcp_loopback.swpl.
+    assert(socket.AF_INET == 2 and socket.SOCK_STREAM == 1 and socket.SOCK_DGRAM == 2);
+    assert(socket.IPPROTO_TCP == 6 and socket.IPPROTO_UDP == 17);
+    assert(socket.SOL_SOCKET == 1 and socket.SO_REUSEADDR == 2);
+    assert(len(socket.gethostname()) > 0);
+    assert(socket.gethostbyname("localhost") == "127.0.0.1");
+    var listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM, 0);
+    assert(listener.family() == 2 and listener.type() == 1);
+    assert(listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1));
+    assert(not listener.setsockopt(socket.SOL_SOCKET, 9999, 1));
+    assert(listener.bind("127.0.0.1", 0));
+    assert(listener.listen(5));
+    var port: int = listener.local_port();
+    assert(port > 0 and listener.getsockname() == port);
+    var client = socket.create_connection("127.0.0.1", port, 0);
+    var server = listener.accept();
+    assert(client.send("ping") == 4);
+    assert(server.recv(4) == "ping");
+    assert(server.sendall("pong"));
+    assert(client.recv(4) == "pong");
+    assert(client.settimeout(250));
+    assert(client.gettimeout() == 250);
+    assert(client.close());
+    assert(server.close());
+    assert(listener.close());
+    var bad_family: bool = false;
+    try {
+        socket.socket(9999, socket.SOCK_STREAM, 0);
+    } except ValueError {
+        bad_family = true;
+    }
+    assert(bad_family);
+
+    print("STDLIB_BATCH6_OK");
+}

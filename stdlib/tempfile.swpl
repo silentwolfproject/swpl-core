@@ -1,0 +1,139 @@
+# Temporary files and directories, modeled on Python's `tempfile`
+# module over the native filesystem builtins (`os_mkdir`,
+# `write_text`, `file_exists`, `is_dir`, `os_getpid`, `env_get` --
+# used directly, so this module needs no other stdlib import).
+#
+# Adaptation rules (the stdlib-wide convention):
+# - Text content is `str`; `write_temp_file` writes it as UTF-8
+#   text via the `write_text` builtin (the same call the `io`
+#   module's `write_file` wraps).
+# - Candidate names embed the process id, a per-process counter
+#   (`_tempfile_counter`) and 8 hex digits from the native
+#   `crypto_random_bytes` generator (the `secrets` module's
+#   source), so repeated calls -- even with the same prefix --
+#   produce distinct paths. A candidate is only used once it is
+#   verified not to exist (`write_temp_file` re-checks each
+#   candidate with `write_text` success; `make_temp_dir` retries
+#   until `os_mkdir` succeeds).
+#
+# Divergences from CPython, deliberately:
+# - `temp_dir()` follows the POSIX rule only: the `TMPDIR`
+#   environment variable when set and non-empty, else "/tmp".
+#   (CPython also consults TEMP/TMP and platform fallbacks such
+#   as C:\TEMP on Windows; this build targets POSIX.)
+# - No auto-deletion: there is no `atexit`/finalizer facility in
+#   the runtime, so created files and directories are left in
+#   place for the caller to remove (`remove_file` / `os_rmdir`
+#   via the `io`/`os` modules). CPython's `delete=True` default
+#   for NamedTemporaryFile has no analog here.
+# - `make_temp_path(prefix)` (and its alias `temp_file_path`)
+#   only computes a name: nothing is created, and the caller must
+#   create the file itself. `prefix` is used verbatim (an empty
+#   prefix becomes "tmp").
+# - `write_temp_file` creates the file with `write_text` after
+#   checking the candidate does not exist; the check-then-write
+#   sequence is not atomic like CPython's O_EXCL create.
+
+var _tempfile_counter: int = 0;
+
+fn temp_dir() -> str {
+    if env_present("TMPDIR") {
+        var value: str = env_get("TMPDIR");
+        if value != "" {
+            return value;
+        }
+    }
+    return "/tmp";
+}
+
+fn _tempfile_join(dir: str, name: str) -> str {
+    if str_ends_with(dir, "/") {
+        return dir + name;
+    }
+    return dir + "/" + name;
+}
+
+fn _tempfile_random_hex() -> str {
+    var digits: str = "0123456789abcdef";
+    var raw: List<int> = crypto_random_bytes(4);
+    var out: str = "";
+    var i: int = 0;
+    while i < len(raw) {
+        out += digits[raw[i] // 16];
+        out += digits[raw[i] % 16];
+        i += 1;
+    }
+    return out;
+}
+
+fn _tempfile_candidate(prefix: str) -> str {
+    var tag: str = prefix;
+    if tag == "" {
+        tag = "tmp";
+    }
+    _tempfile_counter += 1;
+    var name: str = tag + int_to_str(os_getpid()) + "_" + int_to_str(_tempfile_counter) + "_" + _tempfile_random_hex();
+    return _tempfile_join(temp_dir(), name);
+}
+
+# A unique path that does not currently exist. Nothing is created.
+fn make_temp_path(prefix: str) -> str {
+    var attempts: int = 0;
+    while attempts < 100 {
+        var candidate: str = _tempfile_candidate(prefix);
+        if !file_exists(candidate) && !is_dir(candidate) {
+            return candidate;
+        }
+        attempts += 1;
+    }
+    raise RuntimeError("could not generate a unique temporary path");
+    return "";
+}
+
+# Alias spelling: the path a temporary file *would* get, without
+# creating anything. Prefer `write_temp_file`/`make_temp_dir`.
+fn temp_file_path(prefix: str) -> str {
+    return make_temp_path(prefix);
+}
+
+fn write_temp_file(prefix: str, text: str) -> str {
+    var attempts: int = 0;
+    while attempts < 100 {
+        var candidate: str = _tempfile_candidate(prefix);
+        if !file_exists(candidate) && !is_dir(candidate) {
+            if write_text(candidate, text) {
+                return candidate;
+            }
+        }
+        attempts += 1;
+    }
+    raise RuntimeError("could not create a unique temporary file");
+    return "";
+}
+
+fn make_temp_dir(prefix: str) -> str {
+    var attempts: int = 0;
+    while attempts < 100 {
+        var candidate: str = _tempfile_candidate(prefix);
+        if !file_exists(candidate) && !is_dir(candidate) {
+            if os_mkdir(candidate) {
+                return candidate;
+            }
+        }
+        attempts += 1;
+    }
+    raise RuntimeError("could not create a unique temporary directory");
+    return "";
+}
+
+# --- CPython-exact primary names ---
+var TMP_MAX: int = 10000;
+var tempdir: str = "";
+var template: str = "";
+fn gettempdir() -> str { return temp_dir(); }
+fn gettempprefix() -> str { return "tmp"; }
+fn mkdtemp(prefix: str = "") -> str { return make_temp_dir(prefix); }
+fn mktemp(prefix: str = "") -> str { return make_temp_path(prefix); }
+fn mkstemp(prefix: str = "") -> str { return write_temp_file(prefix, ""); }
+fn gettempdirb() -> str { return temp_dir(); }
+fn gettempprefixb() -> str { return "tmp"; }

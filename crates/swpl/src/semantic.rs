@@ -4,7 +4,7 @@ use crate::{
     ast::*,
     diagnostic::{did_you_mean, Diagnostic},
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Debug, PartialEq)]
 enum Ty {
@@ -207,9 +207,32 @@ fn primitive_method_ty(recv: &Ty, name: &str) -> Option<Ty> {
         Ty::Str => {
             let s = Ty::Str;
             Some(match name {
-                "upper" | "lower" | "title" | "capitalize" | "casefold" => {
+                "upper" | "lower" | "title" | "capitalize" | "casefold" | "swapcase" => {
                     f(vec![s.clone()], Ty::Str)
                 }
+                "center" | "ljust" | "rjust" => f(vec![s.clone(), Ty::Int, any.clone()], Ty::Str),
+                "zfill" => f(vec![s.clone(), Ty::Int], Ty::Str),
+                "expandtabs" => f(vec![s.clone(), Ty::Int], Ty::Str),
+                "isalnum" | "isalpha" | "isascii" | "isdecimal" | "isdigit" | "isidentifier"
+                | "islower" | "isnumeric" | "isprintable" | "isspace" | "istitle" | "isupper" => {
+                    f(vec![s.clone()], Ty::Bool)
+                }
+                "partition" | "rpartition" => {
+                    f(vec![s.clone(), s.clone()], Ty::List(Box::new(s.clone())))
+                }
+                "encode" => f(
+                    vec![s.clone(), any.clone(), any.clone()],
+                    Ty::List(Box::new(Ty::Int)),
+                ),
+                "translate" => f(vec![s.clone(), any.clone()], Ty::Str),
+                // maketrans is a str classmethod in CPython; on an instance
+                // the receiver still occupies parameter 0 here and the
+                // caller supplies 2-3 further arguments.
+                "maketrans" => f(
+                    vec![s.clone(), any.clone(), any.clone(), any.clone()],
+                    Ty::Map(Box::new(Ty::Int), Box::new(Ty::Any)),
+                ),
+                "format_map" => f(vec![s.clone(), any.clone()], Ty::Str),
                 "strip" | "lstrip" | "rstrip" => f(vec![s.clone(), any.clone()], Ty::Str),
                 "split" | "rsplit" => f(
                     vec![s.clone(), any.clone(), any.clone()],
@@ -249,6 +272,26 @@ fn primitive_method_ty(recv: &Ty, name: &str) -> Option<Ty> {
                 "copy" => f(vec![list.clone()], list),
                 "sort" => f(vec![list, any.clone()], Ty::Void),
                 "reverse" => f(vec![list], Ty::Void),
+                "decode" => f(vec![list, any.clone(), any.clone()], Ty::Str),
+                _ => return None,
+            })
+        }
+        Ty::Map(k, v) => {
+            let map = Ty::Map(k.clone(), v.clone());
+            let key = (**k).clone();
+            let val = (**v).clone();
+            Some(match name {
+                "get" | "pop" | "setdefault" => f(vec![map, key, any.clone()], val),
+                "clear" => f(vec![map], Ty::Void),
+                "copy" => f(vec![map.clone()], map),
+                "keys" => f(vec![map], Ty::List(Box::new(key))),
+                "values" => f(vec![map], Ty::List(Box::new(val))),
+                "items" => f(vec![map], Ty::List(Box::new(Ty::List(Box::new(Ty::Any))))),
+                "popitem" => f(vec![map], Ty::List(Box::new(Ty::Any))),
+                "fromkeys" => f(
+                    vec![map, any.clone(), any.clone()],
+                    Ty::Map(Box::new(key), Box::new(val)),
+                ),
                 _ => return None,
             })
         }
@@ -265,6 +308,7 @@ fn builtin_result_ty(name: &str) -> Option<Ty> {
         | "os_system" | "os_popen_exit" | "ffi_load_int" | "ffi_cast_int" | "os_exec_argv"
         | "os_process_wait" | "os_spawn_argv" => Ty::Int,
         "str_contains"
+        | "str_pred"
         | "str_starts_with"
         | "str_ends_with"
         | "re_search"
@@ -370,7 +414,16 @@ fn builtin_result_ty(name: &str) -> Option<Ty> {
         | "bytearray" => list_of(Ty::Int),
         "str_upper" | "str_lower" | "str_title" | "str_capitalize" | "str_strip" | "str_lstrip"
         | "str_rstrip" | "str_strip_chars" | "str_lstrip_chars" | "str_rstrip_chars"
-        | "str_replace_count" | "str_removeprefix" | "str_removesuffix" => Ty::Str,
+        | "str_replace_count" | "str_removeprefix" | "str_removesuffix" | "str_swapcase"
+        | "str_justify" | "str_expandtabs" | "str_translate" | "str_format_map" => Ty::Str,
+        "str_partition" | "str_rpartition" => list_of(Ty::Str),
+        "str_maketrans" | "str_maketrans_map" => Ty::Map(Box::new(Ty::Int), Box::new(Ty::Any)),
+        "map_get_or" | "map_get_or_str" | "map_pop_or" | "map_pop_or_str" | "map_setdefault"
+        | "map_setdefault_str" => Ty::Any,
+        "map_keys" | "map_values" | "map_popitem" => list_of(Ty::Any),
+        "map_items" => list_of(list_of(Ty::Any)),
+        "map_copy" | "map_fromkeys" => Ty::Map(Box::new(Ty::Any), Box::new(Ty::Any)),
+        "map_clear" => Ty::Void,
         "str_find" | "str_rfind" | "str_index_of" | "str_rindex_of" | "str_count"
         | "list_index" | "list_count" => Ty::Int,
         "str_starts_with_list" | "str_ends_with_list" => Ty::Bool,
@@ -469,6 +522,10 @@ struct Checker {
     /// Minimum positional arity per declared method, keyed by (class, name),
     /// so omitted trailing-default arguments are not semantic errors.
     method_mins: HashMap<(String, String), usize>,
+    /// Declared `@staticmethod` methods, keyed by (class, name). Statics have
+    /// no implicit receiver, so member-call checking must NOT skip their
+    /// first parameter the way it does for instance/class methods.
+    static_methods: HashSet<(String, String)>,
     classes: HashMap<String, HashMap<String, Binding>>,
     class_bases: HashMap<String, String>,
     scopes: Vec<HashMap<String, Binding>>,
@@ -597,6 +654,9 @@ impl Checker {
                             self.method_mins
                                 .entry((c.name.clone(), f.name.clone()))
                                 .or_insert(min_args);
+                            if f.is_static {
+                                self.static_methods.insert((c.name.clone(), f.name.clone()));
+                            }
                             if f.is_property {
                                 // `@property` reads as the getter's result type,
                                 // not as a callable; writable iff a setter exists.
@@ -1417,48 +1477,70 @@ impl Checker {
                 } else {
                     match c.clone() {
                         Ty::Function(params, r) => {
-                            // A method's first declared parameter is its implicit receiver. Member-call
-                            // syntax supplies that receiver through the object expression, so only
-                            // the remaining parameters are part of the source-level argument list.
+                            // A non-static method's first declared parameter is its
+                            // implicit receiver (self/cls). Member-call syntax supplies
+                            // that receiver through the object expression, so only the
+                            // remaining parameters are source-level arguments. A
+                            // @staticmethod has NO implicit receiver: all of its
+                            // parameters are source-level arguments, whether reached
+                            // via class, instance, qualified module path, or alias.
                             let is_member_call = matches!(callee.as_ref(), Expr::Member { .. });
-                            let params = if is_member_call {
-                                params.into_iter().skip(1).collect::<Vec<_>>()
-                            } else {
-                                params
-                            };
-                            // Effective minimum arity for `obj.method(...)`: the
-                            // declaring class's recorded minimum (minus the
-                            // implicit receiver), walked up the base chain.
-                            // Resolved only for a plain `obj` name; other object
-                            // shapes fall back to Typed-HIR validation. Excess
-                            // arguments are rejected exactly as before.
-                            let eff_min: Option<usize> = if is_member_call {
-                                let mut found = None;
-                                if let Expr::Member { object, name } = callee.as_ref() {
-                                    if let Expr::Name(obj_name) = object.as_ref() {
-                                        if let Some(b) = self.lookup(obj_name) {
-                                            if let Ty::Class(cls) = &b.ty {
-                                                let mut cur = cls.clone();
-                                                loop {
-                                                    if let Some(m) = self
-                                                        .method_mins
-                                                        .get(&(cur.clone(), name.clone()))
-                                                    {
-                                                        found = Some(m.saturating_sub(1));
-                                                        break;
-                                                    }
-                                                    match self.class_bases.get(&cur) {
-                                                        Some(base) => cur = base.clone(),
-                                                        None => break,
-                                                    }
-                                                }
-                                            }
+                            // Resolve the receiver's class for any object shape
+                            // (plain name, `mod.Class`, `obj.field`, `make().m()`):
+                            // first hit walking up the base chain gives the declared
+                            // method's minimum arity and static-ness. The object was
+                            // already evaluated while typing the callee, so this
+                            // quiet re-evaluation only reads its type; any duplicate
+                            // diagnostics are truncated away. Excess arguments are
+                            // rejected exactly as before.
+                            let mut recv_class: Option<String> = None;
+                            let mut eff_min: Option<usize> = None;
+                            let mut method_is_static = false;
+                            let mut method_found = false;
+                            if let Expr::Member { object, name } = callee.as_ref() {
+                                let err_len = self.errors.len();
+                                let obj_ty = self.expr(object);
+                                self.errors.truncate(err_len);
+                                if let Ty::Class(cls) = obj_ty {
+                                    recv_class = Some(cls.clone());
+                                    let mut cur = cls;
+                                    for _ in 0..=self.class_bases.len() {
+                                        if let Some(m) = self
+                                            .method_mins
+                                            .get(&(cur.clone(), name.clone()))
+                                            .copied()
+                                        {
+                                            method_found = true;
+                                            method_is_static = self
+                                                .static_methods
+                                                .contains(&(cur.clone(), name.clone()));
+                                            eff_min = Some(if method_is_static {
+                                                m
+                                            } else {
+                                                m.saturating_sub(1)
+                                            });
+                                            break;
+                                        }
+                                        match self.class_bases.get(&cur) {
+                                            Some(base) => cur = base.clone(),
+                                            None => break,
                                         }
                                     }
                                 }
-                                found
+                            }
+                            // Skip the implicit receiver only for a declared
+                            // non-static method. When the receiver class resolved
+                            // but no method was found (callable field/property),
+                            // nothing is implicit. When no receiver class could be
+                            // resolved (primitives, exotic shapes), keep the legacy
+                            // skip: Typed-HIR still validates the call.
+                            let skip_receiver = is_member_call
+                                && !method_is_static
+                                && (method_found || recv_class.is_none());
+                            let params = if skip_receiver {
+                                params.into_iter().skip(1).collect::<Vec<_>>()
                             } else {
-                                None
+                                params
                             };
                             let arity_bad = if !kwargs.is_empty() {
                                 false
@@ -1731,6 +1813,7 @@ pub fn validate(module: &Module) -> Result<(), Vec<Diagnostic>> {
         functions: HashMap::new(),
         function_overloads: HashMap::new(),
         method_mins: HashMap::new(),
+        static_methods: HashSet::new(),
         classes: HashMap::new(),
         class_bases: HashMap::new(),
         scopes: vec![],

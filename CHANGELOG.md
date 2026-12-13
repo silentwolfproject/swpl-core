@@ -52,6 +52,54 @@ Post-0.1.0 hardening pass (to be included in the next tagged release;
   checksum-exact SWPL-vs-CPython bench subset (`file_io`, `map_ops`,
   `loop_sum`, `sieve`) with a hard floor — SWPL must never lose to
   CPython; full table in `scripts/bench/BENCHMARK_RESULTS.md`.
+- **Batch-6 stdlib parity modules** (exact Python names, both qualified
+  and flat import styles; divergences documented in each module header):
+  `traceback` (message-based; `format_exception_only` byte-exact, no
+  frame objects), `mmap` (in-memory `List<int>` buffer, `mmap_file(path)`),
+  `fileinput` (`FileInput`/`input(files)`, eager read, `inplace` raises),
+  `optparse` (`OptionParser` → `Map<str, str>`), `cmd` (`Cmd` registry +
+  scripted `cmdloop(lines)` transcript), and `socket` (`socket` class over
+  the `net` intrinsics, IPv4 stream/datagram only). Pinned by
+  `examples/v07/stdlib_batch6_probe.swpl` (`STDLIB_BATCH6_OK`, run and
+  built binary).
+- **Batch-7 stdlib exact-name additions** (conservative surface only;
+  pinned by `examples/v07/stdlib_batch7_probe.swpl`, `STDLIB_BATCH7_OK`,
+  wired into `scripts/check-all.sh`, and added to the parity REQUIRED
+  map): `abc.abstractmethod`; `cmath.inf/nan/infj/nanj` (flat
+  `List<float>` pairs — documented form) plus sign fixes for
+  `cmath.asin`/`cmath.atan` verified against CPython; `colorsys.ONE_*`;
+  `errno.errorcode` as the full 132-entry CPython table
+  (`Map<int, str>`); constructible `zlib.error`/`struct.error`/
+  `tomllib.TOMLDecodeError`/`zoneinfo.InvalidTZPathWarning` classes
+  (existing `ValueError` raises unchanged — documented);
+  `queue.ShutDown`; `io.SEEK_*`/`DEFAULT_BUFFER_SIZE`; exact
+  `keyword.iskeyword`/`issoftkeyword`/`softkwlist` spellings
+  (`softkwlist()` returns `[]` — SWPL has no soft keywords);
+  `secrets.choice<T>`/`compare_digest`/`DEFAULT_ENTROPY` (+
+  `compare_digest_bytes` for byte lists); `uuid.uuid3`/`uuid5`
+  (name-based, known-vector pinned); `stat.S_IMODE`/`S_IS*`/`filemode`;
+  `genericpath`/`posixpath`/`ntpath` `ALLOW_MISSING`/`lexists`/
+  `isjunction` (+ `ntpath.devnull="nul"`, `supports_unicode_filenames`);
+  `token.tok_name`/`EXACT_TOKEN_TYPES`/`ISEOF`/`ISTERMINAL`/
+  `ISNONTERMINAL`; `opcode.opmap`/`cmp_op`/`has*` tables;
+  `time.CLOCK_*`/`clock_gettime`/`clock_gettime_ns`/`clock_getres`/
+  `get_clock_info` (documented clock approximations); `quopri`
+  `MAXLINESIZE`/`EMPTYSTRING`/`ESCAPE`/`HEX`/`quote`/`unhex`/
+  `needsquoting`/`a2b_qp`/`b2a_qp` with CPython 76-column soft
+  wrapping; `glob.escape`/`translate` (CPython default port,
+  fuzz-verified against live CPython). `binascii.b2a_qp`/`a2b_qp`
+  keep their existing str-returning, no-wrap forms (documented
+  divergence, pinned — not silently redefined).
+- **CPython 3.14 parity harness gate**: `scripts/check_stdlib_parity.py
+  --strict` now covers all 122 stdlib modules and runs in
+  `scripts/check-all.sh` (with `BROWSER=/bin/true`; the harness also
+  patches CPython's `webbrowser` openers before importing `antigravity`,
+  which otherwise opens a browser page at import time). The namespace,
+  missing-modules, batch-4/5, and batch-6 probes plus the ten per-module
+  probes (calendar, colorsys, errno/stat, fnmatch, glob, ipaddress,
+  misc/operator/uuid/tempfile, shlex, struct, zlib) and the batch-7
+  probe are likewise wired into `check-all.sh` (check + build +
+  run-binary) — 18 stdlib probes gated in total.
 
 ### Changed
 
@@ -82,6 +130,15 @@ Post-0.1.0 hardening pass (to be included in the next tagged release;
   `await` and ternary expressions. Top-level `var` declarations remain
   legal (they are globals). Permanent regression matrix:
   `scripts/test-small-to-large.sh` (also run by `check-all.sh`).
+- **Qualified stdlib call colliding with a builtin name** (e.g.
+  `fileinput.input(files)` vs builtin `input()`): the direct-call lowering
+  now resolves a user `input` function ahead of the runtime ref (arity
+  differs), and the builtin-dispatch guard defers only for that
+  arity-incompatible collision. All other same-named stdlib wrappers
+  (`math.sqrt`/`abs`/`floor`/..., `statistics`) keep delegating to the
+  runtime intrinsic from their own bodies — a general user-first rule
+  made those wrappers recursive (stack-overflow segfault), which the
+  namespace probe now guards against.
 
 ### Changed
 

@@ -303,6 +303,27 @@ fn class_bases_from_ast(module: &Module) -> HashMap<String, String> {
         })
         .collect()
 }
+/// True when `name` is a builtin exception type or a user class whose
+/// base chain reaches one (e.g. `class MyError(ValueError)`). Such
+/// constructors accept arbitrary Python-style exception arguments
+/// (`MyError("msg", extra)`) even without an explicit `__init__`.
+fn is_exception_class(name: &str, bases: &HashMap<String, String>) -> bool {
+    if crate::stdlib::is_exception_type(name) {
+        return true;
+    }
+    let mut cur = bases.get(name).map(|s| s.as_str());
+    let mut guard = std::collections::HashSet::new();
+    while let Some(n) = cur {
+        if crate::stdlib::is_exception_type(n) {
+            return true;
+        }
+        if !guard.insert(n.to_string()) {
+            return false;
+        }
+        cur = bases.get(n).map(|s| s.as_str());
+    }
+    false
+}
 /// Direct base-class edges of every class in a typed module.
 fn class_bases_from_typed(module: &TypedModule) -> HashMap<String, String> {
     module
@@ -410,19 +431,17 @@ pub fn lower(module: &Module) -> TypedModule {
         }
     }
     /// Normalize a method AST before `lower_fn`: property setters get an
-    /// internal name, static/class methods drop their receiver parameter.
+    /// internal name, and a classmethod drops its implicit class receiver
+    /// parameter (whatever it is named, as in Python). A staticmethod has
+    /// no implicit receiver, so ALL of its parameters stay explicit --
+    /// even one that happens to be named `self`.
     fn transform_method(f: &Function) -> Function {
         let mut f = f.clone();
         if f.is_property_setter {
             f.name = format!("__swpl_set_{}", f.name);
         }
-        if f.is_static || f.is_classmethod {
-            if matches!(
-                f.params.first().map(|p| p.name.as_str()),
-                Some("self") | Some("cls") | Some("klass")
-            ) {
-                f.params.remove(0);
-            }
+        if f.is_classmethod && !f.params.is_empty() {
+            f.params.remove(0);
         }
         f
     }
@@ -835,7 +854,7 @@ pub fn lower(module: &Module) -> TypedModule {
                 match infer_expr(&expr, &mut env, ctx, &mut u) {
                     Ok(typed) => {
                         if i < f.defaults.len() {
-                            f.defaults[i] = Some(typed);
+                            f.defaults[i] = Some(resolve_expr_types(&typed, &u));
                         }
                     }
                     Err(e) => diags.push(format!("default of {}.{}: {e}", f.name, i)),
@@ -887,7 +906,8 @@ pub fn lower(module: &Module) -> TypedModule {
                             let declared = out.globals[index].ty.clone();
                             match unifier.unify(&declared, &typed.ty) {
                                 Ok(resolved) => {
-                                    out.globals[index].value = Some(typed);
+                                    out.globals[index].value =
+                                        Some(resolve_expr_types(&typed, &unifier));
                                     out.globals[index].ty = unifier.resolve(&resolved);
                                 }
                                 Err(error) => out
@@ -944,7 +964,7 @@ pub fn lower(module: &Module) -> TypedModule {
                     match unifier.unify(&declared, &typed.ty) {
                         Ok(resolved) => {
                             let field = &mut out.classes[class_index].fields[field_index];
-                            field.value = Some(typed);
+                            field.value = Some(resolve_expr_types(&typed, &unifier));
                             field.ty = unifier.resolve(&resolved);
                         }
                         Err(error) => out.diagnostics.push(format!(
@@ -995,7 +1015,7 @@ pub fn lower(module: &Module) -> TypedModule {
                         let declared = out.globals[gi].ty.clone();
                         match unifier.unify(&declared, &typed.ty) {
                             Ok(resolved) => {
-                                out.globals[gi].value = Some(typed.clone());
+                                out.globals[gi].value = Some(resolve_expr_types(&typed, &unifier));
                                 out.globals[gi].ty = unifier.resolve(&resolved);
                             }
                             Err(error) => out.diagnostics.push(format!(
@@ -1012,7 +1032,7 @@ pub fn lower(module: &Module) -> TypedModule {
                             .iter_mut()
                             .find(|f| f.name == source_field.name)
                         {
-                            sf.value = Some(typed);
+                            sf.value = Some(resolve_expr_types(&typed, &unifier));
                         }
                     }
                 }
@@ -1049,7 +1069,7 @@ pub fn lower(module: &Module) -> TypedModule {
                 env.extend(function.params.iter().cloned());
                 let mut unifier = Unifier::with_bases(&class_bases);
                 match infer_stmts(&source.body, &mut env, &ctx, &mut unifier) {
-                    Ok(body) => function.typed_body = body,
+                    Ok(body) => function.typed_body = resolve_stmt_types(&body, &unifier),
                     Err(e) => out.diagnostics.push(format!("{}: {e}", function.name)),
                 }
             }
@@ -1092,6 +1112,7 @@ pub fn lower(module: &Module) -> TypedModule {
                 let diag_name = format!("{}.{}", source_class.name, source_method.name);
                 match inferred {
                     Ok(body) => {
+                        let body = resolve_stmt_types(&body, &unifier);
                         if source_method.is_static || source_method.is_classmethod {
                             if let Some(function) = out.functions.iter_mut().find(|f| {
                                 f.static_class.as_deref() == Some(source_class.name.as_str())
@@ -1566,6 +1587,226 @@ fn primitive_method_rewrite(
                         vec![r, pos[0].clone(), start, end],
                     )))
                 }
+                "swapcase" => {
+                    if !pos.is_empty() || !kw.is_empty() {
+                        return Err("swapcase() takes no arguments".into());
+                    }
+                    Ok(Some(("str_swapcase".to_string(), vec![r])))
+                }
+                "center" | "ljust" | "rjust" => {
+                    check_no_unknown_kw(name, kw, &["width", "fillchar"])?;
+                    if pos.is_empty() || pos.len() > 2 {
+                        return Err(format!("{name}() requires a width argument"));
+                    }
+                    let width = pos
+                        .first()
+                        .cloned()
+                        .or_else(|| kw_value(kw, "width").cloned())
+                        .ok_or_else(|| format!("{name}() missing required width"))?;
+                    let fill = pos
+                        .get(1)
+                        .cloned()
+                        .or_else(|| kw_value(kw, "fillchar").cloned())
+                        .unwrap_or_else(|| swpl_literal_str(" "));
+                    let mode = match name {
+                        "ljust" => 0,
+                        "rjust" => 1,
+                        _ => 2,
+                    };
+                    Ok(Some((
+                        "str_justify".to_string(),
+                        vec![r, width, fill, swpl_literal_int(mode)],
+                    )))
+                }
+                "zfill" => {
+                    check_no_unknown_kw(name, kw, &["width"])?;
+                    if pos.is_empty() || pos.len() > 1 {
+                        return Err("zfill() requires a width argument".into());
+                    }
+                    let width = pos
+                        .first()
+                        .cloned()
+                        .or_else(|| kw_value(kw, "width").cloned())
+                        .ok_or_else(|| "zfill() missing required width".to_string())?;
+                    Ok(Some((
+                        "str_justify".to_string(),
+                        vec![r, width, swpl_literal_str(""), swpl_literal_int(3)],
+                    )))
+                }
+                "expandtabs" => {
+                    check_no_unknown_kw(name, kw, &["tabsize"])?;
+                    if pos.len() > 1 {
+                        return Err("expandtabs() takes at most one argument".into());
+                    }
+                    let tabsize = pos
+                        .first()
+                        .cloned()
+                        .or_else(|| kw_value(kw, "tabsize").cloned())
+                        .unwrap_or_else(|| swpl_literal_int(8));
+                    Ok(Some(("str_expandtabs".to_string(), vec![r, tabsize])))
+                }
+                "isalnum" | "isalpha" | "isascii" | "isdecimal" | "isdigit" | "isidentifier"
+                | "islower" | "isnumeric" | "isprintable" | "isspace" | "istitle" | "isupper" => {
+                    if !pos.is_empty() || !kw.is_empty() {
+                        return Err(format!("{name}() takes no arguments"));
+                    }
+                    let code = match name {
+                        "isalnum" => 0,
+                        "isalpha" => 1,
+                        "isascii" => 2,
+                        "isdecimal" => 3,
+                        "isdigit" => 4,
+                        "isidentifier" => 5,
+                        "islower" => 6,
+                        "isnumeric" => 7,
+                        "isprintable" => 8,
+                        "isspace" => 9,
+                        "istitle" => 10,
+                        _ => 11,
+                    };
+                    Ok(Some((
+                        "str_pred".to_string(),
+                        vec![r, swpl_literal_int(code)],
+                    )))
+                }
+                "partition" | "rpartition" => {
+                    if pos.len() != 1 || !kw.is_empty() {
+                        return Err(format!("{name}() takes exactly one argument"));
+                    }
+                    let reverse = if name == "rpartition" { 1 } else { 0 };
+                    Ok(Some((
+                        format!("str_{name}"),
+                        vec![r, pos[0].clone(), swpl_literal_int(reverse)],
+                    )))
+                }
+                "encode" => {
+                    check_no_unknown_kw(name, kw, &["encoding", "errors"])?;
+                    if pos.len() > 2 {
+                        return Err("encode() takes at most two arguments".into());
+                    }
+                    let enc = pos.first().or_else(|| kw_value(kw, "encoding"));
+                    if let Some(e) = enc {
+                        if let TypedExprKind::Literal(crate::ast::Literal::Str(s)) = &e.kind {
+                            let norm: String = s
+                                .chars()
+                                .filter(|c| *c != '_' && *c != '-')
+                                .collect::<String>()
+                                .to_lowercase();
+                            if norm != "utf8" && norm != "ascii" {
+                                return Err(format!(
+                                    "encode() encoding '{s}' is not supported (utf-8 only)"
+                                ));
+                            }
+                        }
+                    }
+                    Ok(Some(("str_to_bytes".to_string(), vec![r])))
+                }
+                "translate" => {
+                    if pos.len() != 1 || !kw.is_empty() {
+                        return Err("translate() takes exactly one argument".into());
+                    }
+                    // Runtime mode from the translation map's value type:
+                    // 0 = int codepoints, 2 = str replacements, 3 = any
+                    // (unboxed per-entry: int/str/None), 4 = bool-ish ints.
+                    let mode = match &pos[0].ty {
+                        Type::Map(_, v) => match **v {
+                            Type::Int => 0,
+                            Type::Str => 2,
+                            Type::Bool => 4,
+                            Type::Any | Type::Var(_) => 3,
+                            Type::None => 3,
+                            _ => {
+                                return Err(
+                                    "translate() table values must be int, str, or None".into()
+                                )
+                            }
+                        },
+                        Type::Any | Type::Var(_) => 3,
+                        _ => return Err("translate() expects a mapping argument".into()),
+                    };
+                    Ok(Some((
+                        "str_translate".to_string(),
+                        vec![r, pos[0].clone(), swpl_literal_int(mode)],
+                    )))
+                }
+                "maketrans" => {
+                    if !kw.is_empty() {
+                        return Err("maketrans() takes no keyword arguments".into());
+                    }
+                    if pos.len() == 1 && matches!(pos[0].ty, Type::Map(_, _)) {
+                        let (kt, vt) = match &pos[0].ty {
+                            Type::Map(k, v) => ((**k).clone(), (**v).clone()),
+                            _ => (Type::Any, Type::Any),
+                        };
+                        if matches!(kt, Type::Str) {
+                            return Err(
+                                "maketrans() mapping keys must be int codepoints in SWPL (str keys are not supported)"
+                                    .into(),
+                            );
+                        }
+                        // Mode 3 unboxes `any` keys/values (int/str/None);
+                        // otherwise the value mode mirrors elem_mode.
+                        let mode = if matches!(kt, Type::Any | Type::Var(_))
+                            || matches!(vt, Type::Any | Type::Var(_))
+                        {
+                            3
+                        } else {
+                            match vt {
+                                Type::Float => 1,
+                                Type::Str => 2,
+                                Type::Bool => 4,
+                                _ => 0,
+                            }
+                        };
+                        return Ok(Some((
+                            "str_maketrans_map".to_string(),
+                            vec![pos[0].clone(), swpl_literal_int(mode)],
+                        )));
+                    }
+                    if pos.len() < 2 || pos.len() > 3 {
+                        return Err(
+                            "maketrans() takes two or three string arguments, or one mapping"
+                                .into(),
+                        );
+                    }
+                    let del = pos.get(2).cloned().unwrap_or_else(|| swpl_literal_str(""));
+                    Ok(Some((
+                        "str_maketrans".to_string(),
+                        vec![pos[0].clone(), pos[1].clone(), del],
+                    )))
+                }
+                "format_map" => {
+                    if pos.len() != 1 || !kw.is_empty() {
+                        return Err("format_map() takes exactly one argument".into());
+                    }
+                    let value_mode = match &pos[0].ty {
+                        Type::Map(k, v) => {
+                            if !matches!(**k, Type::Str | Type::Any | Type::Var(_)) {
+                                return Err("format_map() requires a mapping with str keys".into());
+                            }
+                            match **v {
+                                Type::Int => 0,
+                                Type::Float => 1,
+                                Type::Str => 2,
+                                Type::Bool => 4,
+                                Type::Any | Type::Var(_) => 3,
+                                Type::None => 3,
+                                _ => {
+                                    return Err(format!(
+                                        "format_map() values of type {:?} are not supported",
+                                        pos[0].ty
+                                    ))
+                                }
+                            }
+                        }
+                        Type::Any | Type::Var(_) => 3,
+                        _ => return Err("format_map() expects a mapping argument".into()),
+                    };
+                    Ok(Some((
+                        "str_format_map".to_string(),
+                        vec![r, pos[0].clone(), swpl_literal_int(value_mode)],
+                    )))
+                }
                 "format" => {
                     let mut bound = vec![r];
                     bound.extend(pos.iter().cloned());
@@ -1675,10 +1916,208 @@ fn primitive_method_rewrite(
                     }
                     Ok(Some(("list_reverse_inplace".to_string(), vec![r])))
                 }
+                "decode" => {
+                    check_no_unknown_kw(name, kw, &["encoding", "errors"])?;
+                    if pos.len() > 2 {
+                        return Err("decode() takes at most two arguments".into());
+                    }
+                    if !matches!(elem, Type::Int | Type::Any | Type::Var(_)) {
+                        return Err("decode() expects a List<int> of byte values".into());
+                    }
+                    let enc = pos.first().or_else(|| kw_value(kw, "encoding"));
+                    if let Some(e) = enc {
+                        if let TypedExprKind::Literal(crate::ast::Literal::Str(s)) = &e.kind {
+                            let norm: String = s
+                                .chars()
+                                .filter(|c| *c != '_' && *c != '-')
+                                .collect::<String>()
+                                .to_lowercase();
+                            if norm != "utf8" && norm != "ascii" {
+                                return Err(format!(
+                                    "decode() encoding '{s}' is not supported (utf-8 only)"
+                                ));
+                            }
+                        }
+                    }
+                    Ok(Some(("bytes_to_str".to_string(), vec![r])))
+                }
                 _ => {
                     let _ = elem;
                     Ok(None)
                 }
+            }
+        }
+        Type::Map(kt, vt) => {
+            let (kt, vt) = ((**kt).clone(), (**vt).clone());
+            // SWPL has no None-valued dict.get default; a missing key
+            // without an explicit default yields the value type's zero
+            // value (empty list/map for collection values).
+            let zero_value = |vt: &Type| -> TypedExpr {
+                match vt {
+                    Type::Float => TypedExpr {
+                        ty: Type::Float,
+                        kind: TypedExprKind::Literal(crate::ast::Literal::Float(0.0)),
+                    },
+                    Type::Bool => swpl_literal_bool(false),
+                    Type::Str => swpl_literal_str(""),
+                    Type::List(e) => TypedExpr {
+                        ty: Type::List(e.clone()),
+                        kind: TypedExprKind::List(Vec::new()),
+                    },
+                    Type::Map(k, v) => TypedExpr {
+                        ty: Type::Map(k.clone(), v.clone()),
+                        kind: TypedExprKind::Map(Vec::new()),
+                    },
+                    Type::None => TypedExpr {
+                        ty: Type::None,
+                        kind: TypedExprKind::Literal(crate::ast::Literal::None),
+                    },
+                    _ => swpl_literal_int(0),
+                }
+            };
+            let elem_mode = |t: &Type| -> i64 {
+                match t {
+                    Type::Float => 1,
+                    Type::Str => 2,
+                    Type::Any | Type::Var(_) => 3,
+                    Type::Bool => 4,
+                    _ => 0,
+                }
+            };
+            match name {
+                "get" | "pop" | "setdefault" => {
+                    check_no_unknown_kw(name, kw, &["key", "default"])?;
+                    if pos.is_empty() || pos.len() > 2 {
+                        return Err(format!("{name}() takes one or two arguments"));
+                    }
+                    let key = pos
+                        .first()
+                        .cloned()
+                        .or_else(|| kw_value(kw, "key").cloned())
+                        .ok_or_else(|| format!("{name}() missing required key"))?;
+                    let default = if pos.len() > 1 {
+                        pos[1].clone()
+                    } else if let Some(d) = kw_value(kw, "default") {
+                        d.clone()
+                    } else if name == "setdefault" {
+                        zero_value(&vt)
+                    } else {
+                        zero_value(&vt)
+                    };
+                    // String-keyed maps need the `_str` runtime variant
+                    // (content-equality key lookup); fall back to the key
+                    // argument's type for `any`-keyed receivers.
+                    let str_key = matches!(kt, Type::Str) || matches!(key.ty, Type::Str);
+                    let builtin = match name {
+                        "get" => {
+                            if str_key {
+                                "map_get_or_str"
+                            } else {
+                                "map_get_or"
+                            }
+                        }
+                        "pop" => {
+                            if str_key {
+                                "map_pop_or_str"
+                            } else {
+                                "map_pop_or"
+                            }
+                        }
+                        _ => {
+                            if str_key {
+                                "map_setdefault_str"
+                            } else {
+                                "map_setdefault"
+                            }
+                        }
+                    };
+                    Ok(Some((builtin.to_string(), vec![r, key, default])))
+                }
+                "clear" => {
+                    if !pos.is_empty() || !kw.is_empty() {
+                        return Err("clear() takes no arguments".into());
+                    }
+                    Ok(Some(("map_clear".to_string(), vec![r])))
+                }
+                "copy" => {
+                    if !pos.is_empty() || !kw.is_empty() {
+                        return Err("copy() takes no arguments".into());
+                    }
+                    Ok(Some(("map_copy".to_string(), vec![r])))
+                }
+                "keys" => {
+                    if !pos.is_empty() || !kw.is_empty() {
+                        return Err("keys() takes no arguments".into());
+                    }
+                    Ok(Some(("map_keys".to_string(), vec![r])))
+                }
+                "values" => {
+                    if !pos.is_empty() || !kw.is_empty() {
+                        return Err("values() takes no arguments".into());
+                    }
+                    Ok(Some(("map_values".to_string(), vec![r])))
+                }
+                "items" => {
+                    if !pos.is_empty() || !kw.is_empty() {
+                        return Err("items() takes no arguments".into());
+                    }
+                    Ok(Some((
+                        "map_items".to_string(),
+                        vec![
+                            r,
+                            swpl_literal_int(elem_mode(&kt)),
+                            swpl_literal_int(elem_mode(&vt)),
+                        ],
+                    )))
+                }
+                "popitem" => {
+                    if !pos.is_empty() || !kw.is_empty() {
+                        return Err("popitem() takes no arguments".into());
+                    }
+                    Ok(Some((
+                        "map_popitem".to_string(),
+                        vec![
+                            r,
+                            swpl_literal_int(elem_mode(&kt)),
+                            swpl_literal_int(elem_mode(&vt)),
+                        ],
+                    )))
+                }
+                "fromkeys" => {
+                    // Classmethod-style: the receiver map is ignored, like
+                    // CPython's `{}.fromkeys(keys, value)`.
+                    check_no_unknown_kw(name, kw, &["iterable", "value"])?;
+                    if pos.is_empty() || pos.len() > 2 {
+                        return Err("fromkeys() takes one or two arguments".into());
+                    }
+                    let keys = pos
+                        .first()
+                        .cloned()
+                        .or_else(|| kw_value(kw, "iterable").cloned())
+                        .ok_or_else(|| "fromkeys() missing required iterable".to_string())?;
+                    let value = if pos.len() > 1 {
+                        pos[1].clone()
+                    } else if let Some(v) = kw_value(kw, "value") {
+                        v.clone()
+                    } else {
+                        zero_value(&vt)
+                    };
+                    let key_mode = match &keys.ty {
+                        Type::List(e) => elem_mode(e),
+                        Type::Any | Type::Var(_) => 3,
+                        _ => {
+                            return Err(
+                                "fromkeys() expects a list of keys (SWPL has no arbitrary iterables here)"
+                                    .into(),
+                            )
+                        }
+                    };
+                    Ok(Some((
+                        "map_fromkeys".to_string(),
+                        vec![keys, value, swpl_literal_int(key_mode)],
+                    )))
+                }
+                _ => Ok(None),
             }
         }
         _ => Ok(None),
@@ -1878,7 +2317,31 @@ fn infer_builtin_call(
             unifier,
         ),
         "str_upper" | "str_lower" | "str_title" | "str_capitalize" | "str_strip" | "str_lstrip"
-        | "str_rstrip" => simple(vec![str_type()], str_type(), unifier),
+        | "str_rstrip" | "str_swapcase" => simple(vec![str_type()], str_type(), unifier),
+        "str_justify" => simple(
+            vec![str_type(), int_type(), str_type(), int_type()],
+            str_type(),
+            unifier,
+        ),
+        "str_expandtabs" => simple(vec![str_type(), int_type()], str_type(), unifier),
+        "str_pred" => simple(vec![str_type(), int_type()], bool_type(), unifier),
+        "str_partition" | "str_rpartition" => simple(
+            vec![str_type(), str_type(), int_type()],
+            T::List(Box::new(str_type())),
+            unifier,
+        ),
+        "str_translate" => simple(vec![str_type(), T::Any, int_type()], str_type(), unifier),
+        "str_maketrans" => simple(
+            vec![str_type(), str_type(), str_type()],
+            T::Map(Box::new(int_type()), Box::new(T::Any)),
+            unifier,
+        ),
+        "str_maketrans_map" => simple(
+            vec![T::Any, int_type()],
+            T::Map(Box::new(int_type()), Box::new(T::Any)),
+            unifier,
+        ),
+        "str_format_map" => simple(vec![str_type(), T::Any, int_type()], str_type(), unifier),
         "str_strip_chars" | "str_lstrip_chars" | "str_rstrip_chars" => {
             simple(vec![str_type(), str_type()], str_type(), unifier)
         }
@@ -2367,6 +2830,85 @@ fn infer_builtin_call(
             )
         }
         "map_update" => Err("builtin 'map_update' expects two arguments".into()),
+        "map_get_or" | "map_get_or_str" | "map_pop_or" | "map_pop_or_str" | "map_setdefault"
+        | "map_setdefault_str"
+            if args.len() == 3 =>
+        {
+            let resolved = unifier.resolve(&args[0].ty);
+            match &resolved {
+                T::Map(key_type, value_type) => {
+                    unifier.unify(key_type, &args[1].ty)?;
+                    Ok(Some((**value_type).clone()))
+                }
+                T::Any | T::Var(_) => Ok(Some(T::Any)),
+                _ => Err(format!("builtin '{name}' expects a map")),
+            }
+        }
+        "map_get_or" | "map_get_or_str" | "map_pop_or" | "map_pop_or_str" | "map_setdefault"
+        | "map_setdefault_str" => Err(format!("builtin '{name}' expects three arguments")),
+        "map_clear" if args.len() == 1 => {
+            let item = unifier.fresh();
+            let item2 = unifier.fresh();
+            simple(
+                vec![T::Map(Box::new(item), Box::new(item2))],
+                void_type(),
+                unifier,
+            )
+        }
+        "map_clear" => Err("builtin 'map_clear' expects one argument".into()),
+        "map_copy" if args.len() == 1 => {
+            let arg = unifier.resolve(&args[0].ty);
+            match &arg {
+                T::Map(_, _) => Ok(Some(arg.clone())),
+                T::Any | T::Var(_) => Ok(Some(T::Any)),
+                _ => Err("builtin 'map_copy' expects a map".into()),
+            }
+        }
+        "map_copy" => Err("builtin 'map_copy' expects one argument".into()),
+        "map_keys" if args.len() == 1 => {
+            let arg = unifier.resolve(&args[0].ty);
+            match &arg {
+                T::Map(k, _) => Ok(Some(T::List(k.clone()))),
+                T::Any | T::Var(_) => Ok(Some(T::List(Box::new(T::Any)))),
+                _ => Err("builtin 'map_keys' expects a map".into()),
+            }
+        }
+        "map_keys" => Err("builtin 'map_keys' expects one argument".into()),
+        "map_values" if args.len() == 1 => {
+            let arg = unifier.resolve(&args[0].ty);
+            match &arg {
+                T::Map(_, v) => Ok(Some(T::List(v.clone()))),
+                T::Any | T::Var(_) => Ok(Some(T::List(Box::new(T::Any)))),
+                _ => Err("builtin 'map_values' expects a map".into()),
+            }
+        }
+        "map_values" => Err("builtin 'map_values' expects one argument".into()),
+        "map_items" | "map_popitem" if args.len() == 3 => {
+            let arg = unifier.resolve(&args[0].ty);
+            // items() is a list of [key, value] pair lists (SWPL has no
+            // tuples); popitem() is a single pair list.
+            let result = if name == "map_items" {
+                T::List(Box::new(T::List(Box::new(T::Any))))
+            } else {
+                T::List(Box::new(T::Any))
+            };
+            match &arg {
+                T::Map(_, _) => Ok(Some(result)),
+                T::Any | T::Var(_) => Ok(Some(result)),
+                _ => Err(format!("builtin '{name}' expects a map")),
+            }
+        }
+        "map_items" | "map_popitem" => Err(format!("builtin '{name}' expects three arguments")),
+        "map_fromkeys" if args.len() == 3 => {
+            let arg = unifier.resolve(&args[0].ty);
+            let value_ty = unifier.resolve(&args[1].ty);
+            match &arg {
+                T::List(e) => Ok(Some(T::Map(e.clone(), Box::new(value_ty)))),
+                T::Any | T::Var(_) => Ok(Some(T::Map(Box::new(T::Any), Box::new(value_ty)))),
+                _ => Err("builtin 'map_fromkeys' expects a list of keys".into()),
+            }
+        }
+        "map_fromkeys" => Err("builtin 'map_fromkeys' expects three arguments".into()),
         "map_set" | "map_set_str" if args.len() == 3 => {
             let key_type = if name == "map_set" {
                 int_type()
@@ -3239,6 +3781,22 @@ fn infer_expr(
             callee,
             args,
             kwargs,
+        } if matches!(callee.as_ref(), Name(name) if name == "super")
+            && args.is_empty()
+            && kwargs.is_empty()
+            && env.contains_key("super") =>
+        {
+            // Python spelling `super().method(...)`: `super` here is the
+            // enclosing method's base-class view of the receiver, rewritten
+            // to the plain `super` name the SWPL spelling `super.method(...)`
+            // already lowers with (codegen dispatches it via try_super_call).
+            let t = env.get("super").cloned().unwrap_or(Type::Any);
+            (t, TypedExprKind::Name("super".to_string()))
+        }
+        Call {
+            callee,
+            args,
+            kwargs,
         } => {
             let c = infer_expr(callee, env, ctx, u)?;
             let mut pos: Vec<TypedExpr> = Vec::new();
@@ -3324,7 +3882,7 @@ fn infer_expr(
                                 "constructor '{n}' called with incompatible arguments"
                             ));
                         }
-                    } else if !pos.is_empty() || !kw.is_empty() {
+                    } else if (!pos.is_empty() || !kw.is_empty()) && !is_exception_class(n, bases) {
                         return Err(format!("class constructor '{n}' expects no arguments"));
                     }
                     result_ty = Type::Class(n.clone());
@@ -3450,7 +4008,7 @@ fn infer_expr(
                 if !resolved {
                     if let (Some(recv), Some(rty)) = (&recv_typed, &recv_ty_opt) {
                         let rty_resolved = u.resolve(rty);
-                        if matches!(rty_resolved, Type::Str | Type::List(_)) {
+                        if matches!(rty_resolved, Type::Str | Type::List(_) | Type::Map(_, _)) {
                             if let Some((builtin, marg)) =
                                 primitive_method_rewrite(name, recv, &rty_resolved, &pos, &kw)?
                             {
@@ -4109,6 +4667,140 @@ fn substitute_stmts(body: &[TypedStmt], map: &HashMap<String, Type>) -> Vec<Type
                 finally_body: substitute_stmts(finally_body, map),
             },
             TypedStmt::Raise(x) => TypedStmt::Raise(x.as_ref().map(|x| substitute_expr(x, map))),
+        })
+        .collect()
+}
+
+/// Apply the final unifier substitutions to every type snapshot stored in a
+/// typed body. Inference records types as they are known mid-pass (fresh
+/// `Type::Var` placeholders for not-yet-bound results, e.g. the element type
+/// returned by `list_pop`/`xs.pop()`); without this sweep those snapshots
+/// keep unresolved variables even though the unifier has since bound them,
+/// and `validate_native_hir` rightly rejects them. Unbound variables are
+/// left untouched so the validator still reports genuinely ambiguous code.
+fn resolve_expr_types(expr: &TypedExpr, u: &Unifier) -> TypedExpr {
+    let kind = match &expr.kind {
+        TypedExprKind::Literal(x) => TypedExprKind::Literal(x.clone()),
+        TypedExprKind::Name(x) => TypedExprKind::Name(x.clone()),
+        TypedExprKind::List(xs) => {
+            TypedExprKind::List(xs.iter().map(|x| resolve_expr_types(x, u)).collect())
+        }
+        TypedExprKind::Map(xs) => TypedExprKind::Map(
+            xs.iter()
+                .map(|(k, v)| (resolve_expr_types(k, u), resolve_expr_types(v, u)))
+                .collect(),
+        ),
+        TypedExprKind::Unary { op, value } => TypedExprKind::Unary {
+            op: op.clone(),
+            value: Box::new(resolve_expr_types(value, u)),
+        },
+        TypedExprKind::Binary { op, left, right } => TypedExprKind::Binary {
+            op: op.clone(),
+            left: Box::new(resolve_expr_types(left, u)),
+            right: Box::new(resolve_expr_types(right, u)),
+        },
+        TypedExprKind::Call { callee, args } => TypedExprKind::Call {
+            callee: Box::new(resolve_expr_types(callee, u)),
+            args: args.iter().map(|x| resolve_expr_types(x, u)).collect(),
+        },
+        TypedExprKind::Member { object, name } => TypedExprKind::Member {
+            object: Box::new(resolve_expr_types(object, u)),
+            name: name.clone(),
+        },
+        TypedExprKind::Index { object, index } => TypedExprKind::Index {
+            object: Box::new(resolve_expr_types(object, u)),
+            index: Box::new(resolve_expr_types(index, u)),
+        },
+        TypedExprKind::Range {
+            start,
+            end,
+            inclusive,
+        } => TypedExprKind::Range {
+            start: Box::new(resolve_expr_types(start, u)),
+            end: Box::new(resolve_expr_types(end, u)),
+            inclusive: *inclusive,
+        },
+        TypedExprKind::Assign { target, op, value } => TypedExprKind::Assign {
+            target: Box::new(resolve_expr_types(target, u)),
+            op: op.clone(),
+            value: Box::new(resolve_expr_types(value, u)),
+        },
+        TypedExprKind::Await(value) => TypedExprKind::Await(Box::new(resolve_expr_types(value, u))),
+        TypedExprKind::Ternary {
+            then_expr,
+            condition,
+            else_expr,
+        } => TypedExprKind::Ternary {
+            then_expr: Box::new(resolve_expr_types(then_expr, u)),
+            condition: Box::new(resolve_expr_types(condition, u)),
+            else_expr: Box::new(resolve_expr_types(else_expr, u)),
+        },
+    };
+    TypedExpr {
+        ty: u.resolve(&expr.ty),
+        kind,
+    }
+}
+fn resolve_stmt_types(body: &[TypedStmt], u: &Unifier) -> Vec<TypedStmt> {
+    body.iter()
+        .map(|s| match s {
+            TypedStmt::Var {
+                name,
+                ty,
+                mutable,
+                value,
+            } => TypedStmt::Var {
+                name: name.clone(),
+                ty: u.resolve(ty),
+                mutable: *mutable,
+                value: value.as_ref().map(|x| resolve_expr_types(x, u)),
+            },
+            TypedStmt::Expr(x) => TypedStmt::Expr(resolve_expr_types(x, u)),
+            TypedStmt::Return(x) => TypedStmt::Return(x.as_ref().map(|x| resolve_expr_types(x, u))),
+            TypedStmt::If {
+                condition,
+                then_body,
+                else_body,
+            } => TypedStmt::If {
+                condition: resolve_expr_types(condition, u),
+                then_body: resolve_stmt_types(then_body, u),
+                else_body: resolve_stmt_types(else_body, u),
+            },
+            TypedStmt::While { condition, body } => TypedStmt::While {
+                condition: resolve_expr_types(condition, u),
+                body: resolve_stmt_types(body, u),
+            },
+            TypedStmt::For {
+                name,
+                iterable,
+                body,
+            } => TypedStmt::For {
+                name: name.clone(),
+                iterable: resolve_expr_types(iterable, u),
+                body: resolve_stmt_types(body, u),
+            },
+            TypedStmt::Block(body) => TypedStmt::Block(resolve_stmt_types(body, u)),
+            TypedStmt::Break => TypedStmt::Break,
+            TypedStmt::Continue => TypedStmt::Continue,
+            TypedStmt::Try {
+                body,
+                handlers,
+                else_body,
+                finally_body,
+            } => TypedStmt::Try {
+                body: resolve_stmt_types(body, u),
+                handlers: handlers
+                    .iter()
+                    .map(|h| TypedExceptHandler {
+                        ty: h.ty.as_ref().map(|t| u.resolve(t)),
+                        name: h.name.clone(),
+                        body: resolve_stmt_types(&h.body, u),
+                    })
+                    .collect(),
+                else_body: resolve_stmt_types(else_body, u),
+                finally_body: resolve_stmt_types(finally_body, u),
+            },
+            TypedStmt::Raise(x) => TypedStmt::Raise(x.as_ref().map(|x| resolve_expr_types(x, u))),
         })
         .collect()
 }

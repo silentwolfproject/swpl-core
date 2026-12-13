@@ -1,0 +1,54 @@
+# DBM-style key/value store (subset), modeled on Python's `dbm`.
+# Documented divergences: storage is an in-memory Map<str,str> -- no
+# on-disk dbm file format is read or written (whichdb always returns ""),
+# and missing keys return "" instead of raising KeyError. Keys/values
+# are strings only.
+
+class error {
+    var _message: str;
+    fn __init__(self, message: str = "") { self._message = message; }
+    fn message(self) -> str { return self._message; }
+}
+
+class Dbm {
+    var _path: str;
+    var _map: Map<str, str>;
+
+    fn __init__(self, path: str = "") {
+        self._path = path;
+        var m: Map<str, str> = {};
+        self._map = m;
+    }
+
+    fn path(self) -> str { return self._path; }
+
+    fn get(self, key: str) -> str {
+        if map_contains_str(self._map, key) { return self._map[key]; }
+        return "";
+    }
+
+    fn set(self, key: str, value: str) -> bool {
+        self._map[key] = value;
+        return true;
+    }
+
+    fn contains(self, key: str) -> bool { return map_contains_str(self._map, key); }
+
+    fn keys(self) -> List<str> {
+        var out: List<str> = [];
+        for key in self._map { list_append(out, key); }
+        return out;
+    }
+
+    fn close(self) -> bool { return true; }
+
+    fn __enter__(self) -> Dbm { return self; }
+
+    fn __exit__(self, exc_type: str = "", exc_value: str = "", traceback_text: str = "") -> bool {
+        return false;
+    }
+}
+
+fn open(path: str, flag: str = "c", mode: int = 420) -> Dbm { return Dbm(path); }
+
+fn whichdb(path: str) -> str { return ""; }

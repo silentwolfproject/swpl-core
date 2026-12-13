@@ -1,0 +1,39 @@
+# Exit callbacks, modeled on Python's `atexit` module.
+# Documented divergence: SWPL has no first-class callable values, so
+# callbacks are registered by NAME (str). `register` stores the name and
+# returns it (CPython returns the callable); `run_all` reports how many
+# names were registered and clears the registry without invoking them --
+# there is no SWPL function-value mechanism to invoke by name.
+
+var _registry: List<str> = [];
+
+fn register(name: str) -> str {
+    list_append(_registry, name);
+    return name;
+}
+
+fn unregister(name: str) -> bool {
+    var kept: List<str> = [];
+    var found: bool = false;
+    var i: int = 0;
+    while i < len(_registry) {
+        if _registry[i] == name {
+            found = true;
+        } else {
+            list_append(kept, _registry[i]);
+        }
+        i += 1;
+    }
+    _registry = kept;
+    return found;
+}
+
+fn run_all() -> int {
+    var count: int = len(_registry);
+    _registry = [];
+    return count;
+}
+
+fn registered_count() -> int {
+    return len(_registry);
+}

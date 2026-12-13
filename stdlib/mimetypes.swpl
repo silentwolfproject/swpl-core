@@ -1,0 +1,133 @@
+# MIME type guessing, modeled on Python's `mimetypes` module over
+# a fixed subset of extensions.
+#
+# Adaptation rules (the stdlib-wide convention):
+# - Python's `guess_type(filename)` returns a tuple
+#   `(type, encoding)` where either part may be None. SWPL has no
+#   tuples, so `guess_type(filename) -> str` returns the type alone
+#   and "" when the type is unknown (Python's None). The encoding
+#   half is not reported, with one exception documented below.
+# - Only the filename's final extension counts (basename only:
+#   directories are ignored) and matching is case-insensitive, as
+#   in CPython. A leading-dot name such as ".html" has no
+#   extension, matching CPython's `os.path.splitext` behaviour.
+# - The table below was verified against CPython 3.14's
+#   `mimetypes.guess_type` for every listed extension.
+#
+# Divergences from CPython, deliberately:
+# - Subset table: only the extensions listed here are known;
+#   everything else is "" (CPython knows hundreds more, and its
+#   table also varies with the host system's mime.types files --
+#   SWPL's subset is fixed and host-independent).
+# - `.gz` alone: CPython reports type None with encoding "gzip"
+#   (`.gz` is an *encoding* suffix there, which is also why
+#   `x.tar.gz` reports type `application/x-tar`). Since this API
+#   returns a single type string, `.gz` surfaces the conventional
+#   `application/gzip`, and `.tar.gz` is special-cased to
+#   `application/x-tar` before the `.gz` rule, matching CPython's
+#   type for that compound name.
+# - `.rs` maps to `application/rls-services+xml`, exactly what
+#   CPython 3.14 reports (its legacy table entry), not the
+#   `text/rustscript` some other tables use.
+
+fn _mimetypes_lower_ascii(text: str) -> str {
+    var out: str = "";
+    var i: int = 0;
+    while i < len(text) {
+        var code: int = ord(text[i]);
+        if code >= 65 && code <= 90 {
+            out += chr(code + 32);
+        } else {
+            out += text[i];
+        }
+        i += 1;
+    }
+    return out;
+}
+
+fn _mimetypes_basename(raw: str) -> str {
+    var start: int = 0;
+    var i: int = 0;
+    while i < len(raw) {
+        if raw[i] == "/" {
+            start = i + 1;
+        }
+        i += 1;
+    }
+    var out: str = "";
+    var j: int = start;
+    while j < len(raw) {
+        out += raw[j];
+        j += 1;
+    }
+    return out;
+}
+
+# Extension including the dot, lower-cased, or "" when the basename
+# has no extension (no dot, or a dot only in first position).
+fn _mimetypes_extension(filename: str) -> str {
+    var base: str = _mimetypes_lower_ascii(_mimetypes_basename(filename));
+    var dot: int = -1;
+    var i: int = 0;
+    while i < len(base) {
+        if base[i] == "." {
+            dot = i;
+        }
+        i += 1;
+    }
+    if dot <= 0 {
+        return "";
+    }
+    var out: str = "";
+    var j: int = dot;
+    while j < len(base) {
+        out += base[j];
+        j += 1;
+    }
+    return out;
+}
+
+fn guess_type(filename: str) -> str {
+    var ext: str = _mimetypes_extension(filename);
+    var lower_base: str = _mimetypes_lower_ascii(_mimetypes_basename(filename));
+    if len(lower_base) > 7 && str_ends_with(lower_base, ".tar.gz") {
+        return "application/x-tar";
+    }
+    if filename == "" || ext == "" {
+        return "";
+    }
+    if ext == ".html" { return "text/html"; }
+    if ext == ".htm" { return "text/html"; }
+    if ext == ".css" { return "text/css"; }
+    if ext == ".js" { return "text/javascript"; }
+    if ext == ".mjs" { return "text/javascript"; }
+    if ext == ".json" { return "application/json"; }
+    if ext == ".txt" { return "text/plain"; }
+    if ext == ".md" { return "text/markdown"; }
+    if ext == ".png" { return "image/png"; }
+    if ext == ".jpg" { return "image/jpeg"; }
+    if ext == ".jpeg" { return "image/jpeg"; }
+    if ext == ".gif" { return "image/gif"; }
+    if ext == ".svg" { return "image/svg+xml"; }
+    if ext == ".pdf" { return "application/pdf"; }
+    if ext == ".zip" { return "application/zip"; }
+    if ext == ".gz" { return "application/gzip"; }
+    if ext == ".tar" { return "application/x-tar"; }
+    if ext == ".mp3" { return "audio/mpeg"; }
+    if ext == ".mp4" { return "video/mp4"; }
+    if ext == ".wav" { return "audio/x-wav"; }
+    if ext == ".ogg" { return "audio/ogg"; }
+    if ext == ".webm" { return "video/webm"; }
+    if ext == ".xml" { return "text/xml"; }
+    if ext == ".csv" { return "text/csv"; }
+    if ext == ".py" { return "text/x-python"; }
+    if ext == ".rs" { return "application/rls-services+xml"; }
+    if ext == ".c" { return "text/plain"; }
+    if ext == ".h" { return "text/plain"; }
+    if ext == ".wasm" { return "application/wasm"; }
+    if ext == ".ico" { return "image/vnd.microsoft.icon"; }
+    if ext == ".ttf" { return "font/ttf"; }
+    if ext == ".woff" { return "font/woff"; }
+    if ext == ".woff2" { return "font/woff2"; }
+    return "";
+}

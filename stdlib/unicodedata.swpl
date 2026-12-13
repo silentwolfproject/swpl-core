@@ -1,0 +1,101 @@
+# Unicode character properties (ASCII subset), modeled on Python's
+# `unicodedata`. Name/category/mirrored tables for printable ASCII
+# (code points 32-126) are generated from CPython's own unicodedata.
+# Documented divergences: characters outside printable ASCII report
+# category "Cn", bidirectional "", combining 0; normalize() returns the
+# input unchanged (ASCII text is already in all normalization forms);
+# digit()/decimal()/numeric() accept ASCII digits only (plus the
+# *_or variants taking a default). Missing names raise ValueError like
+# CPython (which also tolerates an explicit default argument).
+
+var _names: Map<str, str> = {" ": "SPACE", "!": "EXCLAMATION MARK", "\"": "QUOTATION MARK", "#": "NUMBER SIGN", "$": "DOLLAR SIGN", "%": "PERCENT SIGN", "&": "AMPERSAND", "'": "APOSTROPHE", "(": "LEFT PARENTHESIS", ")": "RIGHT PARENTHESIS", "*": "ASTERISK", "+": "PLUS SIGN", ",": "COMMA", "-": "HYPHEN-MINUS", ".": "FULL STOP", "/": "SOLIDUS", "0": "DIGIT ZERO", "1": "DIGIT ONE", "2": "DIGIT TWO", "3": "DIGIT THREE", "4": "DIGIT FOUR", "5": "DIGIT FIVE", "6": "DIGIT SIX", "7": "DIGIT SEVEN", "8": "DIGIT EIGHT", "9": "DIGIT NINE", ":": "COLON", ";": "SEMICOLON", "<": "LESS-THAN SIGN", "=": "EQUALS SIGN", ">": "GREATER-THAN SIGN", "?": "QUESTION MARK", "@": "COMMERCIAL AT", "A": "LATIN CAPITAL LETTER A", "B": "LATIN CAPITAL LETTER B", "C": "LATIN CAPITAL LETTER C", "D": "LATIN CAPITAL LETTER D", "E": "LATIN CAPITAL LETTER E", "F": "LATIN CAPITAL LETTER F", "G": "LATIN CAPITAL LETTER G", "H": "LATIN CAPITAL LETTER H", "I": "LATIN CAPITAL LETTER I", "J": "LATIN CAPITAL LETTER J", "K": "LATIN CAPITAL LETTER K", "L": "LATIN CAPITAL LETTER L", "M": "LATIN CAPITAL LETTER M", "N": "LATIN CAPITAL LETTER N", "O": "LATIN CAPITAL LETTER O", "P": "LATIN CAPITAL LETTER P", "Q": "LATIN CAPITAL LETTER Q", "R": "LATIN CAPITAL LETTER R", "S": "LATIN CAPITAL LETTER S", "T": "LATIN CAPITAL LETTER T", "U": "LATIN CAPITAL LETTER U", "V": "LATIN CAPITAL LETTER V", "W": "LATIN CAPITAL LETTER W", "X": "LATIN CAPITAL LETTER X", "Y": "LATIN CAPITAL LETTER Y", "Z": "LATIN CAPITAL LETTER Z", "[": "LEFT SQUARE BRACKET", "\\": "REVERSE SOLIDUS", "]": "RIGHT SQUARE BRACKET", "^": "CIRCUMFLEX ACCENT", "_": "LOW LINE", "`": "GRAVE ACCENT", "a": "LATIN SMALL LETTER A", "b": "LATIN SMALL LETTER B", "c": "LATIN SMALL LETTER C", "d": "LATIN SMALL LETTER D", "e": "LATIN SMALL LETTER E", "f": "LATIN SMALL LETTER F", "g": "LATIN SMALL LETTER G", "h": "LATIN SMALL LETTER H", "i": "LATIN SMALL LETTER I", "j": "LATIN SMALL LETTER J", "k": "LATIN SMALL LETTER K", "l": "LATIN SMALL LETTER L", "m": "LATIN SMALL LETTER M", "n": "LATIN SMALL LETTER N", "o": "LATIN SMALL LETTER O", "p": "LATIN SMALL LETTER P", "q": "LATIN SMALL LETTER Q", "r": "LATIN SMALL LETTER R", "s": "LATIN SMALL LETTER S", "t": "LATIN SMALL LETTER T", "u": "LATIN SMALL LETTER U", "v": "LATIN SMALL LETTER V", "w": "LATIN SMALL LETTER W", "x": "LATIN SMALL LETTER X", "y": "LATIN SMALL LETTER Y", "z": "LATIN SMALL LETTER Z", "{": "LEFT CURLY BRACKET", "|": "VERTICAL LINE", "}": "RIGHT CURLY BRACKET", "~": "TILDE"};
+var _cats: Map<str, str> = {" ": "Zs", "!": "Po", "\"": "Po", "#": "Po", "$": "Sc", "%": "Po", "&": "Po", "'": "Po", "(": "Ps", ")": "Pe", "*": "Po", "+": "Sm", ",": "Po", "-": "Pd", ".": "Po", "/": "Po", "0": "Nd", "1": "Nd", "2": "Nd", "3": "Nd", "4": "Nd", "5": "Nd", "6": "Nd", "7": "Nd", "8": "Nd", "9": "Nd", ":": "Po", ";": "Po", "<": "Sm", "=": "Sm", ">": "Sm", "?": "Po", "@": "Po", "A": "Lu", "B": "Lu", "C": "Lu", "D": "Lu", "E": "Lu", "F": "Lu", "G": "Lu", "H": "Lu", "I": "Lu", "J": "Lu", "K": "Lu", "L": "Lu", "M": "Lu", "N": "Lu", "O": "Lu", "P": "Lu", "Q": "Lu", "R": "Lu", "S": "Lu", "T": "Lu", "U": "Lu", "V": "Lu", "W": "Lu", "X": "Lu", "Y": "Lu", "Z": "Lu", "[": "Ps", "\\": "Po", "]": "Pe", "^": "Sk", "_": "Pc", "`": "Sk", "a": "Ll", "b": "Ll", "c": "Ll", "d": "Ll", "e": "Ll", "f": "Ll", "g": "Ll", "h": "Ll", "i": "Ll", "j": "Ll", "k": "Ll", "l": "Ll", "m": "Ll", "n": "Ll", "o": "Ll", "p": "Ll", "q": "Ll", "r": "Ll", "s": "Ll", "t": "Ll", "u": "Ll", "v": "Ll", "w": "Ll", "x": "Ll", "y": "Ll", "z": "Ll", "{": "Ps", "|": "Sm", "}": "Pe", "~": "Sm"};
+var _mirrored: Map<str, str> = {"(": "1", ")": "1", "<": "1", ">": "1", "[": "1", "]": "1", "{": "1", "}": "1"};
+
+fn _uni_upper(text: str) -> str {
+    var upper: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    var lower: str = "abcdefghijklmnopqrstuvwxyz";
+    var out: str = "";
+    var i: int = 0;
+    while i < len(text) {
+        var ch: str = text[i];
+        var j: int = 0;
+        while j < len(lower) {
+            if ch == lower[j] { ch = upper[j]; }
+            j += 1;
+        }
+        out += ch;
+        i += 1;
+    }
+    return out;
+}
+
+fn name(ch: str, default: str = "") -> str {
+    if map_contains_str(_names, ch) { return _names[ch]; }
+    if len(default) > 0 { return default; }
+    raise ValueError("no Unicode name is defined for U+" + str(len(ch)));
+}
+
+fn lookup(name_text: str) -> str {
+    var wanted: str = _uni_upper(name_text);
+    for ch in _names {
+        if _names[ch] == wanted { return ch; }
+    }
+    raise ValueError("undefined character name");
+}
+
+fn category(ch: str) -> str {
+    if map_contains_str(_cats, ch) { return _cats[ch]; }
+    return "Cn";
+}
+
+fn bidirectional(ch: str) -> str { return ""; }
+
+fn combining(ch: str) -> int { return 0; }
+
+fn mirrored(ch: str) -> bool { return map_contains_str(_mirrored, ch); }
+
+fn east_asian_width(ch: str) -> str {
+    if map_contains_str(_names, ch) { return "Na"; }
+    return "N";
+}
+
+fn decimal_or(ch: str, default: int) -> int {
+    if len(ch) == 1 and ch >= "0" and ch <= "9" { return str_to_int(ch); }
+    return default;
+}
+
+fn decimal(ch: str) -> int {
+    var v: int = decimal_or(ch, -1);
+    if v < 0 { raise ValueError("invalid decimal character"); }
+    return v;
+}
+
+fn digit_or(ch: str, default: int) -> int { return decimal_or(ch, default); }
+
+fn digit(ch: str) -> int {
+    var v: int = digit_or(ch, -1);
+    if v < 0 { raise ValueError("invalid digit character"); }
+    return v;
+}
+
+fn numeric_or(ch: str, default: float) -> float {
+    if len(ch) == 1 and ch >= "0" and ch <= "9" { return float(str_to_int(ch)); }
+    return default;
+}
+
+fn numeric(ch: str) -> float {
+    var v: float = numeric_or(ch, -1.0);
+    if v < 0.0 { raise ValueError("invalid numeric character"); }
+    return v;
+}
+
+fn is_normalized(form: str, text: str) -> bool {
+    if form == "NFC" or form == "NFD" or form == "NFKC" or form == "NFKD" { return true; }
+    raise ValueError("normalize form must be NFC, NFD, NFKC or NFKD");
+}
+
+fn normalize(form: str, text: str) -> str {
+    if form == "NFC" or form == "NFD" or form == "NFKC" or form == "NFKD" { return text; }
+    raise ValueError("normalize form must be NFC, NFD, NFKC or NFKD");
+}

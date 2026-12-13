@@ -1,0 +1,93 @@
+# Nested-import chain probe: folder/file packages (`import pkg.sub.deep`),
+# package `__init__` re-exports, `from pkg.sub import Class` (flat + alias),
+# class reachable through a module path, and every method form inside a
+# class -- instance, @staticmethod and @classmethod called via qualified
+# name, flat name, alias, instance, subclass, and chained constructor --
+# plus CPython dotted stdlib spellings (`os.path`, `urllib.parse`) and the
+# Python `super().method(...)` spelling. Prints NESTED_IMPORTS_OK.
+import nimpkg
+import nimpkg.sub
+import nimpkg.deep.leaf
+import nimpkg.deep.leaf as leafmod
+from nimpkg import sub as submod
+from nimpkg.sub import Greeter, greet
+from nimpkg.sub import Greeter as G
+from nimpkg.deep.leaf import Leaf, leaf_value
+from os.path import join, basename
+import os.path
+import urllib.parse
+
+class Base {
+    @staticmethod
+    fn sm(v: int) -> int { return v * 2; }
+    @classmethod
+    fn cm(cls, v: int) -> int { return v + 5; }
+    fn parent_hi(self, v: int) -> int { return v + 100; }
+}
+
+class Sub(Base) {
+    fn via_super(self, v: int) -> int { return super().parent_hi(v); }
+    fn via_super_bare(self, v: int) -> int { return super.parent_hi(v); }
+}
+
+fn main() {
+    # (1) Dotted module functions and class construction through the path.
+    assert(nimpkg.sub.greet("Juan") == "hello Juan");
+    assert(greet("Juan") == "hello Juan");
+    assert(submod.greet("Juan") == "hello Juan");
+    var g = nimpkg.sub.Greeter("yo");
+    assert(g.hello("Ana") == "yo Ana");
+    var g2 = nimpkg.sub.Greeter();
+    assert(g2.hello("Ana") == "hi Ana");
+    # Chained constructor call.
+    assert(nimpkg.sub.Greeter("yo").hello("Ana") == "yo Ana");
+    var o = nimpkg.sub.Outer();
+    assert(o.outer_m() == "outer");
+
+    # (2) @staticmethod / @classmethod WITH arguments: qualified, flat,
+    # aliased, and via instance (the forms that used to be rejected).
+    assert(nimpkg.sub.Greeter.make("Z") == "static-Z");
+    assert(Greeter.make("Z") == "static-Z");
+    assert(G.make("Z") == "static-Z");
+    assert(g.make("Z") == "static-Z");
+    assert(nimpkg.sub.Greeter.kind() == "kind-greeter");
+    assert(Greeter.kind() == "kind-greeter");
+    assert(g.kind() == "kind-greeter");
+
+    # (3) Deep nesting: pkg.sub.deep.leaf file + alias + flat imports.
+    assert(nimpkg.deep.leaf.leaf_value() == 42);
+    assert(leafmod.leaf_value() == 42);
+    assert(leaf_value() == 42);
+    var l = leafmod.Leaf();
+    assert(l.ping() == "pong");
+    assert(leafmod.Leaf.deep_static(21) == 42);
+    assert(Leaf.deep_static(21) == 42);
+    assert(Leaf().ping() == "pong");
+
+    # (4) Package __init__ re-exports.
+    assert(nimpkg.pkg_hello() == "from-pkg-init");
+    assert(nimpkg.pkg_marker == "pkg-init");
+    assert(nimpkg.greet("Juan") == "hello Juan");
+    assert(nimpkg.Greeter.make("Z") == "static-Z");
+    var g3 = nimpkg.Greeter("yo");
+    assert(g3.hello("Ana") == "yo Ana");
+
+    # (5) Inherited static/class methods via subclass name and instance,
+    # and both `super()` spellings from an overriding method.
+    assert(Sub.sm(21) == 42);
+    assert(Sub.cm(37) == 42);
+    var s = Sub();
+    assert(s.sm(10) == 20);
+    assert(s.cm(1) == 6);
+    assert(s.via_super(1) == 101);
+    assert(s.via_super_bare(1) == 101);
+    assert(Sub().cm(38) == 43);
+
+    # (6) CPython dotted stdlib spellings resolve to the flat modules.
+    assert(join("a", "b") == "a/b");
+    assert(basename("/x/y.txt") == "y.txt");
+    assert(os.path.join("a", "b") == "a/b");
+    assert(urllib.parse.quote("a b") == "a%20b");
+
+    print("NESTED_IMPORTS_OK");
+}

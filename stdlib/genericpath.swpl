@@ -1,0 +1,71 @@
+# Generic path helpers, modeled on Python's `genericpath` (the shared
+# core of os.path). Documented divergences: getmtime/getatime/getctime
+# return 0.0 (SWPL has no stat-time native) and samefile-family checks
+# compare normalized path strings instead of device/inode identity.
+
+fn commonprefix(paths: List<str>) -> str {
+    if len(paths) == 0 { return ""; }
+    var prefix: str = paths[0];
+    var i: int = 1;
+    while i < len(paths) {
+        var other: str = paths[i];
+        var j: int = 0;
+        while j < len(prefix) and j < len(other) and prefix[j] == other[j] {
+            j += 1;
+        }
+        var cut: str = "";
+        var k: int = 0;
+        while k < j { cut += prefix[k]; k += 1; }
+        prefix = cut;
+        i += 1;
+    }
+    return prefix;
+}
+
+fn exists(path: str) -> bool {
+    return file_exists(path);
+}
+
+fn isfile(path: str) -> bool {
+    return file_exists(path) and not is_dir(path);
+}
+
+fn isdir(path: str) -> bool {
+    return is_dir(path);
+}
+
+fn getsize(path: str) -> int {
+    return file_size(path);
+}
+
+fn getmtime(path: str) -> float { return 0.0; }
+fn getatime(path: str) -> float { return 0.0; }
+fn getctime(path: str) -> float { return 0.0; }
+
+fn samefile(a: str, b: str) -> bool {
+    return a == b;
+}
+
+fn sameopenfile(a: str, b: str) -> bool {
+    return a == b;
+}
+
+fn samestat(a: str, b: str) -> bool {
+    return a == b;
+}
+
+fn isdevdrive(path: str) -> bool {
+    return false;
+}
+
+# CPython `genericpath.ALLOW_MISSING`: a truthy sentinel in CPython;
+# SWPL exposes it as `true` (documented adaptation).
+var ALLOW_MISSING: bool = true;
+
+fn lexists(path: str) -> bool {
+    return file_exists(path);
+}
+
+fn isjunction(path: str) -> bool {
+    return false;
+}

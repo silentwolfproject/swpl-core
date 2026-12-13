@@ -240,3 +240,34 @@ native layer next to `input()`.
   report via `last_error_msg()` plus sentinel returns — the
   documented SWPL divergence from Python exceptions (see the module
   header). Requires libsqlite3 at link time.
+
+## Batch-6 parity modules (CPython 3.14, exact Python names)
+
+These modules use the exact Python public names, callable both qualified
+(`import mod` + `mod.name(...)`) and flat (`from mod import name`), and are
+pinned by `examples/v07/stdlib_batch6_probe.swpl` plus the REQUIRED map in
+`scripts/check_stdlib_parity.py` (122 stdlib modules, `--strict` gate in
+`scripts/check-all.sh`). Each header documents its divergences honestly:
+
+- `traceback.swpl` — `format_exception_only` byte-exact vs CPython;
+  `format_exception` prepends CPython's
+  `Traceback (most recent call last):` header. SWPL exceptions are
+  message-based (no frame/traceback objects), so `format_tb`/
+  `extract_tb`/`StackSummary` have no counterpart and are not faked.
+- `mmap.swpl` — in-memory `List<int>` buffer with CPython read/seek/write
+  semantics; constructor is `mmap_file(path)` (plus `mmap(data)`);
+  `ACCESS_*`/`PROT_*`/`SEEK_*` constants; reads after `close()` return empty.
+- `fileinput.swpl` — `FileInput`/`input(files)` with CPython counters and
+  `nextfile()`; files are read eagerly (same observable line sequence);
+  `inplace=True` raises `ValueError`; `-` reads stdin via `input_prompt("")`
+  until an empty line.
+- `optparse.swpl` — `OptionParser` returning `Map<str, str>`;
+  `--name value`, `--name=value`, `-x value`, `-xValue`, and flags;
+  `-h`/`--help` and unknown options raise `ValueError` with help text.
+- `cmd.swpl` — `Cmd` with a name registry (`register_command`), `parseline`,
+  `onecmd`, and scripted `cmdloop(lines)` returning the transcript; empty
+  lines repeat the last line; `EOF`/`exit`/`quit` stop the loop.
+- `socket.swpl` — `socket` class over the `net` runtime intrinsics;
+  IPv4 (`AF_INET`) stream/datagram only; `setsockopt` accepts only
+  `(SOL_SOCKET, SO_REUSEADDR)` as a documented no-op; `getsockname()`
+  returns the local port; `gethostname()` from `$HOSTNAME`.

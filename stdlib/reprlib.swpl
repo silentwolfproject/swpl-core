@@ -1,0 +1,70 @@
+# Bounded reprs, modeled on Python's `reprlib`.
+# Documented divergence: SWPL is typed, so `repr` formats a str the way
+# CPython formats a string (quotes + escapes); Repr limits apply to
+# string length via maxstring. `recursive_repr` is the identity because
+# SWPL has no decorator mechanism.
+
+fn _rp_escape(text: str, cutoff: int) -> str {
+    var quote: str = "'";
+    var i: int = 0;
+    while i < len(text) {
+        if text[i] == "'" { quote = "\""; }
+        i += 1;
+    }
+    var out: str = quote;
+    var n: int = len(text);
+    if cutoff > 0 and n > cutoff { n = cutoff; }
+    var j: int = 0;
+    while j < n {
+        var ch: str = text[j];
+        if ch == "\\" { out += "\\\\"; }
+        else if ch == "\n" { out += "\\n"; }
+        else if ch == "\r" { out += "\\r"; }
+        else if ch == "\t" { out += "\\t"; }
+        else if ch == quote { out += "\\" + ch; }
+        else { out += ch; }
+        j += 1;
+    }
+    if cutoff > 0 and len(text) > cutoff { out += "..."; }
+    out += quote;
+    return out;
+}
+
+fn repr(text: str) -> str {
+    var out: str = _rp_escape(text, 0);
+    return out;
+}
+
+fn recursive_repr(text: str) -> str {
+    return text;
+}
+
+fn get_ident(value: int) -> int {
+    return value;
+}
+
+class Repr {
+    var maxlevel: int;
+    var maxdict: int;
+    var maxarray: int;
+    var maxlong: int;
+    var maxstring: int;
+    var maxother: int;
+
+    fn __init__(self, maxlevel: int = 6, maxdict: int = 4, maxarray: int = 5, maxlong: int = 40, maxstring: int = 30, maxother: int = 30) {
+        self.maxlevel = maxlevel;
+        self.maxdict = maxdict;
+        self.maxarray = maxarray;
+        self.maxlong = maxlong;
+        self.maxstring = maxstring;
+        self.maxother = maxother;
+    }
+
+    fn repr(self, text: str) -> str {
+        return _rp_escape(text, self.maxstring + 3);
+    }
+
+    fn repr1(self, text: str) -> str {
+        return self.repr(text);
+    }
+}

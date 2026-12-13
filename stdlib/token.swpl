@@ -1,0 +1,84 @@
+# token — selected CPython parity surface (see header notes in generated block).
+
+# --- Generated CPython 3.14 parity constants for `token` (Linux values,
+# constant values generated from CPython 3.14 on Linux) ---
+var AMPER: int = 19;
+var AMPEREQUAL: int = 41;
+var AT: int = 49;
+var ATEQUAL: int = 50;
+var CIRCUMFLEX: int = 32;
+var CIRCUMFLEXEQUAL: int = 43;
+var COLON: int = 11;
+var COLONEQUAL: int = 53;
+var COMMA: int = 12;
+var COMMENT: int = 65;
+var DEDENT: int = 6;
+var DOT: int = 23;
+var DOUBLESLASH: int = 47;
+var DOUBLESLASHEQUAL: int = 48;
+var DOUBLESTAR: int = 35;
+var DOUBLESTAREQUAL: int = 46;
+var ELLIPSIS: int = 52;
+var ENCODING: int = 68;
+var ENDMARKER: int = 0;
+var EQEQUAL: int = 27;
+var EQUAL: int = 22;
+var ERRORTOKEN: int = 67;
+var EXCLAMATION: int = 54;
+var FSTRING_END: int = 61;
+var FSTRING_MIDDLE: int = 60;
+var FSTRING_START: int = 59;
+var GREATER: int = 21;
+var GREATEREQUAL: int = 30;
+var INDENT: int = 5;
+var LBRACE: int = 25;
+var LEFTSHIFT: int = 33;
+var LEFTSHIFTEQUAL: int = 44;
+var LESS: int = 20;
+var LESSEQUAL: int = 29;
+var LPAR: int = 7;
+var LSQB: int = 9;
+var MINEQUAL: int = 37;
+var MINUS: int = 15;
+var NAME: int = 1;
+var NEWLINE: int = 4;
+var NL: int = 66;
+var NOTEQUAL: int = 28;
+var NT_OFFSET: int = 256;
+var NUMBER: int = 2;
+var N_TOKENS: int = 69;
+var OP: int = 55;
+var PERCENT: int = 24;
+var PERCENTEQUAL: int = 40;
+var PLUS: int = 14;
+var PLUSEQUAL: int = 36;
+var RARROW: int = 51;
+var RBRACE: int = 26;
+var RIGHTSHIFT: int = 34;
+var RIGHTSHIFTEQUAL: int = 45;
+var RPAR: int = 8;
+var RSQB: int = 10;
+var SEMI: int = 13;
+var SLASH: int = 17;
+var SLASHEQUAL: int = 39;
+var SOFT_KEYWORD: int = 58;
+var STAR: int = 16;
+var STAREQUAL: int = 38;
+var STRING: int = 3;
+var TILDE: int = 31;
+var TSTRING_END: int = 64;
+var TSTRING_MIDDLE: int = 63;
+var TSTRING_START: int = 62;
+var TYPE_COMMENT: int = 57;
+var TYPE_IGNORE: int = 56;
+var VBAR: int = 18;
+var VBAREQUAL: int = 42;
+
+# --- CPython `token.tok_name` / `token.EXACT_TOKEN_TYPES` (generated
+# from CPython 3.14 on Linux; codes match the constants above) ---
+var tok_name: Map<int, str> = {0: "ENDMARKER", 1: "NAME", 2: "NUMBER", 3: "STRING", 4: "NEWLINE", 5: "INDENT", 6: "DEDENT", 7: "LPAR", 8: "RPAR", 9: "LSQB", 10: "RSQB", 11: "COLON", 12: "COMMA", 13: "SEMI", 14: "PLUS", 15: "MINUS", 16: "STAR", 17: "SLASH", 18: "VBAR", 19: "AMPER", 20: "LESS", 21: "GREATER", 22: "EQUAL", 23: "DOT", 24: "PERCENT", 25: "LBRACE", 26: "RBRACE", 27: "EQEQUAL", 28: "NOTEQUAL", 29: "LESSEQUAL", 30: "GREATEREQUAL", 31: "TILDE", 32: "CIRCUMFLEX", 33: "LEFTSHIFT", 34: "RIGHTSHIFT", 35: "DOUBLESTAR", 36: "PLUSEQUAL", 37: "MINEQUAL", 38: "STAREQUAL", 39: "SLASHEQUAL", 40: "PERCENTEQUAL", 41: "AMPEREQUAL", 42: "VBAREQUAL", 43: "CIRCUMFLEXEQUAL", 44: "LEFTSHIFTEQUAL", 45: "RIGHTSHIFTEQUAL", 46: "DOUBLESTAREQUAL", 47: "DOUBLESLASH", 48: "DOUBLESLASHEQUAL", 49: "AT", 50: "ATEQUAL", 51: "RARROW", 52: "ELLIPSIS", 53: "COLONEQUAL", 54: "EXCLAMATION", 55: "OP", 56: "TYPE_IGNORE", 57: "TYPE_COMMENT", 58: "SOFT_KEYWORD", 59: "FSTRING_START", 60: "FSTRING_MIDDLE", 61: "FSTRING_END", 62: "TSTRING_START", 63: "TSTRING_MIDDLE", 64: "TSTRING_END", 65: "COMMENT", 66: "NL", 67: "ERRORTOKEN", 68: "ENCODING", 69: "N_TOKENS", 256: "NT_OFFSET"};
+var EXACT_TOKEN_TYPES: Map<str, int> = {"!": 54, "!=": 28, "%": 24, "%=": 40, "&": 19, "&=": 41, "(": 7, ")": 8, "*": 16, "**": 35, "**=": 46, "*=": 38, "+": 14, "+=": 36, ",": 12, "-": 15, "-=": 37, "->": 51, ".": 23, "...": 52, "/": 17, "//": 47, "//=": 48, "/=": 39, ":": 11, ":=": 53, ";": 13, "<": 20, "<<": 33, "<<=": 44, "<=": 29, "=": 22, "==": 27, ">": 21, ">=": 30, ">>": 34, ">>=": 45, "@": 49, "@=": 50, "[": 9, "]": 10, "^": 32, "^=": 43, "{": 25, "|": 18, "|=": 42, "}": 26, "~": 31};
+
+fn ISEOF(x: int) -> bool { return x == ENDMARKER; }
+fn ISTERMINAL(x: int) -> bool { return x < NT_OFFSET; }
+fn ISNONTERMINAL(x: int) -> bool { return x >= NT_OFFSET; }

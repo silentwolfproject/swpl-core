@@ -829,6 +829,28 @@ impl ModuleGraph {
                                                     path: origin_path.clone(),
                                                 },
                                             ));
+                                            // Map the alias to the origin's
+                                            // flat symbol in the importing
+                                            // module so type/handler/expr
+                                            // references resolve to the real
+                                            // (possibly collision-renamed)
+                                            // class. Without this, an aliased
+                                            // `except WaveError` interns
+                                            // "WaveError" while the raising
+                                            // module interns e.g. "Error__wave"
+                                            // (linker collision rename), and
+                                            // the handler never matches. The
+                                            // clone above stays for collision
+                                            // detection/resolution parity.
+                                            let flat_sym = flat_symbol(
+                                                &rename_maps,
+                                                &origin_path,
+                                                &origin_name,
+                                            );
+                                            module_refs
+                                                .entry(path.clone())
+                                                .or_default()
+                                                .insert(local.to_string(), flat_sym);
                                         }
                                         Some(Item::Statement(Stmt::Var(_target))) => {
                                             let second = Origin {

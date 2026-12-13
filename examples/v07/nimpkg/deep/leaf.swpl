@@ -1,0 +1,8 @@
+fn leaf_value() -> int { return 42; }
+
+class Leaf {
+    fn __init__(self) {}
+    fn ping(self) -> str { return "pong"; }
+    @staticmethod
+    fn deep_static(v: int) -> int { return v * 2; }
+}

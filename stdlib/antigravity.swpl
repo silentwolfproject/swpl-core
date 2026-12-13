@@ -1,0 +1,50 @@
+# Easter egg, modeled on Python's `antigravity`.
+# Documented divergence: CPython's module opens https://xkcd.com/353/ in
+# a web browser on import. SWPL has no browser-launch binding, so
+# importing is side-effect free; `url` holds the address for callers
+# that want to display it and `open_browser()` reports false.
+# `geohash()` is a real implementation of CPython's Munroe geohash:
+# MD5 of the datedow string, split into two hex fractions, printed as
+# "<lat><frac> <lon><frac>" exactly like CPython (and also returned).
+
+var url: str = "https://xkcd.com/353/";
+
+fn open_browser() -> bool { return false; }
+
+fn _ag_hexfrac(digest: List<int>, start: int) -> float {
+    # float.fromhex('0.' + hexdigest[start*2 : start*2+16]) computed
+    # byte-wise with Horner from the least significant byte.
+    var v: float = 0.0;
+    var k: int = 7;
+    while k >= 0 {
+        v = (v + float(digest[start + k])) / 256.0;
+        k -= 1;
+    }
+    return v;
+}
+
+fn _ag_frac6(v: float) -> str {
+    # CPython '%f' of a value in [0, 1), minus the leading "0".
+    var scaled: int = int(v * 1000000.0 + 0.5);
+    if scaled >= 1000000 { return ".000000"; }
+    var out: str = "";
+    var d: int = scaled;
+    var i: int = 0;
+    while i < 6 {
+        var digit: int = d % 10;
+        out = chr(48 + digit) + out;
+        d = d // 10;
+        i += 1;
+    }
+    return "." + out;
+}
+
+fn geohash(latitude: float, longitude: float, datedow: str) -> str {
+    var digest: List<int> = crypto_hash("md5", str_to_bytes(datedow));
+    var p: float = _ag_hexfrac(digest, 0);
+    var q: float = _ag_hexfrac(digest, 8);
+    var result: str = int_to_str(int(latitude)) + _ag_frac6(p) + " " +
+        int_to_str(int(longitude)) + _ag_frac6(q);
+    print(result);
+    return result;
+}

@@ -147,6 +147,23 @@ impl ModuleResolver {
                 "invalid module path: module names must be dotted identifiers",
             ));
         }
+        // CPython dotted stdlib spellings whose SWPL home is a flat module:
+        // `os.path` is `posixpath` on Linux/Termux and `urllib.parse` is the
+        // flat `urllib` module. Resolve them so Python-style code runs; any
+        // name the flat module lacks still fails closed as an unknown member.
+        let flat_alias: Option<&str> = match parts {
+            [a, b] if a == "os" && b == "path" => Some("posixpath"),
+            [a, b] if a == "urllib" && b == "parse" => Some("urllib"),
+            _ => None,
+        };
+        if let Some(module) = flat_alias {
+            for root in &self.roots {
+                let candidate = root.join(module).with_extension("swpl");
+                if candidate.is_file() {
+                    return Ok(candidate);
+                }
+            }
+        }
         let relative = parts
             .iter()
             .fold(PathBuf::new(), |path, part| path.join(part));
@@ -183,17 +200,35 @@ impl ModuleResolver {
             }
         }
         let refs: Vec<&str> = candidates.iter().map(String::as_str).collect();
-        let suggestion = parts
-            .first()
-            .and_then(|first| crate::diagnostic::did_you_mean(first, refs));
+        // Dotted CPython spellings with no flat-module equivalent: point at
+        // the documented SWPL spelling instead of a typo suggestion.
+        let known_flat: Option<(&'static str, &'static str)> = match parts {
+            [a, b] if a == "http" && b == "client" => Some((
+                "http",
+                "SWPL's flat `http` module provides the client functions \
+                 `http.request(...)` / `http.get(...)` / `http.post(...)` \
+                 (there is no `HTTPConnection` class); write `import http`",
+            )),
+            _ => None,
+        };
+        let suggestion = match known_flat {
+            Some((flat, _)) => Some(flat.to_string()),
+            None => parts
+                .first()
+                .and_then(|first| crate::diagnostic::did_you_mean(first, refs)),
+        };
+        let help = match known_flat {
+            Some((_, hint)) => format!(
+                "check the spelling of the module name; {hint}; if the module lives elsewhere, add its directory to SWPL_PATH"
+            ),
+            None => "check the spelling of the module name; if the module lives elsewhere, add its directory to SWPL_PATH".to_string(),
+        };
         Err(Diagnostic::error(format!("module '{}' not found", parts.join(".")))
             .with_note(format!(
                 "searched {} location(s): project root, SWPL_PATH, venv/prefix/user site-packages (incl. *.pth), SWPL_STDLIB and installed stdlib",
                 self.roots.len()
             ))
-            .with_help(
-                "check the spelling of the module name; if the module lives elsewhere, add its directory to SWPL_PATH",
-            )
+            .with_help(help)
             .with_suggestion(suggestion))
     }
 

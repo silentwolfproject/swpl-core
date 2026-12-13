@@ -1,0 +1,206 @@
+# File mode bits, modeled on Python's `stat` module, implemented
+# entirely in SWPL source.
+#
+# Adaptation rules (the stdlib-wide convention):
+# - Constants are global `var` ints with Linux values (decimal form;
+#   e.g. S_IFMT = 61440 is 0o170000) and merge flatly like every other
+#   stdlib global, so callers use `S_IFREG` etc. directly.
+# - Predicates mirror CPython's S_ISDIR/S_ISREG/S_ISLNK/S_ISFIFO:
+#   they compare the file-type field `mode & S_IFMT`, exactly like
+#   CPython, so permission and set-id bits in `mode` are ignored.
+# - `file_type_name(mode)` returns "regular", "directory", "symlink",
+#   "fifo", "socket", "block_device", "character_device", or
+#   "unknown" (for a zero/reserved type field).
+# - `permission_bits(mode)` is `mode & 0o7777` (4095): the nine
+#   rwx bits plus setuid/setgid/sticky.
+#
+# Divergences from CPython, deliberately:
+# - Values are the Linux/POSIX values CPython exposes on Linux.
+#   Windows has no equivalent mode encoding (Python's stat module
+#   there synthesizes values from DOS attributes), so these numbers
+#   must not be assumed portable off POSIX.
+# - CPython's `S_IMODE`/`filemode` and the `S_IS*` predicate family
+#   use their exact names (`permission_bits`/`mode_is_*` remain as
+#   aliases). `S_ISDOOR`/`S_ISPORT`/`S_ISWHT` are always false on
+#   Linux CPython (their S_IF* values are 0 there), likewise here.
+
+var S_IFMT: int = 61440;
+var S_IFSOCK: int = 49152;
+var S_IFLNK: int = 40960;
+var S_IFREG: int = 32768;
+var S_IFBLK: int = 24576;
+var S_IFDIR: int = 16384;
+var S_IFCHR: int = 8192;
+var S_IFIFO: int = 4096;
+var S_ISUID: int = 2048;
+var S_ISGID: int = 1024;
+var S_ISVTX: int = 512;
+var S_IRUSR: int = 256;
+var S_IWUSR: int = 128;
+var S_IXUSR: int = 64;
+var S_IRGRP: int = 32;
+var S_IWGRP: int = 16;
+var S_IXGRP: int = 8;
+var S_IROTH: int = 4;
+var S_IWOTH: int = 2;
+var S_IXOTH: int = 1;
+
+fn _stat_file_type(mode: int) -> int {
+    return mode & S_IFMT;
+}
+
+fn mode_is_dir(mode: int) -> bool {
+    return _stat_file_type(mode) == S_IFDIR;
+}
+
+fn mode_is_file(mode: int) -> bool {
+    return _stat_file_type(mode) == S_IFREG;
+}
+
+fn mode_is_link(mode: int) -> bool {
+    return _stat_file_type(mode) == S_IFLNK;
+}
+
+fn mode_is_fifo(mode: int) -> bool {
+    return _stat_file_type(mode) == S_IFIFO;
+}
+
+fn file_type_name(mode: int) -> str {
+    var kind: int = _stat_file_type(mode);
+    if kind == S_IFREG {
+        return "regular";
+    }
+    if kind == S_IFDIR {
+        return "directory";
+    }
+    if kind == S_IFLNK {
+        return "symlink";
+    }
+    if kind == S_IFIFO {
+        return "fifo";
+    }
+    if kind == S_IFSOCK {
+        return "socket";
+    }
+    if kind == S_IFBLK {
+        return "block_device";
+    }
+    if kind == S_IFCHR {
+        return "character_device";
+    }
+    return "unknown";
+}
+
+fn permission_bits(mode: int) -> int {
+    return mode & 4095;
+}
+
+# CPython `stat.S_IMODE(mode)`: permission bits incl. set-id/sticky.
+fn S_IMODE(mode: int) -> int {
+    return mode & 4095;
+}
+
+fn S_ISDIR(mode: int) -> bool { return _stat_file_type(mode) == S_IFDIR; }
+fn S_ISREG(mode: int) -> bool { return _stat_file_type(mode) == S_IFREG; }
+fn S_ISLNK(mode: int) -> bool { return _stat_file_type(mode) == S_IFLNK; }
+fn S_ISFIFO(mode: int) -> bool { return _stat_file_type(mode) == S_IFIFO; }
+fn S_ISSOCK(mode: int) -> bool { return _stat_file_type(mode) == S_IFSOCK; }
+fn S_ISBLK(mode: int) -> bool { return _stat_file_type(mode) == S_IFBLK; }
+fn S_ISCHR(mode: int) -> bool { return _stat_file_type(mode) == S_IFCHR; }
+fn S_ISDOOR(mode: int) -> bool { return false; }
+fn S_ISPORT(mode: int) -> bool { return false; }
+fn S_ISWHT(mode: int) -> bool { return false; }
+
+# CPython `stat.filemode(mode)`: 10-char mode string such as
+# "-rw-r--r--", "drwxr-xr-x", "lrwxrwxrwx", with s/S/t/T for the
+# setuid/setgid/sticky exec slots and "?" for an unknown type.
+fn filemode(mode: int) -> str {
+    var kind: str = "?";
+    var t: int = _stat_file_type(mode);
+    if t == S_IFDIR { kind = "d"; }
+    else if t == S_IFCHR { kind = "c"; }
+    else if t == S_IFBLK { kind = "b"; }
+    else if t == S_IFREG { kind = "-"; }
+    else if t == S_IFIFO { kind = "p"; }
+    else if t == S_IFLNK { kind = "l"; }
+    else if t == S_IFSOCK { kind = "s"; }
+    var chars: List<str> = ["-", "-", "-", "-", "-", "-", "-", "-", "-"];
+    if (mode & 256) != 0 { chars[0] = "r"; }
+    if (mode & 128) != 0 { chars[1] = "w"; }
+    if (mode & 64) != 0 { chars[2] = "x"; }
+    if (mode & 32) != 0 { chars[3] = "r"; }
+    if (mode & 16) != 0 { chars[4] = "w"; }
+    if (mode & 8) != 0 { chars[5] = "x"; }
+    if (mode & 4) != 0 { chars[6] = "r"; }
+    if (mode & 2) != 0 { chars[7] = "w"; }
+    if (mode & 1) != 0 { chars[8] = "x"; }
+    if (mode & S_ISUID) != 0 {
+        if (mode & 64) != 0 { chars[2] = "s"; } else { chars[2] = "S"; }
+    }
+    if (mode & S_ISGID) != 0 {
+        if (mode & 8) != 0 { chars[5] = "s"; } else { chars[5] = "S"; }
+    }
+    if (mode & S_ISVTX) != 0 {
+        if (mode & 1) != 0 { chars[8] = "t"; } else { chars[8] = "T"; }
+    }
+    return kind + chars[0] + chars[1] + chars[2] + chars[3] + chars[4] + chars[5] + chars[6] + chars[7] + chars[8];
+}
+
+# --- Generated CPython 3.14 parity constants for `stat` (Linux values,
+# values generated from CPython; functions remain as implemented above) ---
+var FILE_ATTRIBUTE_ARCHIVE: int = 32;
+var FILE_ATTRIBUTE_COMPRESSED: int = 2048;
+var FILE_ATTRIBUTE_DEVICE: int = 64;
+var FILE_ATTRIBUTE_DIRECTORY: int = 16;
+var FILE_ATTRIBUTE_ENCRYPTED: int = 16384;
+var FILE_ATTRIBUTE_HIDDEN: int = 2;
+var FILE_ATTRIBUTE_INTEGRITY_STREAM: int = 32768;
+var FILE_ATTRIBUTE_NORMAL: int = 128;
+var FILE_ATTRIBUTE_NOT_CONTENT_INDEXED: int = 8192;
+var FILE_ATTRIBUTE_NO_SCRUB_DATA: int = 131072;
+var FILE_ATTRIBUTE_OFFLINE: int = 4096;
+var FILE_ATTRIBUTE_READONLY: int = 1;
+var FILE_ATTRIBUTE_REPARSE_POINT: int = 1024;
+var FILE_ATTRIBUTE_SPARSE_FILE: int = 512;
+var FILE_ATTRIBUTE_SYSTEM: int = 4;
+var FILE_ATTRIBUTE_TEMPORARY: int = 256;
+var FILE_ATTRIBUTE_VIRTUAL: int = 65536;
+var SF_APPEND: int = 262144;
+var SF_ARCHIVED: int = 65536;
+var SF_DATALESS: int = 1073741824;
+var SF_FIRMLINK: int = 8388608;
+var SF_IMMUTABLE: int = 131072;
+var SF_NOUNLINK: int = 1048576;
+var SF_RESTRICTED: int = 524288;
+var SF_SETTABLE: int = 4294901760;
+var SF_SNAPSHOT: int = 2097152;
+var ST_ATIME: int = 7;
+var ST_CTIME: int = 9;
+var ST_DEV: int = 2;
+var ST_GID: int = 5;
+var ST_INO: int = 1;
+var ST_MODE: int = 0;
+var ST_MTIME: int = 8;
+var ST_NLINK: int = 3;
+var ST_SIZE: int = 6;
+var ST_UID: int = 4;
+var S_ENFMT: int = 1024;
+var S_IEXEC: int = 64;
+var S_IFDOOR: int = 0;
+var S_IFPORT: int = 0;
+var S_IFWHT: int = 0;
+var S_IREAD: int = 256;
+var S_IRWXG: int = 56;
+var S_IRWXO: int = 7;
+var S_IRWXU: int = 448;
+var S_IWRITE: int = 128;
+var UF_APPEND: int = 4;
+var UF_COMPRESSED: int = 32;
+var UF_DATAVAULT: int = 128;
+var UF_HIDDEN: int = 32768;
+var UF_IMMUTABLE: int = 2;
+var UF_NODUMP: int = 1;
+var UF_NOUNLINK: int = 16;
+var UF_OPAQUE: int = 8;
+var UF_SETTABLE: int = 65535;
+var UF_TRACKED: int = 64;

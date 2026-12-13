@@ -1,0 +1,160 @@
+from struct import struct_pack_ints, struct_pack_floats, struct_pack_str, struct_unpack_ints, struct_unpack_floats, struct_calcsize
+
+fn bytes_eq(a: List<int>, b: List<int>) -> bool {
+    if len(a) != len(b) {
+        return false;
+    }
+    var i: int = 0;
+    while i < len(a) {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+fn ints_eq(a: List<int>, b: List<int>) -> bool {
+    return bytes_eq(a, b);
+}
+
+fn floats_close(a: List<float>, b: List<float>) -> bool {
+    if len(a) != len(b) {
+        return false;
+    }
+    var i: int = 0;
+    while i < len(a) {
+        var diff: float = a[i] - b[i];
+        if diff < 0.0 {
+            diff = -diff;
+        }
+        var scale: float = b[i];
+        if scale < 0.0 {
+            scale = -scale;
+        }
+        if diff > 0.000000001 * (1.0 + scale) {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+fn main() {
+    # calcsize (expected values are CPython struct.calcsize results)
+    assert(struct_calcsize("") == 0);
+    assert(struct_calcsize("<i") == 4);
+    assert(struct_calcsize(">3i") == 12);
+    assert(struct_calcsize("5s") == 5);
+    assert(struct_calcsize("s") == 1);
+    assert(struct_calcsize("3x") == 3);
+    assert(struct_calcsize("<2f2d") == 24);
+    assert(struct_calcsize("@i") == 4);
+    assert(struct_calcsize("2x2b") == 4);
+    assert(struct_calcsize("<0s") == 0);
+    assert(struct_calcsize("bBhiIqQfd") == 1 + 1 + 2 + 4 + 4 + 8 + 8 + 4 + 8);
+
+    # integer packing, byte-for-byte vs CPython
+    assert(bytes_eq(struct_pack_ints("<i", [-2]), [254, 255, 255, 255]));
+    assert(bytes_eq(struct_pack_ints(">i", [-2]), [255, 255, 255, 254]));
+    assert(bytes_eq(struct_pack_ints("<H", [65535]), [255, 255]));
+    assert(bytes_eq(struct_pack_ints("<b", [-128]), [128]));
+    assert(bytes_eq(struct_pack_ints("<q", [-1]), [255, 255, 255, 255, 255, 255, 255, 255]));
+    assert(bytes_eq(struct_pack_ints("<Q", [1234567890123]), [203, 4, 251, 113, 31, 1, 0, 0]));
+    assert(bytes_eq(struct_pack_ints(">q", [-2]), [255, 255, 255, 255, 255, 255, 255, 254]));
+    assert(bytes_eq(struct_pack_ints(">H", [258]), [1, 2]));
+    assert(bytes_eq(struct_pack_ints("<3b", [1, -2, 3]), [1, 254, 3]));
+    assert(bytes_eq(struct_pack_ints("<2i2h", [70000, -3, 258, -2]), [112, 17, 1, 0, 253, 255, 255, 255, 2, 1, 254, 255]));
+    assert(bytes_eq(struct_pack_ints("2x2b", [5, 6]), [0, 0, 5, 6]));
+    assert(bytes_eq(struct_pack_ints("=i", [-1]), [255, 255, 255, 255]));
+    assert(bytes_eq(struct_pack_ints("!i", [-1]), [255, 255, 255, 255]));
+    assert(bytes_eq(struct_pack_ints("@2H", [1, 515]), [1, 0, 3, 2]));
+    assert(bytes_eq(struct_pack_ints("<I", [4294967295]), [255, 255, 255, 255]));
+    assert(bytes_eq(struct_pack_ints("<h", [-32768]), [0, 128]));
+    assert(bytes_eq(struct_pack_ints("<i", [2147483647]), [255, 255, 255, 127]));
+    assert(bytes_eq(struct_pack_ints("", []), []));
+
+    # integer unpacking (CPython tuple results as lists)
+    assert(ints_eq(struct_unpack_ints("<i", [254, 255, 255, 255]), [-2]));
+    assert(ints_eq(struct_unpack_ints(">i", [255, 255, 255, 254]), [-2]));
+    assert(ints_eq(struct_unpack_ints("<2i2h", [112, 17, 1, 0, 253, 255, 255, 255, 2, 1, 254, 255]), [70000, -3, 258, -2]));
+    assert(ints_eq(struct_unpack_ints("2x2b", [0, 0, 5, 6]), [5, 6]));
+    assert(ints_eq(struct_unpack_ints("<Q", [203, 4, 251, 113, 31, 1, 0, 0]), [1234567890123]));
+    assert(ints_eq(struct_unpack_ints("<q", [255, 255, 255, 255, 255, 255, 255, 255]), [-1]));
+    assert(ints_eq(struct_unpack_ints("<h", [0, 128]), [-32768]));
+    assert(ints_eq(struct_unpack_ints(">3H", [0, 1, 0, 2, 255, 255]), [1, 2, 65535]));
+
+    # float packing, byte-for-byte vs CPython (f and d)
+    assert(bytes_eq(struct_pack_floats("<f", [1.5]), [0, 0, 192, 63]));
+    assert(bytes_eq(struct_pack_floats(">f", [-0.25]), [190, 128, 0, 0]));
+    assert(bytes_eq(struct_pack_floats("<d", [1.5]), [0, 0, 0, 0, 0, 0, 248, 63]));
+    assert(bytes_eq(struct_pack_floats(">d", [0.1]), [63, 185, 153, 153, 153, 153, 153, 154]));
+    assert(bytes_eq(struct_pack_floats("<f", [0.1]), [205, 204, 204, 61]));
+    assert(bytes_eq(struct_pack_floats("<d", [10000000000.0]), [0, 0, 0, 32, 95, 160, 2, 66]));
+    assert(bytes_eq(struct_pack_floats("<f", [10000000000.0]), [249, 2, 21, 80]));
+    assert(bytes_eq(struct_pack_floats("<2f", [0.5, -2.0]), [0, 0, 0, 63, 0, 0, 0, 192]));
+    assert(bytes_eq(struct_pack_floats("<2d", [3.141592653589793, -1e-10]), [24, 45, 68, 84, 251, 33, 9, 64, 187, 189, 215, 217, 223, 124, 219, 189]));
+    assert(bytes_eq(struct_pack_floats("<f", [1e-45]), [1, 0, 0, 0]));
+    assert(bytes_eq(struct_pack_floats("<f", [0.0]), [0, 0, 0, 0]));
+    assert(bytes_eq(struct_pack_floats("<d", [-0.0]), [0, 0, 0, 0, 0, 0, 0, 128]));
+    assert(bytes_eq(struct_pack_floats("<f", [340282350000000000000000000000000000000.0]), [255, 255, 127, 127]));
+    assert(bytes_eq(struct_pack_floats("<d", [5e-324]), [1, 0, 0, 0, 0, 0, 0, 0]));
+    assert(bytes_eq(struct_pack_floats("<f", [1.0 / 0.0]), [0, 0, 128, 127]));
+    assert(bytes_eq(struct_pack_floats("<d", [0.0 / 0.0]), [0, 0, 0, 0, 0, 0, 248, 127]));
+
+    # float unpacking (f values widen to the nearest double, as CPython)
+    assert(floats_close(struct_unpack_floats("<f", [0, 0, 192, 63]), [1.5]));
+    assert(floats_close(struct_unpack_floats(">f", [190, 128, 0, 0]), [-0.25]));
+    assert(floats_close(struct_unpack_floats("<f", [205, 204, 204, 61]), [0.10000000149011612]));
+    assert(floats_close(struct_unpack_floats("<d", [24, 45, 68, 84, 251, 33, 9, 64]), [3.141592653589793]));
+    assert(floats_close(struct_unpack_floats("<f", [1, 0, 0, 0]), [1.401298464324817e-45]));
+    assert(floats_close(struct_unpack_floats("<d", [1, 0, 0, 0, 0, 0, 0, 0]), [5e-324]));
+    assert(floats_close(struct_unpack_floats("<f", [0, 0, 128, 127]), [1.0 / 0.0]));
+    assert(floats_close(struct_unpack_floats(">2d", [63, 248, 0, 0, 0, 0, 0, 0, 63, 248, 0, 0, 0, 0, 0, 0]), [1.5, 1.5]));
+
+    # string packing: NUL padding and truncation
+    assert(bytes_eq(struct_pack_str("<5s", "hi"), [104, 105, 0, 0, 0]));
+    assert(bytes_eq(struct_pack_str(">5s", "hello!"), [104, 101, 108, 108, 111]));
+    assert(bytes_eq(struct_pack_str("<s", "hi"), [104]));
+    assert(bytes_eq(struct_pack_str("<0s", "hi"), []));
+    assert(bytes_eq(struct_pack_str("<3x5s", "ab"), [0, 0, 0, 97, 98, 0, 0, 0]));
+
+    # error cases
+    var raised_value: bool = false;
+    try {
+        var bad_range: List<int> = struct_pack_ints("<B", [-1]);
+    } except ValueError as err {
+        raised_value = true;
+    }
+    assert(raised_value);
+    raised_value = false;
+    try {
+        var bad_count: List<int> = struct_pack_ints("<2i", [1]);
+    } except ValueError as err2 {
+        raised_value = true;
+    }
+    assert(raised_value);
+    raised_value = false;
+    try {
+        var bad_size: int = struct_calcsize("<z");
+    } except ValueError as err3 {
+        raised_value = true;
+    }
+    assert(raised_value);
+    raised_value = false;
+    try {
+        var bad_len: List<int> = struct_unpack_ints("<i", [1, 2]);
+    } except ValueError as err4 {
+        raised_value = true;
+    }
+    assert(raised_value);
+    var raised_overflow: bool = false;
+    try {
+        var too_big: List<int> = struct_pack_floats("<f", [1e39]);
+    } except OverflowError as err5 {
+        raised_overflow = true;
+    }
+    assert(raised_overflow);
+
+    print("STRUCT_OK");
+}

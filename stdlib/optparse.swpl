@@ -1,0 +1,231 @@
+# Option parsing, modeled on Python's `optparse` (subset).
+# Documented divergences (same shape as the `argparse` module):
+# - values are returned as Map<str, str>; use `get_int`/`get_float`/
+#   `get_bool` on the parser to convert;
+# - supported forms: --name value, --name=value, -x value, --flag,
+#   -xValue (attached short value);
+# - positionals are collected under "_positional" joined by spaces and
+#   as "_pos0", "_pos1", ...;
+# - -h/--help raises ValueError with the generated help text;
+# - unknown options raise ValueError (CPython prints usage and exits).
+
+fn _opt_parse_int(text: str) -> int {
+    var neg: bool = false;
+    var i: int = 0;
+    if len(text) > 0 and text[0] == "-" { neg = true; i = 1; }
+    var value: int = 0;
+    while i < len(text) {
+        var ch: str = text[i];
+        var d: int = 0;
+        if ch == "0" { d = 0; }
+        else if ch == "1" { d = 1; }
+        else if ch == "2" { d = 2; }
+        else if ch == "3" { d = 3; }
+        else if ch == "4" { d = 4; }
+        else if ch == "5" { d = 5; }
+        else if ch == "6" { d = 6; }
+        else if ch == "7" { d = 7; }
+        else if ch == "8" { d = 8; }
+        else if ch == "9" { d = 9; }
+        else { raise ValueError("invalid int value: " + text); }
+        value = value * 10 + d;
+        i += 1;
+    }
+    if neg { return -value; }
+    return value;
+}
+
+fn _opt_parse_float(text: str) -> float {
+    var neg: bool = false;
+    var i: int = 0;
+    if len(text) > 0 and text[0] == "-" { neg = true; i = 1; }
+    var value: float = 0.0;
+    var seen_dot: bool = false;
+    var frac_digits: int = 0;
+    while i < len(text) {
+        var ch: str = text[i];
+        if ch == "." {
+            if seen_dot { raise ValueError("invalid float value: " + text); }
+            seen_dot = true;
+            i += 1;
+        } else {
+            var d: int = 0;
+            if ch == "0" { d = 0; }
+            else if ch == "1" { d = 1; }
+            else if ch == "2" { d = 2; }
+            else if ch == "3" { d = 3; }
+            else if ch == "4" { d = 4; }
+            else if ch == "5" { d = 5; }
+            else if ch == "6" { d = 6; }
+            else if ch == "7" { d = 7; }
+            else if ch == "8" { d = 8; }
+            else if ch == "9" { d = 9; }
+            else { raise ValueError("invalid float value: " + text); }
+            value = value * 10.0 + d * 1.0;
+            if seen_dot { frac_digits += 1; }
+            i += 1;
+        }
+    }
+    var k: int = 0;
+    while k < frac_digits {
+        value = value / 10.0;
+        k += 1;
+    }
+    if neg { return -value; }
+    return value;
+}
+
+fn _opt_get(values: Map<str, str>, name: str) -> str {
+    if map_contains_str(values, name) { return values[name]; }
+    return "";
+}
+
+class OptionParser {
+    var prog: str;
+    var _shorts: List<str>;
+    var _longs: List<str>;
+    var _dests: List<str>;
+    var _types: List<str>;
+    var _defaults: List<str>;
+    var _flags: List<bool>;
+
+    fn __init__(self, prog: str = "") {
+        self.prog = prog;
+        self._shorts = [];
+        self._longs = [];
+        self._dests = [];
+        self._types = [];
+        self._defaults = [];
+        self._flags = [];
+    }
+
+    fn add_option(self, short: str, long_name: str, dest: str, type_name: str = "str", default: str = "", flag: bool = false) -> bool {
+        list_append(self._shorts, short);
+        list_append(self._longs, long_name);
+        list_append(self._dests, dest);
+        list_append(self._types, type_name);
+        list_append(self._defaults, default);
+        list_append(self._flags, flag);
+        return true;
+    }
+
+    fn _find_long(self, name: str) -> int {
+        var i: int = 0;
+        while i < len(self._longs) {
+            if self._longs[i] == name { return i; }
+            i += 1;
+        }
+        return -1;
+    }
+
+    fn _find_short(self, name: str) -> int {
+        var i: int = 0;
+        while i < len(self._shorts) {
+            if self._shorts[i] == name { return i; }
+            i += 1;
+        }
+        return -1;
+    }
+
+    fn format_help(self) -> str {
+        var out: str = "Usage: " + self.prog + " [options]\n";
+        var i: int = 0;
+        while i < len(self._longs) {
+            out += "  " + self._shorts[i] + ", " + self._longs[i] + "  (" + self._types[i] + ")";
+            if len(self._defaults[i]) > 0 { out += " [default: " + self._defaults[i] + "]"; }
+            out += "\n";
+            i += 1;
+        }
+        return out;
+    }
+
+    fn parse_args(self, argv: List<str>) -> Map<str, str> {
+        var result: Map<str, str> = {};
+        var i: int = 0;
+        while i < len(self._dests) {
+            result[self._dests[i]] = self._defaults[i];
+            i += 1;
+        }
+        var positionals: List<str> = [];
+        var pos_index: int = 0;
+        var idx: int = 0;
+        while idx < len(argv) {
+            var token: str = argv[idx];
+            if token == "-h" or token == "--help" {
+                raise ValueError(self.format_help());
+            }
+            if len(token) >= 2 and token[0] == "-" and token[1] == "-" {
+                var name: str = token;
+                var inline_value: str = "";
+                var has_inline: bool = false;
+                var j: int = 0;
+                while j < len(token) {
+                    if token[j] == "=" {
+                        name = _opt_slice(token, 0, j);
+                        inline_value = _opt_slice(token, j + 1, len(token));
+                        has_inline = true;
+                        break;
+                    }
+                    j += 1;
+                }
+                var spec: int = self._find_long(name);
+                if spec < 0 { raise ValueError("no such option: " + token); }
+                if self._flags[spec] {
+                    result[self._dests[spec]] = "true";
+                } else if has_inline {
+                    result[self._dests[spec]] = inline_value;
+                } else {
+                    if idx + 1 >= len(argv) { raise ValueError("option " + name + " requires an argument"); }
+                    idx += 1;
+                    result[self._dests[spec]] = argv[idx];
+                }
+            } else if len(token) >= 2 and token[0] == "-" {
+                var spec2: int = self._find_short(_opt_slice(token, 0, 2));
+                if spec2 < 0 { raise ValueError("no such option: " + token); }
+                if self._flags[spec2] {
+                    result[self._dests[spec2]] = "true";
+                } else if len(token) > 2 {
+                    result[self._dests[spec2]] = _opt_slice(token, 2, len(token));
+                } else {
+                    if idx + 1 >= len(argv) { raise ValueError("option " + token + " requires an argument"); }
+                    idx += 1;
+                    result[self._dests[spec2]] = argv[idx];
+                }
+            } else {
+                list_append(positionals, token);
+                result["_pos" + str(pos_index)] = token;
+                pos_index += 1;
+            }
+            idx += 1;
+        }
+        var joined: str = "";
+        var k: int = 0;
+        while k < len(positionals) {
+            if k > 0 { joined += " "; }
+            joined += positionals[k];
+            k += 1;
+        }
+        result["_positional"] = joined;
+        return result;
+    }
+
+    fn get_int(self, values: Map<str, str>, name: str) -> int {
+        return _opt_parse_int(_opt_get(values, name));
+    }
+
+    fn get_float(self, values: Map<str, str>, name: str) -> float {
+        return _opt_parse_float(_opt_get(values, name));
+    }
+
+    fn get_bool(self, values: Map<str, str>, name: str) -> bool {
+        var v: str = str_lower(_opt_get(values, name));
+        return v == "true" or v == "1" or v == "yes";
+    }
+}
+
+fn _opt_slice(text: str, start: int, stop: int) -> str {
+    var out: str = "";
+    var i: int = start;
+    while i < stop and i < len(text) { out += text[i]; i += 1; }
+    return out;
+}

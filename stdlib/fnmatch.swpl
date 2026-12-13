@@ -1,0 +1,279 @@
+# Filename pattern matching, modeled on Python's `fnmatch` module,
+# implemented entirely in SWPL source (no dependency on `re`).
+#
+# Adaptation rules (the stdlib-wide convention):
+# - Public names keep their CPython spelling: `fnmatchcase`,
+#   `fnmatch`, `filter`, `filterfalse`, `translate`. `filter_names`
+#   remains as a documented alias of `filter` (the spelling this
+#   module used before the exact CPython name was added; no other
+#   stdlib module defines a flat `filter`, so the exact name is safe).
+# - Matching is implemented directly (recursive backtracking over
+#   `*`), not via the `re` module: importing `re` here would risk
+#   flat-namespace friction and the POSIX ERE engine's dialect gaps
+#   (e.g. reversed ranges) would leak into the semantics.
+#
+# Divergences from CPython, deliberately:
+# - `fnmatch(name, pat)` lowercases both sides (ASCII case folding
+#   via the `str_lower` builtin). On CPython/POSIX that function is
+#   case-sensitive (it only normalizes case on case-insensitive
+#   filesystems); SWPL has no `os.path.normcase` notion, so the
+#   documented SWPL rule is: `fnmatch` is always case-insensitive.
+# - `translate(pat)` produces a POSIX-ERE-*ish* pattern body (no
+#   `(?s:...)` wrapper and no `\z` anchor like CPython's Python-re
+#   output): `*` -> `.*` (consecutive stars collapsed, like
+#   CPython), `?` -> `.`, valid `[...]` classes are copied with
+#   `[!...]` becoming `[^...]`, an unterminated `[` is escaped as a
+#   literal, and other regex specials (`. + ( ) | { } ^ $ \`) are
+#   backslash-escaped. It is meant to be used with a full-match
+#   operation such as `re.fullmatch(translate(pat), text)`.
+#   Reversed ranges such as `[z-a]` are passed through unchanged
+#   (undefined in POSIX ERE); the direct matcher treats them as
+#   matching nothing, like CPython.
+# - Inside a bracket class a backslash escapes the next character
+#   (so `[\]` matches a backslash and `[a\-z]` matches `a`, `-` or
+#   `z`), matching CPython's `fnmatch.translate` reading.
+
+# Index just past the closing `]` of a valid bracket class starting
+# at `start` (where pat[start] == '['), or -1 when the `[` does not
+# open a valid class (unterminated), in which case it is a literal.
+fn _fnmatch_class_end(pat: str, start: int) -> int {
+    var j: int = start + 1;
+    if j < len(pat) && pat[j] == "!" {
+        j += 1;
+    }
+    if j < len(pat) && pat[j] == "]" {
+        j += 1;
+    }
+    while j < len(pat) && pat[j] != "]" {
+        j += 1;
+    }
+    if j >= len(pat) {
+        return -1;
+    }
+    return j + 1;
+}
+
+# Does the valid bracket class pat[start .. end-1] match char `ch`?
+# Handles a leading `!` negation, a literal `]` as first member,
+# `-` ranges, literal `-` at either end, and backslash-escaped
+# members (an escaped `-` never forms a range).
+fn _fnmatch_class_matches(pat: str, start: int, end: int, ch: str) -> bool {
+    var lo: int = start + 1;
+    var hi: int = end - 1;
+    var negated: bool = false;
+    if lo < hi && pat[lo] == "!" {
+        negated = true;
+        lo += 1;
+    }
+    # Tokenize the class body, resolving backslash escapes.
+    var chars: List<str> = [];
+    var escaped: List<bool> = [];
+    var i: int = lo;
+    while i < hi {
+        if pat[i] == "\\" && i + 1 < hi {
+            list_append(chars, pat[i + 1]);
+            list_append(escaped, true);
+            i += 2;
+        } else {
+            list_append(chars, pat[i]);
+            list_append(escaped, false);
+            i += 1;
+        }
+    }
+    var matched: bool = false;
+    var t: int = 0;
+    while t < len(chars) {
+        if t + 2 < len(chars) && chars[t + 1] == "-" && !escaped[t + 1] {
+            var lo_code: int = ord(chars[t]);
+            var hi_code: int = ord(chars[t + 2]);
+            var ch_code: int = ord(ch);
+            if lo_code <= ch_code && ch_code <= hi_code {
+                matched = true;
+            }
+            t += 3;
+        } else {
+            if chars[t] == ch {
+                matched = true;
+            }
+            t += 1;
+        }
+    }
+    if negated {
+        return !matched;
+    }
+    return matched;
+}
+
+fn _fnmatch_rec(name: str, ni_in: int, pat: str, pi_in: int) -> bool {
+    var ni: int = ni_in;
+    var pi: int = pi_in;
+    while pi < len(pat) {
+        var pc: str = pat[pi];
+        if pc == "*" {
+            # Collapse a run of stars, then try every split point.
+            var next_pi: int = pi;
+            while next_pi < len(pat) && pat[next_pi] == "*" {
+                next_pi += 1;
+            }
+            if next_pi >= len(pat) {
+                return true;
+            }
+            var k: int = ni;
+            while k <= len(name) {
+                if _fnmatch_rec(name, k, pat, next_pi) {
+                    return true;
+                }
+                k += 1;
+            }
+            return false;
+        } else if pc == "?" {
+            if ni >= len(name) {
+                return false;
+            }
+            ni += 1;
+            pi += 1;
+        } else if pc == "[" {
+            var end: int = _fnmatch_class_end(pat, pi);
+            if end < 0 {
+                # Unterminated '[' is a literal '['.
+                if ni >= len(name) || name[ni] != "[" {
+                    return false;
+                }
+                ni += 1;
+                pi += 1;
+            } else {
+                if ni >= len(name) {
+                    return false;
+                }
+                if !_fnmatch_class_matches(pat, pi, end, name[ni]) {
+                    return false;
+                }
+                ni += 1;
+                pi = end;
+            }
+        } else {
+            if ni >= len(name) || name[ni] != pc {
+                return false;
+            }
+            ni += 1;
+            pi += 1;
+        }
+    }
+    return ni >= len(name);
+}
+
+fn fnmatchcase(name: str, pat: str) -> bool {
+    return _fnmatch_rec(name, 0, pat, 0);
+}
+
+# Case-insensitive on every platform in SWPL (see header note):
+# both sides are lowercased before matching.
+fn fnmatch(name: str, pat: str) -> bool {
+    return _fnmatch_rec(str_lower(name), 0, str_lower(pat), 0);
+}
+
+fn filter_names(names: List<str>, pat: str) -> List<str> {
+    var out: List<str> = [];
+    var i: int = 0;
+    while i < len(names) {
+        if fnmatch(names[i], pat) {
+            list_append(out, names[i]);
+        }
+        i += 1;
+    }
+    return out;
+}
+
+# CPython `fnmatch.filter(names, pat)`: the names matching `pat`
+# (with SWPL's case-insensitive `fnmatch` semantics, see header).
+fn filter(names: List<str>, pat: str) -> List<str> {
+    return filter_names(names, pat);
+}
+
+# CPython `fnmatch.filterfalse(names, pat)`: the names NOT matching.
+fn filterfalse(names: List<str>, pat: str) -> List<str> {
+    var out: List<str> = [];
+    var i: int = 0;
+    while i < len(names) {
+        if !fnmatch(names[i], pat) {
+            list_append(out, names[i]);
+        }
+        i += 1;
+    }
+    return out;
+}
+
+fn _fnmatch_is_regex_special(ch: str) -> bool {
+    if ch == "." {
+        return true;
+    }
+    if ch == "+" {
+        return true;
+    }
+    if ch == "(" {
+        return true;
+    }
+    if ch == ")" {
+        return true;
+    }
+    if ch == "|" {
+        return true;
+    }
+    if ch == "{" {
+        return true;
+    }
+    if ch == "}" {
+        return true;
+    }
+    if ch == "^" {
+        return true;
+    }
+    if ch == "$" {
+        return true;
+    }
+    return ch == "\\";
+}
+
+fn translate(pat: str) -> str {
+    var out: str = "";
+    var i: int = 0;
+    while i < len(pat) {
+        var pc: str = pat[i];
+        if pc == "*" {
+            # Collapse consecutive stars into a single `.*`.
+            while i < len(pat) && pat[i] == "*" {
+                i += 1;
+            }
+            out += ".*";
+        } else if pc == "?" {
+            out += ".";
+            i += 1;
+        } else if pc == "[" {
+            var end: int = _fnmatch_class_end(pat, i);
+            if end < 0 {
+                out += "\\[";
+                i += 1;
+            } else {
+                out += "[";
+                var j: int = i + 1;
+                if j < end - 1 && pat[j] == "!" {
+                    out += "^";
+                    j += 1;
+                }
+                while j < end - 1 {
+                    out += pat[j];
+                    j += 1;
+                }
+                out += "]";
+                i = end;
+            }
+        } else if _fnmatch_is_regex_special(pc) {
+            out += "\\" + pc;
+            i += 1;
+        } else {
+            out += pc;
+            i += 1;
+        }
+    }
+    return out;
+}

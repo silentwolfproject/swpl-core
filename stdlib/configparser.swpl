@@ -1,0 +1,253 @@
+# INI-style configuration files, modeled on Python's `configparser`.
+# Documented divergences:
+# - `DEFAULT` is an ordinary section (no fallback merging);
+# - interpolation (%(name)s) is not performed;
+# - comments start with `;` or `#` at line start (after trimming) or
+#   after whitespace; keys are case-preserved (CPython lowercases);
+# - nested tables use parallel name/data lists (SWPL has no nested generics).
+
+fn _cfg_trim(text: str) -> str {
+    var start: int = 0;
+    var stop: int = len(text);
+    while start < stop and (text[start] == " " or text[start] == "\t" or text[start] == "\r") {
+        start += 1;
+    }
+    while stop > start and (text[stop - 1] == " " or text[stop - 1] == "\t" or text[stop - 1] == "\r") {
+        stop -= 1;
+    }
+    var out: str = "";
+    var i: int = start;
+    while i < stop { out += text[i]; i += 1; }
+    return out;
+}
+
+fn _cfg_split_lines(text: str) -> List<str> {
+    return str_split(text, "\n");
+}
+
+class ConfigParser {
+    var _sec_names: List<str>;
+    var _sec_data: List<Map<str, str> >;
+
+    fn __init__(self) {
+        self._sec_names = [];
+        self._sec_data = [];
+    }
+
+    fn _find(self, section: str) -> int {
+        var i: int = 0;
+        while i < len(self._sec_names) {
+            if self._sec_names[i] == section { return i; }
+            i += 1;
+        }
+        return -1;
+    }
+
+    fn read_string(self, text: str) -> bool {
+        var current: str = "";
+        var have_current: bool = false;
+        var lines: List<str> = _cfg_split_lines(text);
+        var i: int = 0;
+        while i < len(lines) {
+            var line: str = _cfg_trim(lines[i]);
+            i += 1;
+            if len(line) == 0 { continue; }
+            if line[0] == ";" or line[0] == "#" { continue; }
+            if line[0] == "[" {
+                var end: int = len(line) - 1;
+                while end > 0 and line[end] != "]" { end -= 1; }
+                if end <= 0 { raise ValueError("malformed section header: " + line); }
+                var name: str = _cfg_trim(_cfg_slice(line, 1, end));
+                current = name;
+                have_current = true;
+                if self._find(name) < 0 {
+                    list_append(self._sec_names, name);
+                    var blank: Map<str, str> = {};
+                    list_append(self._sec_data, blank);
+                }
+                continue;
+            }
+            if not have_current {
+                raise ValueError("option outside any section: " + line);
+            }
+            var eq: int = -1;
+            var colon: int = -1;
+            var j: int = 0;
+            while j < len(line) {
+                if line[j] == "=" and eq < 0 { eq = j; }
+                if line[j] == ":" and colon < 0 { colon = j; }
+                j += 1;
+            }
+            var cut: int = eq;
+            if colon >= 0 and (cut < 0 or colon < cut) { cut = colon; }
+            if cut < 0 { raise ValueError("malformed option line: " + line); }
+            var key: str = _cfg_trim(_cfg_slice(line, 0, cut));
+            var value: str = _cfg_trim(_cfg_slice(line, cut + 1, len(line)));
+            var idx: int = self._find(current);
+            var section_map: Map<str, str> = self._sec_data[idx];
+            section_map[key] = value;
+        }
+        return true;
+    }
+
+    fn read_file(self, path: str) -> bool {
+        return self.read_string(read_text(path));
+    }
+
+    fn sections(self) -> List<str> {
+        var out: List<str> = [];
+        var i: int = 0;
+        while i < len(self._sec_names) { list_append(out, self._sec_names[i]); i += 1; }
+        return out;
+    }
+
+    fn has_section(self, section: str) -> bool {
+        return self._find(section) >= 0;
+    }
+
+    fn has_option(self, section: str, option: str) -> bool {
+        var idx: int = self._find(section);
+        if idx < 0 { return false; }
+        var section_map: Map<str, str> = self._sec_data[idx];
+        return map_contains_str(section_map, option);
+    }
+
+    fn get(self, section: str, option: str, fallback: str = "") -> str {
+        if not self.has_option(section, option) { return fallback; }
+        var idx: int = self._find(section);
+        var section_map: Map<str, str> = self._sec_data[idx];
+        return section_map[option];
+    }
+
+    fn getint(self, section: str, option: str, fallback: int = 0) -> int {
+        if not self.has_option(section, option) { return fallback; }
+        return parse_int_str(self.get(section, option, ""));
+    }
+
+    fn getfloat(self, section: str, option: str, fallback: float = 0.0) -> float {
+        if not self.has_option(section, option) { return fallback; }
+        return parse_float_str(self.get(section, option, ""));
+    }
+
+    fn getboolean(self, section: str, option: str, fallback: bool = false) -> bool {
+        if not self.has_option(section, option) { return fallback; }
+        var v: str = str_lower(self.get(section, option, ""));
+        return v == "1" or v == "true" or v == "yes" or v == "on";
+    }
+
+    fn options(self, section: str) -> List<str> {
+        var out: List<str> = [];
+        var idx: int = self._find(section);
+        if idx < 0 { return out; }
+        var section_map: Map<str, str> = self._sec_data[idx];
+        for key in section_map {
+            list_append(out, key);
+        }
+        return out;
+    }
+
+    fn items(self, section: str) -> List<str> {
+        var out: List<str> = [];
+        var opts: List<str> = self.options(section);
+        var i: int = 0;
+        while i < len(opts) {
+            list_append(out, opts[i] + "=" + self.get(section, opts[i], ""));
+            i += 1;
+        }
+        return out;
+    }
+}
+
+fn _cfg_slice(text: str, start: int, stop: int) -> str {
+    var out: str = "";
+    var i: int = start;
+    while i < stop and i < len(text) { out += text[i]; i += 1; }
+    return out;
+}
+
+fn parse_int_str(text: str) -> int {
+    var t: str = _cfg_trim(text);
+    var neg: bool = false;
+    var i: int = 0;
+    if len(t) > 0 and t[0] == "-" { neg = true; i = 1; }
+    else if len(t) > 0 and t[0] == "+" { i = 1; }
+    var value: int = 0;
+    while i < len(t) {
+        var ch: str = t[i];
+        var d: int = 0;
+        if ch == "0" { d = 0; }
+        else if ch == "1" { d = 1; }
+        else if ch == "2" { d = 2; }
+        else if ch == "3" { d = 3; }
+        else if ch == "4" { d = 4; }
+        else if ch == "5" { d = 5; }
+        else if ch == "6" { d = 6; }
+        else if ch == "7" { d = 7; }
+        else if ch == "8" { d = 8; }
+        else if ch == "9" { d = 9; }
+        else { raise ValueError("invalid integer: " + text); }
+        value = value * 10 + d;
+        i += 1;
+    }
+    if neg { return -value; }
+    return value;
+}
+
+fn parse_float_str(text: str) -> float {
+    var t: str = _cfg_trim(text);
+    if t == "inf" or t == "+inf" { return math_exp(1000.0); }
+    if t == "-inf" { return -math_exp(1000.0); }
+    var neg: bool = false;
+    var i: int = 0;
+    if len(t) > 0 and t[0] == "-" { neg = true; i = 1; }
+    else if len(t) > 0 and t[0] == "+" { i = 1; }
+    var value: float = 0.0;
+    var frac: bool = false;
+    var divisor: float = 1.0;
+    while i < len(t) {
+        var ch: str = t[i];
+        if ch == "." { frac = true; i += 1; continue; }
+        if ch == "e" or ch == "E" { break; }
+        var d: int = _cfg_digit(ch);
+        if not frac {
+            value = value * 10.0 + d * 1.0;
+        } else {
+            divisor = divisor * 10.0;
+            value = value + d * 1.0 / divisor;
+        }
+        i += 1;
+    }
+    if i < len(t) and (t[i] == "e" or t[i] == "E") {
+        i += 1;
+        var eneg: bool = false;
+        if i < len(t) and t[i] == "-" { eneg = true; i += 1; }
+        else if i < len(t) and t[i] == "+" { i += 1; }
+        var evalue: int = 0;
+        while i < len(t) { evalue = evalue * 10 + _cfg_digit(t[i]); i += 1; }
+        if eneg { evalue = -evalue; }
+        value = value * math_pow(10.0, evalue * 1.0);
+    }
+    if neg { return -value; }
+    return value;
+}
+
+fn _cfg_digit(ch: str) -> int {
+    if ch == "0" { return 0; }
+    if ch == "1" { return 1; }
+    if ch == "2" { return 2; }
+    if ch == "3" { return 3; }
+    if ch == "4" { return 4; }
+    if ch == "5" { return 5; }
+    if ch == "6" { return 6; }
+    if ch == "7" { return 7; }
+    if ch == "8" { return 8; }
+    if ch == "9" { return 9; }
+    raise ValueError("invalid digit: " + ch);
+    return 0;
+}
+
+fn parse_string(text: str) -> ConfigParser {
+    var parser: ConfigParser = ConfigParser();
+    parser.read_string(text);
+    return parser;
+}

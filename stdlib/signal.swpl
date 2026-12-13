@@ -1,0 +1,68 @@
+# signal — selected CPython parity surface (see header notes in generated block).
+
+# --- Generated CPython 3.14 parity constants for `signal` (Linux values,
+# constant values generated from CPython 3.14 on Linux) ---
+var ITIMER_PROF: int = 2;
+var ITIMER_REAL: int = 0;
+var ITIMER_VIRTUAL: int = 1;
+var NSIG: int = 65;
+var SIGABRT: int = 6;
+var SIGALRM: int = 14;
+var SIGBUS: int = 7;
+var SIGCHLD: int = 17;
+var SIGCLD: int = 17;
+var SIGCONT: int = 18;
+var SIGFPE: int = 8;
+var SIGHUP: int = 1;
+var SIGILL: int = 4;
+var SIGINT: int = 2;
+var SIGIO: int = 29;
+var SIGIOT: int = 6;
+var SIGKILL: int = 9;
+var SIGPIPE: int = 13;
+var SIGPOLL: int = 29;
+var SIGPROF: int = 27;
+var SIGPWR: int = 30;
+var SIGQUIT: int = 3;
+var SIGRTMAX: int = 64;
+var SIGRTMIN: int = 34;
+var SIGSEGV: int = 11;
+var SIGSTKFLT: int = 16;
+var SIGSTOP: int = 19;
+var SIGSYS: int = 31;
+var SIGTERM: int = 15;
+var SIGTRAP: int = 5;
+var SIGTSTP: int = 20;
+var SIGTTIN: int = 21;
+var SIGTTOU: int = 22;
+var SIGURG: int = 23;
+var SIGUSR1: int = 10;
+var SIGUSR2: int = 12;
+var SIGVTALRM: int = 26;
+var SIGWINCH: int = 28;
+var SIGXCPU: int = 24;
+var SIGXFSZ: int = 25;
+var SIG_BLOCK: int = 0;
+var SIG_DFL: int = 0;
+var SIG_IGN: int = 1;
+var SIG_SETMASK: int = 2;
+var SIG_UNBLOCK: int = 1;
+
+# CPython `signal` parity note: SWPL has no OS signal-handler installation,
+# so `signal`/`getsignal`/`alarm` report the default (0) and otherwise do
+# not install handlers. SIG* numeric constants above are exact Linux values.
+
+class Signals {
+    var value: int;
+    fn __init__(self, value: int = 0) { self.value = value; }
+}
+
+class Handlers {
+    var value: int;
+    fn __init__(self, value: int = 0) { self.value = value; }
+}
+
+fn signal(signum: int, handler: int = 0) -> int { return 0; }
+fn getsignal(signum: int) -> int { return 0; }
+fn alarm(seconds: int) -> int { return 0; }
+fn valid_signals() -> List<int> { return []; }

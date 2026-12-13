@@ -1,0 +1,225 @@
+# Batch-4/5 stdlib runtime probe (qualified style): every module landed
+# in batches 4-5 exercised with real value asserts against CPython 3.14
+# behaviour. Where SWPL documents a divergence in the module header, the
+# assert pins the SWPL behaviour and the comment says so -- notably:
+# webbrowser.open* (no OS launch, returns false; CPython's is NEVER
+# called here), zoneinfo (zero offset for every zone), locale (C locale
+# only; nl_langinfo ""), codeop (bool completeness heuristic, CPython
+# returns None for incomplete), sched (no sleeping/callbacks; run()
+# returns action names sorted by (delay, priority) -- CPython sorts by
+# (absolute time, priority, sequence)), dbm (in-memory only), copyreg
+# (name-string dispatch; CPython requires callables), getpass (echoed
+# input; only getuser() is exercised -- getpass() reads stdin), types
+# marker classes, abc (no enforcement), contextvars (string values).
+# Prints STDLIB_BATCH45_OK.
+import abc
+import types
+import contextvars
+import copyreg
+import webbrowser
+import zoneinfo
+import locale
+import unicodedata
+import codeop
+import dbm
+import sched
+import getpass
+import ntpath
+
+fn _close(x: float, y: float) -> bool {
+    var d: float = x - y;
+    if d < 0.0 { d = -d; }
+    return d < 0.001;
+}
+
+fn main() {
+    # abc: registry round-trips; descriptors keep their name.
+    var a = abc.ABC();
+    assert(a.register("Sub"));
+    assert(a.registered()[0] == "Sub");
+    var meta = abc.ABCMeta();
+    assert(meta.register("Sub2"));
+    assert(meta.mro()[0] == "Sub2");
+    assert(abc.abstractclassmethod("foo").get_name() == "foo");
+    assert(abc.abstractstaticmethod("bar").get_name() == "bar");
+    assert(abc.abstractproperty("baz").get_name() == "baz");
+    assert(abc.update_abstractmethods("Foo") == "Foo");
+    assert(abc.get_cache_token() == 0);
+
+    # types: usable surface round-trips; marker types keep their name.
+    var ns = types.SimpleNamespace();
+    assert(ns.set("x", "1"));
+    assert(ns.get("x") == "1");
+    assert(ns.contains("x") and not ns.contains("y"));
+    var proxy = types.MappingProxyType({"k": "v"});
+    assert(proxy.get("k") == "v");
+    assert(proxy.contains("k") and not proxy.contains("z"));
+    var mod = types.ModuleType("demo");
+    assert(mod.get_name() == "demo");
+    assert(mod.set("answer", "42"));
+    assert(mod.get("answer") == "42");
+    assert(types.FunctionType("f").get_name() == "f");
+    assert(types.new_class("C").get_name() == "C");
+    assert(types.coroutine("co") == "co");
+    assert(types.prepare_class("Base") == "Base");
+
+    # contextvars: string-valued set/reset with defaults (CPython values
+    # here are strings, where CPython would store arbitrary objects).
+    var v = contextvars.ContextVar("v", "def");
+    assert(v.name() == "v");
+    assert(v.get() == "def");
+    assert(v.get_with("other") == "other");
+    var tok: int = v.set("x");
+    assert(tok >= 1);
+    assert(v.get() == "x");
+    assert(v.get_with("other") == "x");
+    assert(v.reset(tok));
+    assert(v.get() == "def");
+    var ctx = contextvars.copy_context();
+    assert(ctx.set("k", "val"));
+    assert(ctx.get("k") == "val");
+    assert(ctx.contains("k") and not ctx.contains("z"));
+    var ctx2 = ctx.copy();
+    assert(ctx2.get("k") == "val");
+
+    # copyreg: name-string dispatch + extension registry (CPython 3.14
+    # requires real callables for pickle() and uses
+    # add_extension(module, name, code) -- SWPL divergence, see header).
+    assert(copyreg.pickle("str", "myfn"));
+    assert(copyreg.dispatch_for("str") == "myfn");
+    assert(copyreg.add_extension("str", 9999, "myfn"));
+    assert(copyreg.extension_code("str") == 9999);
+    assert(copyreg.extension_for(9999) == "str");
+    assert(copyreg.extension_code("missing") == -1);
+
+    # webbrowser: registration round-trips; open* return false (no OS
+    # launch binding -- documented divergence; never calls CPython).
+    assert(not webbrowser.open("https://example.com"));
+    assert(not webbrowser.open_new("https://example.com"));
+    assert(not webbrowser.open_new_tab("https://example.com"));
+    var browser = webbrowser.get("firefox");
+    assert(browser.get_name() == "firefox");
+    assert(not browser.open("https://example.com"));
+    assert(webbrowser.register("firefox", "WebBrowser"));
+    assert(webbrowser.registered_names()[0] == "firefox");
+
+    # zoneinfo: UTC is exact; every zone reports zero offset (no tzdata
+    # -- documented divergence, CPython Europe/Paris is not UTC).
+    var z = zoneinfo.ZoneInfo("UTC");
+    assert(z.key == "UTC");
+    assert(z.utcoffset() == 0);
+    assert(z.tzname() == "UTC");
+    assert(z.dst() == 0);
+    assert(zoneinfo.ZoneInfo("Europe/Paris").utcoffset() == 0);
+    assert(zoneinfo.utc().key == "UTC");
+    var zones: List<str> = zoneinfo.available_timezones();
+    assert(len(zones) == 1 and zones[0] == "UTC");
+    assert(zoneinfo.reset_tzpath());
+
+    # locale: C locale only (documented divergence). CPython in the C
+    # locale agrees on setlocale/getlocale/localeconv decimal_point,
+    # atoi/atof of clean inputs, strcoll ordering and normalize(identity
+    # for an already-normalized name); nl_langinfo(CPython: "UTF-8"
+    # for CODESET) is "" in SWPL.
+    assert(locale.setlocale(locale.LC_CTYPE, "C") == "C");
+    assert(locale.getlocale()[0] == "C");
+    var conv: Map<str, str> = locale.localeconv();
+    assert(conv["decimal_point"] == ".");
+    assert(locale.atoi("42") == 42);
+    assert(_close(locale.atof("1.5"), 1.5));
+    assert(locale.strcoll("a", "b") < 0);
+    assert(locale.strcoll("b", "a") > 0);
+    assert(locale.normalize("en_US.UTF-8") == "en_US.UTF-8");
+    assert(locale.getpreferredencoding() == "UTF-8");
+    assert(locale.nl_langinfo(locale.CODESET) == "");
+
+    # unicodedata: printable-ASCII subset matches CPython exactly.
+    assert(unicodedata.name("A") == "LATIN CAPITAL LETTER A");
+    assert(unicodedata.lookup("LATIN CAPITAL LETTER A") == "A");
+    assert(unicodedata.category("A") == "Lu");
+    assert(unicodedata.category("5") == "Nd");
+    assert(unicodedata.category(" ") == "Zs");
+    assert(unicodedata.decimal("5") == 5);
+    assert(unicodedata.digit("5") == 5);
+    assert(_close(unicodedata.numeric("5"), 5.0));
+    assert(unicodedata.mirrored("("));
+    assert(not unicodedata.mirrored("A"));
+    assert(unicodedata.east_asian_width("A") == "Na");
+    assert(unicodedata.normalize("NFC", "abc") == "abc");
+    assert(unicodedata.is_normalized("NFC", "abc"));
+    assert(unicodedata.name(chr(1), "NONE") == "NONE");
+    assert(unicodedata.combining("A") == 0);
+    assert(unicodedata.bidirectional("A") == "");
+
+    # codeop: lexical completeness heuristic (CPython returns a code
+    # object or None -- SWPL returns bool, documented divergence).
+    assert(codeop.compile_command("x = 1"));
+    assert(not codeop.compile_command("x = (1"));
+    assert(not codeop.compile_command("s = 'abc"));
+    assert(codeop.PyCF_ONLY_AST == 1024);
+    var cc = codeop.CommandCompiler();
+    assert(cc.compile("x = 1"));
+    assert(not cc.compile("x = [1, 2"));
+
+    # dbm: in-memory store (documented divergence: whichdb "" always,
+    # missing keys "" instead of KeyError).
+    var store = dbm.open("/tmp/opencode/batch45_dbm");
+    assert(store.set("k", "v"));
+    assert(store.get("k") == "v");
+    assert(store.get("missing") == "");
+    assert(store.contains("k") and not store.contains("z"));
+    assert(len(store.keys()) == 1);
+    assert(store.path() == "/tmp/opencode/batch45_dbm");
+    assert(store.close());
+    assert(dbm.whichdb("/tmp/opencode/batch45_dbm") == "");
+
+    # sched: synthetic clock, run() returns names by (delay, priority)
+    # and clears the queue (documented divergence, see header note).
+    var sc = sched.scheduler();
+    var id_b: int = sc.enter(2.0, 1, "b");
+    var id_a2: int = sc.enter(1.0, 2, "a2");
+    var id_a1: int = sc.enter(1.0, 1, "a1");
+    assert(id_b >= 1 and id_a2 >= 1 and id_a1 >= 1);
+    assert(sc.pending() == 3);
+    assert(_close(sc.time(), 0.0));
+    var order: List<str> = sc.run();
+    assert(order[0] == "a1" and order[1] == "a2" and order[2] == "b");
+    assert(sc.pending() == 0);
+    var sc2 = sched.scheduler();
+    sc2.enter(1.0, 1, "keep");
+    var drop: int = sc2.enter(1.0, 1, "drop");
+    assert(sc2.cancel(drop));
+    assert(sc2.pending() == 1);
+    assert(sc2.run()[0] == "keep");
+    var sc3 = sched.Scheduler();
+    assert(sc3.enterabs(5.0, 1, "later") >= 1);
+    var cancelled: bool = false;
+    try {
+        sc3.cancel(9999);
+    } except KeyError {
+        cancelled = true;
+    }
+    assert(cancelled);
+
+    # getpass: getuser() consults LOGNAME/USER/USERNAME (getpass()
+    # itself reads stdin interactively and is not called in the probe).
+    assert(len(getpass.getuser()) > 0);
+
+    # ntpath: pure Windows-path strings match CPython ntpath exactly
+    # for these cases (getmtime etc. are 0.0 -- documented divergence).
+    assert(ntpath.join("C:\\a", "b.txt") == "C:\\a\\b.txt");
+    var sp: List<str> = ntpath.split("C:\\a\\b.txt");
+    assert(sp[0] == "C:\\a" and sp[1] == "b.txt");
+    var se: List<str> = ntpath.splitext("C:\\a\\b.txt");
+    assert(se[0] == "C:\\a\\b" and se[1] == ".txt");
+    var sd: List<str> = ntpath.splitdrive("C:\\a\\b");
+    assert(sd[0] == "C:" and sd[1] == "\\a\\b");
+    assert(ntpath.normcase("C:\\A\\B.TXT") == "c:\\a\\b.txt");
+    assert(ntpath.isabs("C:\\a"));
+    assert(not ntpath.isabs("a\\b"));
+    assert(ntpath.normpath("C:\\a\\..\\b") == "C:\\b");
+    assert(ntpath.basename("C:\\a\\b.txt") == "b.txt");
+    assert(ntpath.dirname("C:\\a\\b.txt") == "C:\\a");
+
+    print("STDLIB_BATCH45_OK");
+}

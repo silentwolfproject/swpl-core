@@ -171,9 +171,13 @@ fn _pathlib_make_parent_dirs(path: str) -> bool {
 
 class Path {
     var raw: str;
+    var home: str;
+    var cwd: str;
 
-    fn __init__(self, raw: str) {
+    fn __init__(self, raw: str = "") {
         self.raw = raw;
+        self.home = env_get("HOME");
+        self.cwd = os_getcwd();
     }
 
     fn to_str(self) -> str {
@@ -484,17 +488,6 @@ class Path {
         return file_write_bytes(self.raw, data);
     }
 
-    static fn cwd() -> Path {
-        return Path(os_getcwd());
-    }
-
-    static fn home() -> Path {
-        if env_present("HOME") {
-            return Path(env_get("HOME"));
-        }
-        return Path("");
-    }
-
     fn exists(self) -> bool {
         return file_exists(self.raw);
     }
@@ -528,14 +521,17 @@ fn join_path(left: str, right: str) -> str {
     return _pathlib_join(left, right);
 }
 
-# Module-level spellings mirroring Path.cwd()/Path.home() for callers
-# that import plain functions instead of the class.
+# Module-level spellings mirroring the Path().cwd / Path().home fields
+# for callers that import plain functions instead of the class. NOTE
+# (user-mandated style): `Path().home` / `Path().cwd` are FIELDS in SWPL
+# (property-style, no call), unlike CPython's Path.home()/Path.cwd()
+# classmethods; use these module functions for the callable form.
 fn cwd() -> Path {
     return Path(os_getcwd());
 }
 
 fn home() -> Path {
-    return Path.home();
+    return Path(env_get("HOME"));
 }
 
 fn pure_posix_path(raw: str) -> Path {

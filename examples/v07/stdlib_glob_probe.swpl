@@ -1,0 +1,86 @@
+# Probe for stdlib/glob.swpl. Creates a small fixture tree under
+# /tmp/opencode/swpl-globtest, asserts CPython-3.14-matching
+# `glob.glob` results (sorted, dotfiles excluded unless the
+# pattern component starts with `.`), then cleans the tree up.
+# `glob_escape` is the prefixed spelling of CPython's
+# `glob.escape` (bare `escape` belongs to `re` in the flat
+# namespace). `os_mkdir`/`write_text`/`remove_file`/`os_rmdir`
+# are runtime builtins, used directly.
+from glob import glob, iglob, glob_escape
+
+fn list_str_eq(a: List<str>, b: List<str>) -> bool {
+    if len(a) != len(b) {
+        return false;
+    }
+    var i: int = 0;
+    while i < len(a) {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+fn cleanup(root: str) -> void {
+    remove_file(root + "/a.txt");
+    remove_file(root + "/b.py");
+    remove_file(root + "/.hidden");
+    remove_file(root + "/sub/c.txt");
+    remove_file(root + "/sub/d.log");
+    os_rmdir(root + "/sub");
+    os_rmdir(root);
+}
+
+fn main() {
+    var root: str = "/tmp/opencode/swpl-globtest";
+    cleanup(root);
+    os_mkdir(root);
+    os_mkdir(root + "/sub");
+    write_text(root + "/a.txt", "a");
+    write_text(root + "/b.py", "b");
+    write_text(root + "/.hidden", "h");
+    write_text(root + "/sub/c.txt", "c");
+    write_text(root + "/sub/d.log", "d");
+
+    # Single-component wildcards; dotfiles excluded by default.
+    assert(list_str_eq(glob(root + "/*.txt"), [root + "/a.txt"]));
+    assert(list_str_eq(glob(root + "/*.py"), [root + "/b.py"]));
+    assert(list_str_eq(glob(root + "/*"), [root + "/a.txt", root + "/b.py", root + "/sub"]));
+    assert(list_str_eq(glob(root + "/.*"), [root + "/.hidden"]));
+    assert(list_str_eq(glob(root + "/*.log"), []));
+
+    # Multi-component walk.
+    assert(list_str_eq(glob(root + "/*/*.txt"), [root + "/sub/c.txt"]));
+    assert(list_str_eq(glob(root + "/sub/*.log"), [root + "/sub/d.log"]));
+    assert(list_str_eq(glob(root + "/*/*.py"), []));
+
+    # `**` is treated as `*` (one level) — documented divergence.
+    assert(list_str_eq(glob(root + "/**"), [root + "/a.txt", root + "/b.py", root + "/sub"]));
+    assert(list_str_eq(glob(root + "/**.txt"), [root + "/a.txt"]));
+
+    # Literal patterns: existing path returns itself, missing
+    # path returns nothing; directories are included.
+    assert(list_str_eq(glob(root + "/a.txt"), [root + "/a.txt"]));
+    assert(list_str_eq(glob(root + "/sub"), [root + "/sub"]));
+    assert(list_str_eq(glob(root + "/missing.txt"), []));
+    assert(list_str_eq(glob(root + "/"), [root + "/"]));
+    assert(list_str_eq(glob(""), []));
+
+    # iglob is an eager alias of glob.
+    assert(list_str_eq(iglob(root + "/*.txt"), [root + "/a.txt"]));
+    assert(list_str_eq(iglob(root + "/*/*.txt"), glob(root + "/*/*.txt")));
+
+    # glob_escape: CPython glob.escape spellings.
+    assert(glob_escape("a*b") == "a[*]b");
+    assert(glob_escape("[x]") == "[[]x]");
+    assert(glob_escape("a?b") == "a[?]b");
+    assert(glob_escape("plain") == "plain");
+    assert(glob_escape("a[b") == "a[[]b");
+    assert(glob_escape("") == "");
+
+    cleanup(root);
+    assert(!file_exists(root));
+
+    print("GLOB_OK");
+}

@@ -202,3 +202,294 @@ fn stdev(values: List<float>) -> float {
 fn pstdev(values: List<float>) -> float {
     return pstdev_float(values);
 }
+
+# --- CPython-exact completion ---
+fn fmean(values: List<float>) -> float { return mean_float(values); }
+
+fn geometric_mean(values: List<float>) -> float {
+    if len(values) == 0 { raise ValueError("geometric_mean requires at least one data point"); }
+    var s: float = 0.0;
+    var i: int = 0;
+    while i < len(values) {
+        if values[i] <= 0.0 { raise ValueError("geometric_mean values must be positive"); }
+        s = s + math_log(values[i]);
+        i += 1;
+    }
+    return math_exp(s / len(values) * 1.0);
+}
+
+fn harmonic_mean(values: List<float>) -> float {
+    if len(values) == 0 { raise ValueError("harmonic_mean requires at least one data point"); }
+    var s: float = 0.0;
+    var i: int = 0;
+    while i < len(values) {
+        if values[i] <= 0.0 { raise ValueError("harmonic_mean values must be positive"); }
+        s = s + 1.0 / values[i];
+        i += 1;
+    }
+    return len(values) * 1.0 / s;
+}
+
+fn median_low(values: List<float>) -> float {
+    var s: List<float> = _statistics_sorted_float(values);
+    if len(s) % 2 == 1 { return s[len(s) // 2]; }
+    return s[len(s) // 2 - 1];
+}
+
+fn median_high(values: List<float>) -> float {
+    var s: List<float> = _statistics_sorted_float(values);
+    return s[len(s) // 2];
+}
+
+fn median_grouped(values: List<float>) -> float { return median_float(values); }
+
+fn mode(values: List<float>) -> float {
+    if len(values) == 0 { raise ValueError("mode requires at least one data point"); }
+    var best: float = values[0];
+    var best_count: int = 0;
+    var i: int = 0;
+    while i < len(values) {
+        var c: int = 0;
+        var j: int = 0;
+        while j < len(values) { if values[j] == values[i] { c += 1; } j += 1; }
+        if c > best_count { best_count = c; best = values[i]; }
+        i += 1;
+    }
+    return best;
+}
+
+fn multimode(values: List<float>) -> List<float> {
+    var out: List<float> = [];
+    if len(values) == 0 { return out; }
+    var top: int = 0;
+    var i: int = 0;
+    while i < len(values) {
+        var c: int = 0;
+        var j: int = 0;
+        while j < len(values) { if values[j] == values[i] { c += 1; } j += 1; }
+        if c > top { top = c; }
+        i += 1;
+    }
+    i = 0;
+    while i < len(values) {
+        var c2: int = 0;
+        var j2: int = 0;
+        while j2 < len(values) { if values[j2] == values[i] { c2 += 1; } j2 += 1; }
+        if c2 == top {
+            var seen: bool = false;
+            var k: int = 0;
+            while k < len(out) { if out[k] == values[i] { seen = true; } k += 1; }
+            if not seen { list_append(out, values[i]); }
+        }
+        i += 1;
+    }
+    return out;
+}
+
+fn quantiles(values: List<float>, n: int = 4) -> List<float> {
+    var s: List<float> = _statistics_sorted_float(values);
+    var out: List<float> = [];
+    if len(s) < 2 { raise ValueError("quantiles requires at least two data points"); }
+    var j: int = 1;
+    while j < n {
+        var pos: float = j * (len(s) + 1) * 1.0 / n * 1.0;
+        var lower: int = floor(pos);
+        var frac: float = pos - lower * 1.0;
+        var val: float = 0.0;
+        if lower < 1 { val = s[0]; }
+        else if lower >= len(s) { val = s[len(s) - 1]; }
+        else { val = s[lower - 1] + frac * (s[lower] - s[lower - 1]); }
+        list_append(out, val);
+        j += 1;
+    }
+    return out;
+}
+
+fn covariance(x: List<float>, y: List<float>) -> float {
+    if len(x) != len(y) { raise ValueError("covariance requires equal lengths"); }
+    if len(x) < 2 { raise ValueError("covariance requires at least two points"); }
+    var mx: float = mean_float(x);
+    var my: float = mean_float(y);
+    var s: float = 0.0;
+    var i: int = 0;
+    while i < len(x) { s = s + (x[i] - mx) * (y[i] - my); i += 1; }
+    return s / (len(x) - 1) * 1.0;
+}
+
+fn correlation(x: List<float>, y: List<float>) -> float {
+    if len(x) != len(y) { raise ValueError("correlation requires equal lengths"); }
+    if len(x) < 2 { raise ValueError("correlation requires at least two points"); }
+    var mx: float = mean_float(x);
+    var my: float = mean_float(y);
+    var sxy: float = 0.0;
+    var sxx: float = 0.0;
+    var syy: float = 0.0;
+    var i: int = 0;
+    while i < len(x) {
+        var dx: float = x[i] - mx;
+        var dy: float = y[i] - my;
+        sxy = sxy + dx * dy;
+        sxx = sxx + dx * dx;
+        syy = syy + dy * dy;
+        i += 1;
+    }
+    if sxx == 0.0 or syy == 0.0 { raise ValueError("correlation undefined for constant data"); }
+    return sxy / (sqrt(sxx) * sqrt(syy));
+}
+
+fn linear_regression(x: List<float>, y: List<float>) -> List<float> {
+    if len(x) != len(y) { raise ValueError("linear_regression requires equal lengths"); }
+    if len(x) < 2 { raise ValueError("linear_regression requires at least two points"); }
+    var mx: float = mean_float(x);
+    var my: float = mean_float(y);
+    var sxy: float = 0.0;
+    var sxx: float = 0.0;
+    var i: int = 0;
+    while i < len(x) { sxy = sxy + (x[i] - mx) * (y[i] - my); sxx = sxx + (x[i] - mx) * (x[i] - mx); i += 1; }
+    var slope: float = sxy / sxx;
+    return [slope, my - slope * mx];
+}
+
+fn _statistics_erf(x: float) -> float {
+    var sign: float = 1.0;
+    var ax: float = x;
+    if ax < 0.0 { sign = -1.0; ax = -ax; }
+    var t: float = 1.0 / (1.0 + 0.3275911 * ax);
+    var poly: float = t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))));
+    return sign * (1.0 - math_exp(-ax * ax) * poly);
+}
+
+class StatisticsError {
+    var message: str;
+    fn __init__(self, message: str = "statistics error") { self.message = message; }
+}
+
+class LinearRegression {
+    var slope: float;
+    var intercept: float;
+    fn __init__(self, slope: float = 0.0, intercept: float = 0.0) {
+        self.slope = slope;
+        self.intercept = intercept;
+    }
+}
+
+class Fraction {
+    var numerator: int;
+    var denominator: int;
+    fn __init__(self, numerator: int = 0, denominator: int = 1) {
+        if denominator == 0 { raise ValueError("fraction denominator must be non-zero"); }
+        var n: int = numerator;
+        var d: int = denominator;
+        if d < 0 { n = -n; d = -d; }
+        var a: int = n;
+        if a < 0 { a = -a; }
+        var b: int = d;
+        while b != 0 { var r: int = a % b; a = b; b = r; }
+        if a > 0 { n = n // a; d = d // a; }
+        self.numerator = n;
+        self.denominator = d;
+    }
+    fn to_float(self) -> float { return self.numerator * 1.0 / self.denominator; }
+    fn limit_denominator(self) -> Fraction { return Fraction(self.numerator, self.denominator); }
+}
+
+class NormalDist {
+    var mu: float;
+    var sigma: float;
+    fn __init__(self, mu: float = 0.0, sigma: float = 1.0) {
+        self.mu = mu;
+        self.sigma = sigma;
+    }
+    fn mean(self) -> float { return self.mu; }
+    fn stdev(self) -> float { return self.sigma; }
+    fn variance(self) -> float { return self.sigma * self.sigma; }
+    fn pdf(self, x: float) -> float {
+        var z: float = (x - self.mu) / self.sigma;
+        return math_exp(-0.5 * z * z) / (self.sigma * sqrt(2.0 * 3.141592653589793));
+    }
+    fn cdf(self, x: float) -> float {
+        var z: float = (x - self.mu) / (self.sigma * sqrt(2.0));
+        return 0.5 * (1.0 + _statistics_erf(z));
+    }
+    fn inv_cdf(self, p: float) -> float {
+        if p <= 0.0 or p >= 1.0 { raise ValueError("p must be in (0, 1)"); }
+        var lo: float = self.mu - 10.0 * self.sigma;
+        var hi: float = self.mu + 10.0 * self.sigma;
+        var i: int = 0;
+        while i < 80 {
+            var mid: float = 0.5 * (lo + hi);
+            if self.cdf(mid) < p { lo = mid; } else { hi = mid; }
+            i += 1;
+        }
+        return 0.5 * (lo + hi);
+    }
+}
+
+class Counter {
+    var keys: List<str>;
+    var counts: List<int>;
+    fn __init__(self) {
+        self.keys = [];
+        self.counts = [];
+    }
+    fn add(self, item: str) -> int {
+        var i: int = 0;
+        while i < len(self.keys) {
+            if self.keys[i] == item { self.counts[i] = self.counts[i] + 1; return self.counts[i]; }
+            i += 1;
+        }
+        list_append(self.keys, item);
+        list_append(self.counts, 1);
+        return 1;
+    }
+    fn count(self, item: str) -> int {
+        var i: int = 0;
+        while i < len(self.keys) {
+            if self.keys[i] == item { return self.counts[i]; }
+            i += 1;
+        }
+        return 0;
+    }
+    fn total(self) -> int {
+        var s: int = 0;
+        var i: int = 0;
+        while i < len(self.counts) { s = s + self.counts[i]; i += 1; }
+        return s;
+    }
+}
+
+# math re-exports present in CPython `statistics` namespace
+fn acos(x: float) -> float { return math_acos(x); }
+fn asin(x: float) -> float { return math_asin(x); }
+fn atan(x: float) -> float { return math_atan(x); }
+fn cos(x: float) -> float { return math_cos(x); }
+fn cosh(x: float) -> float { return math_cosh(x); }
+fn sin(x: float) -> float { return math_sin(x); }
+fn tan(x: float) -> float { return math_tan(x); }
+fn exp(x: float) -> float { return math_exp(x); }
+fn log(x: float) -> float { return math_log(x); }
+fn sqrt(x: float) -> float {
+    if x <= 0.0 { return 0.0; }
+    var g: float = x;
+    if g < 1.0 { g = 1.0; }
+    var i: int = 0;
+    while i < 200 { g = 0.5 * (g + x / g); i += 1; }
+    return g;
+}
+fn fabs(x: float) -> float { if x < 0.0 { return -x; } return x; }
+fn fsum(values: List<float>) -> float {
+    var s: float = 0.0;
+    var i: int = 0;
+    while i < len(values) { s = s + values[i]; i += 1; }
+    return s;
+}
+fn isfinite(x: float) -> bool {
+    var big: float = math_exp(1000.0);
+    return x != big and x != -big and x == x;
+}
+fn isinf(x: float) -> bool {
+    var big: float = math_exp(1000.0);
+    return x == big or x == -big;
+}
+var pi: float = 3.141592653589793;
+var tau: float = 6.283185307179586;

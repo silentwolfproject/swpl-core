@@ -1,0 +1,139 @@
+# Command-line option parsing, modeled on Python's `getopt`.
+# Documented divergences (SWPL typing): results are a flat List<str>
+# [name1, value1, name2, value2, ..., "", remaining...] where "" is the
+# separator between parsed options and leftover arguments (CPython
+# returns ((opts...), args) tuples). Long options requiring an argument
+# are declared with a trailing "=" in longopts, as in CPython.
+
+class GetoptError(Exception) {
+    var msg: str;
+    var opt: str;
+    fn __init__(self, msg: str = "", opt: str = "") {
+        self.msg = msg;
+        self.opt = opt;
+    }
+}
+
+fn _go_short_mode(ch: str, shortopts: str) -> int {
+    var i: int = 0;
+    while i < len(shortopts) {
+        if shortopts[i] == ch {
+            if i + 1 < len(shortopts) and shortopts[i + 1] == ":" { return 2; }
+            return 1;
+        }
+        i += 1;
+    }
+    return 0;
+}
+
+fn _go_long_mode(name: str, longopts: List<str>) -> int {
+    var i: int = 0;
+    while i < len(longopts) {
+        if longopts[i] == name { return 1; }
+        if longopts[i] == name + "=" { return 2; }
+        i += 1;
+    }
+    return 0;
+}
+
+fn _go_slice(text: str, start: int, stop: int) -> str {
+    var out: str = "";
+    var i: int = start;
+    while i < stop and i < len(text) { out += text[i]; i += 1; }
+    return out;
+}
+
+fn _go_parse(args: List<str>, shortopts: str, longopts: List<str>, gnu: bool) -> List<str> {
+    var out: List<str> = [];
+    var rest: List<str> = [];
+    var i: int = 0;
+    var stopped: bool = false;
+    while i < len(args) {
+        var token: str = args[i];
+        if stopped {
+            list_append(rest, token);
+        } else if token == "--" {
+            stopped = true;
+        } else if len(token) >= 2 and token[0] == "-" and token[1] == "-" {
+            var body: str = _go_slice(token, 2, len(token));
+            var eq: int = -1;
+            var j: int = 0;
+            while j < len(body) {
+                if body[j] == "=" { eq = j; break; }
+                j += 1;
+            }
+            var name: str = body;
+            var inline: str = "";
+            var has_inline: bool = false;
+            if eq >= 0 {
+                name = _go_slice(body, 0, eq);
+                inline = _go_slice(body, eq + 1, len(body));
+                has_inline = true;
+            }
+            var mode: int = _go_long_mode(name, longopts);
+            if mode == 0 { raise GetoptError("option --" + name + " not recognized", name); }
+            if mode == 1 {
+                list_append(out, "--" + name);
+                list_append(out, "");
+            } else {
+                if has_inline {
+                    list_append(out, "--" + name);
+                    list_append(out, inline);
+                } else {
+                    if i + 1 >= len(args) { raise GetoptError("option --" + name + " requires argument", name); }
+                    i += 1;
+                    list_append(out, "--" + name);
+                    list_append(out, args[i]);
+                }
+            }
+        } else if len(token) >= 2 and token[0] == "-" {
+            var k: int = 1;
+            while k < len(token) {
+                var ch: str = token[k];
+                var mode2: int = _go_short_mode(ch, shortopts);
+                if mode2 == 0 { raise GetoptError("option -" + ch + " not recognized", ch); }
+                if mode2 == 1 {
+                    list_append(out, "-" + ch);
+                    list_append(out, "");
+                    k += 1;
+                } else {
+                    if k + 1 < len(token) {
+                        list_append(out, "-" + ch);
+                        list_append(out, _go_slice(token, k + 1, len(token)));
+                        k = len(token);
+                    } else {
+                        if i + 1 >= len(args) { raise GetoptError("option -" + ch + " requires argument", ch); }
+                        i += 1;
+                        list_append(out, "-" + ch);
+                        list_append(out, args[i]);
+                        k += 1;
+                    }
+                }
+            }
+        } else {
+            list_append(rest, token);
+            if not gnu { stopped = true; }
+        }
+        i += 1;
+    }
+    list_append(out, "");
+    var r: int = 0;
+    while r < len(rest) { list_append(out, rest[r]); r += 1; }
+    return out;
+}
+
+fn getopt(args: List<str>, shortopts: str, longopts: List<str>) -> List<str> {
+    return _go_parse(args, shortopts, longopts, false);
+}
+
+fn gnu_getopt(args: List<str>, shortopts: str, longopts: List<str>) -> List<str> {
+    return _go_parse(args, shortopts, longopts, true);
+}
+
+fn short_has_arg(ch: str, shortopts: str) -> bool {
+    return _go_short_mode(ch, shortopts) == 2;
+}
+
+fn long_has_args(name: str, longopts: List<str>) -> bool {
+    return _go_long_mode(name, longopts) == 2;
+}

@@ -1,0 +1,176 @@
+# gzip compression, modeled on Python's `gzip` module.
+# Implementation: valid gzip framing (RFC 1952 header/trailer) around
+# DEFLATE *stored* blocks, so output is readable by CPython's gzip and
+# vice versa for stored-block inputs. Documented divergences:
+# - compression is store-only (no LZ77/Huffman), deterministic, mtime 0;
+# - `decompress` supports stored DEFLATE blocks only and raises
+#   ValueError on compressed blocks (BFINAL/data from a real deflater);
+# - `GzipFile` buffers in memory (SWPL has no stream object); `close()`
+#   writes the file, `read()` loads and decompresses it.
+
+fn _gzip_crc32(data: List<int>) -> int {
+    var crc: int = 4294967295;
+    var i: int = 0;
+    while i < len(data) {
+        crc = crc ^ (data[i] & 255);
+        var bit: int = 0;
+        while bit < 8 {
+            if (crc & 1) != 0 { crc = (crc >> 1) ^ 3988292384; } else { crc = crc >> 1; }
+            bit += 1;
+        }
+        i += 1;
+    }
+    return (crc ^ 4294967295) & 4294967295;
+}
+
+fn _gzip_u16le(out: List<int>, v: int) -> void {
+    list_append(out, v & 255);
+    list_append(out, (v >> 8) & 255);
+}
+
+fn _gzip_u32le(out: List<int>, v: int) -> void {
+    list_append(out, v & 255);
+    list_append(out, (v >> 8) & 255);
+    list_append(out, (v >> 16) & 255);
+    list_append(out, (v >> 24) & 255);
+}
+
+fn _gzip_rd16(data: List<int>, pos: int) -> int {
+    return (data[pos] & 255) | ((data[pos + 1] & 255) << 8);
+}
+
+fn _gzip_rd32(data: List<int>, pos: int) -> int {
+    return (data[pos] & 255) | ((data[pos + 1] & 255) << 8) | ((data[pos + 2] & 255) << 16) | ((data[pos + 3] & 255) << 24);
+}
+
+fn compress(data: List<int>) -> List<int> {
+    var out: List<int> = [];
+    list_append(out, 31);
+    list_append(out, 139);
+    list_append(out, 8);
+    list_append(out, 0);
+    _gzip_u32le(out, 0);
+    list_append(out, 0);
+    list_append(out, 255);
+    var pos: int = 0;
+    if len(data) == 0 {
+        list_append(out, 1);
+        _gzip_u16le(out, 0);
+        _gzip_u16le(out, 65535);
+    }
+    while pos < len(data) {
+        var chunk: int = len(data) - pos;
+        if chunk > 65535 { chunk = 65535; }
+        var last: int = 0;
+        if pos + chunk >= len(data) { last = 1; }
+        list_append(out, last);
+        _gzip_u16le(out, chunk);
+        _gzip_u16le(out, 65535 - chunk);
+        var j: int = 0;
+        while j < chunk {
+            list_append(out, data[pos + j] & 255);
+            j += 1;
+        }
+        pos += chunk;
+    }
+    var crc: int = _gzip_crc32(data);
+    _gzip_u32le(out, crc);
+    _gzip_u32le(out, len(data));
+    return out;
+}
+
+fn decompress(data: List<int>) -> List<int> {
+    if len(data) < 18 { raise ValueError("truncated gzip stream"); }
+    if (data[0] & 255) != 31 or (data[1] & 255) != 139 { raise ValueError("bad gzip magic"); }
+    if (data[2] & 255) != 8 { raise ValueError("unknown gzip compression method"); }
+    var flg: int = data[3] & 255;
+    var pos: int = 10;
+    if (flg & 4) != 0 {
+        var xlen: int = _gzip_rd16(data, pos);
+        pos += 2 + xlen;
+    }
+    if (flg & 8) != 0 {
+        while pos < len(data) and (data[pos] & 255) != 0 { pos += 1; }
+        pos += 1;
+    }
+    if (flg & 16) != 0 {
+        while pos < len(data) and (data[pos] & 255) != 0 { pos += 1; }
+        pos += 1;
+    }
+    if (flg & 2) != 0 {
+        pos += 2;
+    }
+    var out: List<int> = [];
+    var done: bool = false;
+    while not done {
+        if pos + 5 > len(data) { raise ValueError("truncated DEFLATE block"); }
+        var header: int = data[pos] & 255;
+        pos += 1;
+        var bfinal: int = header & 1;
+        var btype: int = (header >> 1) & 3;
+        if btype != 0 { raise ValueError("unsupported DEFLATE block type (only stored)"); }
+        var length: int = _gzip_rd16(data, pos);
+        var nlength: int = _gzip_rd16(data, pos + 2);
+        pos += 4;
+        if length != (65535 - nlength) { raise ValueError("stored block length check failed"); }
+        if pos + length > len(data) { raise ValueError("truncated stored block"); }
+        var j: int = 0;
+        while j < length {
+            list_append(out, data[pos + j] & 255);
+            j += 1;
+        }
+        pos += length;
+        if bfinal == 1 { done = true; }
+    }
+    if pos + 8 > len(data) { raise ValueError("truncated gzip trailer"); }
+    var crc: int = _gzip_rd32(data, pos);
+    var isize: int = _gzip_rd32(data, pos + 4);
+    if crc != _gzip_crc32(out) { raise ValueError("gzip CRC mismatch"); }
+    if isize != len(out) { raise ValueError("gzip size mismatch"); }
+    return out;
+}
+
+fn compress_text(text: str) -> List<int> {
+    return compress(str_to_bytes(text));
+}
+
+fn decompress_text(data: List<int>) -> str {
+    return bytes_to_str(decompress(data));
+}
+
+fn write_gzip(path: str, data: List<int>) -> bool {
+    return file_write_bytes(path, compress(data));
+}
+
+fn read_gzip(path: str) -> List<int> {
+    return decompress(file_read_bytes(path));
+}
+
+class GzipFile {
+    var _path: str;
+    var _buffer: List<int>;
+    fn __init__(self, path: str = "") {
+        self._path = path;
+        self._buffer = [];
+    }
+    fn write(self, data: List<int>) -> int {
+        var i: int = 0;
+        while i < len(data) { list_append(self._buffer, data[i] & 255); i += 1; }
+        return len(data);
+    }
+    fn writestr(self, text: str) -> int {
+        return self.write(str_to_bytes(text));
+    }
+    fn flush(self) -> bool { return true; }
+    fn close(self) -> bool {
+        if len(self._path) == 0 { return false; }
+        return write_gzip(self._path, self._buffer);
+    }
+    fn read(self) -> List<int> {
+        if len(self._path) == 0 { return []; }
+        return read_gzip(self._path);
+    }
+    fn read_text(self) -> str {
+        return bytes_to_str(self.read());
+    }
+}

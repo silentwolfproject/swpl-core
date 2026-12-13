@@ -629,6 +629,41 @@ CRC-32 — enough to carry `.xlsx`/`.docx` containers, which the
 `swplxl` library builds on. DEFLATE is the known next primitive
 (gaps list in `docs/FOUNDATION.md`).
 
+### More Python-named stdlib: traceback, mmap, fileinput, optparse, cmd, socket
+
+Batch-6 parity modules use the exact Python names in both import styles;
+each module header lists its divergences. The ones that bite Python
+programmers first:
+
+- `traceback`: SWPL exceptions are message-based (no frame/traceback
+  objects), so the type name and message travel as strings.
+  `format_exception_only` matches CPython byte-for-byte;
+  `format_exception` adds CPython's header line. There is no
+  `format_tb`/`extract_tb` — nothing to extract frames from.
+- `mmap`: bytes live in an in-memory `List<int>` buffer; construct with
+  `mmap_file(path)` or `mmap(data)`. Reads after `close()` return empty
+  instead of raising.
+- `fileinput`: `input(files)` returns a `FileInput` (CPython iterates a
+  global instance); files are read eagerly with identical observable
+  line order/counters; `inplace=True` raises `ValueError`; `"-"` reads
+  stdin until an empty line. Note the known flat-namespace cost: in a
+  program that imports `fileinput`, bare `input()` resolves to
+  `fileinput.input` — use `input_prompt("")` for the console builtin.
+- `optparse`: `OptionParser` returns `Map<str, str>` (like `argparse`
+  here); `--name value`, `--name=value`, `-x value`, `-xValue`, and
+  flags are supported; `-h`/`--help` and unknown options raise
+  `ValueError` carrying the generated help text.
+- `cmd`: commands are registered by name (`register_command`) instead of
+  Python's `do_*` dispatch (SWPL has no dynamic attribute method
+  lookup); `cmdloop(lines)` consumes a scripted list and returns the
+  transcript; empty lines repeat the last line, as in CPython.
+- `socket`: the `socket` class wraps the `net` intrinsics — IPv4
+  stream/datagram only; `setsockopt` accepts only
+  `(SOL_SOCKET, SO_REUSEADDR)` as a documented no-op; `getsockname()`
+  returns the local port (no host intrinsic); `gethostname()` reads
+  `$HOSTNAME` with a `localhost` fallback. `makefile`/`dup`/`fileno`/
+  `shutdown` are not provided.
+
 ### Snippet-shaped code that just works
 
 The canonical combined snippet — comma imports, aliased from-import,

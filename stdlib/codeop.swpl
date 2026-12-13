@@ -1,0 +1,51 @@
+# Source completeness checks (subset), modeled on Python's `codeop`.
+# Documented divergences: SWPL has no `compile()`, so compile_command is
+# a lexical completeness heuristic (balanced (), [], {} and unterminated
+# strings), not a real parse. It reports "incomplete" (false) exactly
+# when brackets are unbalanced or a string is unterminated at end of
+# input; syntax errors it cannot see are reported as complete.
+# PyCF_* constants are CPython's own values.
+
+var PyCF_ONLY_AST: int = 1024;
+var PyCF_DONT_IMPLY_DEDENT: int = 512;
+var PyCF_ALLOW_INCOMPLETE_INPUT: int = 16384;
+
+fn compile_command(source: str) -> bool {
+    var parens: int = 0;
+    var brackets: int = 0;
+    var braces: int = 0;
+    var quote: str = "";
+    var i: int = 0;
+    while i < len(source) {
+        var ch: str = source[i];
+        if len(quote) > 0 {
+            if ch == quote { quote = ""; }
+        } else if ch == "'" or ch == "\"" {
+            quote = ch;
+        } else if ch == "(" {
+            parens += 1;
+        } else if ch == ")" {
+            parens -= 1;
+        } else if ch == "[" {
+            brackets += 1;
+        } else if ch == "]" {
+            brackets -= 1;
+        } else if ch == "{" {
+            braces += 1;
+        } else if ch == "}" {
+            braces -= 1;
+        }
+        i += 1;
+    }
+    if len(quote) > 0 { return false; }
+    if parens > 0 or brackets > 0 or braces > 0 { return false; }
+    return true;
+}
+
+class CommandCompiler {
+    fn __init__(self) {}
+
+    fn compile(self, source: str, filename: str = "<input>", symbol: str = "single") -> bool {
+        return compile_command(source);
+    }
+}

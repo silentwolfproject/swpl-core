@@ -220,3 +220,181 @@ fn capwords(text: str) -> str {
     }
     return result;
 }
+
+# --- CPython `string.Template` and `string.Formatter` (closable subset) ---
+fn _template_is_ident_start(ch: str) -> bool {
+    return (ch >= "a" and ch <= "z") or (ch >= "A" and ch <= "Z") or ch == "_";
+}
+fn _template_is_ident_char(ch: str) -> bool {
+    return _template_is_ident_start(ch) or (ch >= "0" and ch <= "9");
+}
+
+class Template {
+    var template: str;
+    fn __init__(self, template: str = "") {
+        self.template = template;
+    }
+    fn substitute(self, values: Map<str, str>) -> str {
+        var result: str = "";
+        var t: str = self.template;
+        var i: int = 0;
+        while i < len(t) {
+            var ch: str = t[i];
+            if ch == "$" and i + 1 < len(t) {
+                var nxt: str = t[i + 1];
+                if nxt == "$" {
+                    result += "$";
+                    i += 2;
+                } else if nxt == "{" {
+                    var j: int = i + 2;
+                    var name: str = "";
+                    while j < len(t) and t[j] != "}" {
+                        name += t[j];
+                        j += 1;
+                    }
+                    if j >= len(t) {
+                        raise ValueError("unterminated braced placeholder in template");
+                    }
+                    if not map_contains_str(values, name) {
+                        raise ValueError("missing template key: " + name);
+                    }
+                    result += values[name];
+                    i = j + 1;
+                } else if _template_is_ident_start(nxt) {
+                    var j2: int = i + 1;
+                    var name2: str = "";
+                    while j2 < len(t) and _template_is_ident_char(t[j2]) {
+                        name2 += t[j2];
+                        j2 += 1;
+                    }
+                    if not map_contains_str(values, name2) {
+                        raise ValueError("missing template key: " + name2);
+                    }
+                    result += values[name2];
+                    i = j2;
+                } else {
+                    result += ch;
+                    i += 1;
+                }
+            } else {
+                result += ch;
+                i += 1;
+            }
+        }
+        return result;
+    }
+    fn safe_substitute(self, values: Map<str, str>) -> str {
+        var result: str = "";
+        var t: str = self.template;
+        var i: int = 0;
+        while i < len(t) {
+            var ch: str = t[i];
+            if ch == "$" and i + 1 < len(t) {
+                var nxt: str = t[i + 1];
+                if nxt == "$" {
+                    result += "$";
+                    i += 2;
+                } else if nxt == "{" {
+                    var j: int = i + 2;
+                    var name: str = "";
+                    while j < len(t) and t[j] != "}" {
+                        name += t[j];
+                        j += 1;
+                    }
+                    if j < len(t) and map_contains_str(values, name) {
+                        result += values[name];
+                        i = j + 1;
+                    } else {
+                        result += ch;
+                        i += 1;
+                    }
+                } else if _template_is_ident_start(nxt) {
+                    var j2: int = i + 1;
+                    var name2: str = "";
+                    while j2 < len(t) and _template_is_ident_char(t[j2]) {
+                        name2 += t[j2];
+                        j2 += 1;
+                    }
+                    if map_contains_str(values, name2) {
+                        result += values[name2];
+                    } else {
+                        result += "$" + name2;
+                    }
+                    i = j2;
+                } else {
+                    result += ch;
+                    i += 1;
+                }
+            } else {
+                result += ch;
+                i += 1;
+            }
+        }
+        return result;
+    }
+}
+
+fn format_text(template: str, values: List<str>) -> str {
+    var result: str = "";
+    var auto_index: int = 0;
+    var i: int = 0;
+    while i < len(template) {
+        var ch: str = template[i];
+        if ch == "{" {
+            var j: int = i + 1;
+            var inner: str = "";
+            while j < len(template) and template[j] != "}" {
+                inner += template[j];
+                j += 1;
+            }
+            if j >= len(template) {
+                raise ValueError("unterminated replacement field");
+            }
+            var idx: int = auto_index;
+            if len(inner) > 0 {
+                idx = 0;
+                var k: int = 0;
+                while k < len(inner) {
+                    var dval: int = 0;
+                    var dc: str = inner[k];
+                    if dc == "0" { dval = 0; }
+                    else if dc == "1" { dval = 1; }
+                    else if dc == "2" { dval = 2; }
+                    else if dc == "3" { dval = 3; }
+                    else if dc == "4" { dval = 4; }
+                    else if dc == "5" { dval = 5; }
+                    else if dc == "6" { dval = 6; }
+                    else if dc == "7" { dval = 7; }
+                    else if dc == "8" { dval = 8; }
+                    else if dc == "9" { dval = 9; }
+                    else { raise ValueError("unsupported format field: " + inner); }
+                    idx = idx * 10 + dval;
+                    k += 1;
+                }
+            } else {
+                auto_index += 1;
+            }
+            if idx < 0 or idx >= len(values) {
+                raise ValueError("replacement index out of range");
+            }
+            result += values[idx];
+            i = j + 1;
+        } else if ch == "}" {
+            raise ValueError("single '}' in format string");
+        } else {
+            result += ch;
+            i += 1;
+        }
+    }
+    return result;
+}
+
+class Formatter {
+    fn __init__(self) {}
+    fn format(self, template: str, values: List<str>) -> str {
+        return format_text(template, values);
+    }
+    fn vformat(self, template: str, values: List<str>) -> str {
+        return format_text(template, values);
+    }
+}

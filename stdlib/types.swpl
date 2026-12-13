@@ -1,0 +1,173 @@
+# Runtime type objects (subset), modeled on Python's `types`.
+# Documented divergences: CPython's *Type classes describe real runtime
+# objects (functions, code objects, frames, ...); SWPL has no first-class
+# functions/code objects, so those are marker classes with an optional
+# name. The usable surface is SimpleNamespace / MappingProxyType /
+# ModuleType (Map<str,str>-backed) and the name-based helpers.
+
+class NoneType {
+    fn __init__(self) {}
+}
+
+class FunctionType {
+    var _name: str;
+    fn __init__(self, name: str = "") { self._name = name; }
+    fn get_name(self) -> str { return self._name; }
+}
+
+class BuiltinFunctionType {
+    var _name: str;
+    fn __init__(self, name: str = "") { self._name = name; }
+    fn get_name(self) -> str { return self._name; }
+}
+
+class BuiltinMethodType {
+    var _name: str;
+    fn __init__(self, name: str = "") { self._name = name; }
+    fn get_name(self) -> str { return self._name; }
+}
+
+class MethodType {
+    var _name: str;
+    fn __init__(self, name: str = "") { self._name = name; }
+    fn get_name(self) -> str { return self._name; }
+}
+
+class CodeType {
+    var _name: str;
+    fn __init__(self, name: str = "") { self._name = name; }
+    fn get_name(self) -> str { return self._name; }
+}
+
+class FrameType {
+    fn __init__(self) {}
+}
+
+class TracebackType {
+    fn __init__(self) {}
+}
+
+class GeneratorType {
+    fn __init__(self) {}
+    fn close(self) -> bool { return true; }
+}
+
+class CoroutineType {
+    fn __init__(self) {}
+    fn close(self) -> bool { return true; }
+}
+
+class AsyncGeneratorType {
+    fn __init__(self) {}
+    fn aclose(self) -> bool { return true; }
+}
+
+class CellType {
+    var _value: str;
+    fn __init__(self, value: str = "") { self._value = value; }
+    fn get_value(self) -> str { return self._value; }
+}
+
+class GenericAlias {
+    var _origin: str;
+    var _args: str;
+    fn __init__(self, origin: str = "", args: str = "") {
+        self._origin = origin;
+        self._args = args;
+    }
+    fn origin(self) -> str { return self._origin; }
+    fn args(self) -> str { return self._args; }
+}
+
+class UnionType {
+    var _members: List<str>;
+    fn __init__(self) {
+        var empty: List<str> = [];
+        self._members = empty;
+    }
+    fn add(self, name: str) -> bool {
+        list_append(self._members, name);
+        return true;
+    }
+    fn members(self) -> List<str> { return self._members; }
+}
+
+class SimpleNamespace {
+    var _map: Map<str, str>;
+
+    fn __init__(self) {
+        var m: Map<str, str> = {};
+        self._map = m;
+    }
+
+    fn set(self, name: str, value: str) -> bool {
+        self._map[name] = value;
+        return true;
+    }
+
+    fn get(self, name: str) -> str {
+        if map_contains_str(self._map, name) { return self._map[name]; }
+        return "";
+    }
+
+    fn contains(self, name: str) -> bool { return map_contains_str(self._map, name); }
+
+    fn to_map(self) -> Map<str, str> { return self._map; }
+}
+
+class MappingProxyType {
+    var _map: Map<str, str>;
+
+    fn __init__(self, values: Map<str, str> = {}) { self._map = values; }
+
+    fn get(self, key: str) -> str {
+        if map_contains_str(self._map, key) { return self._map[key]; }
+        return "";
+    }
+
+    fn contains(self, key: str) -> bool { return map_contains_str(self._map, key); }
+
+    fn copy(self) -> Map<str, str> { return self._map; }
+}
+
+class ModuleType {
+    var _name: str;
+    var _map: Map<str, str>;
+
+    fn __init__(self, name: str = "") {
+        self._name = name;
+        var m: Map<str, str> = {};
+        self._map = m;
+    }
+
+    fn get_name(self) -> str { return self._name; }
+
+    fn set(self, name: str, value: str) -> bool {
+        self._map[name] = value;
+        return true;
+    }
+
+    fn get(self, name: str) -> str {
+        if map_contains_str(self._map, name) { return self._map[name]; }
+        return "";
+    }
+}
+
+class DynamicClassAttribute {
+    var _name: str;
+    fn __init__(self, name: str = "") { self._name = name; }
+    fn get_name(self) -> str { return self._name; }
+}
+
+fn coroutine(fn_name: str) -> str { return fn_name; }
+
+fn prepare_class(class_name: str) -> str { return class_name; }
+
+fn new_class(class_name: str) -> ModuleType { return ModuleType(class_name); }
+
+fn resolve_bases(bases: List<str>) -> List<str> { return bases; }
+
+fn get_original_bases(obj_name: str) -> List<str> {
+    var empty: List<str> = [];
+    return empty;
+}

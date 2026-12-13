@@ -353,6 +353,84 @@ fn strptime_iso(text: str) -> List<int> {
     return time_gmtime_parts(epoch);
 }
 
+# CPython clock ids (Linux values) and clock accessors.
+# Documented approximations: CLOCK_MONOTONIC_RAW and CLOCK_BOOTTIME
+# map onto the monotonic clock, CLOCK_TAI onto the realtime clock
+# (no leap-second or suspend-time source exists in SWPL), and an
+# unknown clock id raises ValueError (CPython raises OSError).
+var CLOCK_REALTIME: int = 0;
+var CLOCK_MONOTONIC: int = 1;
+var CLOCK_PROCESS_CPUTIME_ID: int = 2;
+var CLOCK_THREAD_CPUTIME_ID: int = 3;
+var CLOCK_MONOTONIC_RAW: int = 4;
+var CLOCK_BOOTTIME: int = 7;
+var CLOCK_TAI: int = 11;
+
+fn _time_clock_valid(clock_id: int) -> bool {
+    return clock_id == CLOCK_REALTIME or clock_id == CLOCK_MONOTONIC
+        or clock_id == CLOCK_PROCESS_CPUTIME_ID or clock_id == CLOCK_THREAD_CPUTIME_ID
+        or clock_id == CLOCK_MONOTONIC_RAW or clock_id == CLOCK_BOOTTIME
+        or clock_id == CLOCK_TAI;
+}
+
+fn clock_gettime(clock_id: int) -> float {
+    if not _time_clock_valid(clock_id) {
+        raise ValueError("unknown clock id");
+    }
+    if clock_id == CLOCK_REALTIME or clock_id == CLOCK_TAI { return time(); }
+    if clock_id == CLOCK_PROCESS_CPUTIME_ID { return process_time(); }
+    if clock_id == CLOCK_THREAD_CPUTIME_ID { return thread_time(); }
+    return monotonic();
+}
+
+fn clock_gettime_ns(clock_id: int) -> int {
+    if not _time_clock_valid(clock_id) {
+        raise ValueError("unknown clock id");
+    }
+    if clock_id == CLOCK_REALTIME or clock_id == CLOCK_TAI { return time_ns(); }
+    if clock_id == CLOCK_PROCESS_CPUTIME_ID { return process_time_ns(); }
+    if clock_id == CLOCK_THREAD_CPUTIME_ID { return thread_time_ns(); }
+    return monotonic_ns();
+}
+
+fn clock_getres(clock_id: int) -> float {
+    if not _time_clock_valid(clock_id) {
+        raise ValueError("unknown clock id");
+    }
+    return 0.000000001;
+}
+
+class ClockInfo {
+    var implementation: str;
+    var monotonic: bool;
+    var adjustable: bool;
+    var resolution: float;
+    fn __init__(self, implementation: str, monotonic: bool, adjustable: bool, resolution: float) {
+        self.implementation = implementation;
+        self.monotonic = monotonic;
+        self.adjustable = adjustable;
+        self.resolution = resolution;
+    }
+    fn __repr__(self) -> str { return "clock_info(...)"; }
+}
+
+fn get_clock_info(name: str) -> ClockInfo {
+    if name == "time" {
+        return ClockInfo("clock_gettime(CLOCK_REALTIME)", false, true, 0.000000001);
+    }
+    if name == "monotonic" or name == "perf_counter" {
+        return ClockInfo("clock_gettime(CLOCK_MONOTONIC)", true, false, 0.000000001);
+    }
+    if name == "process_time" {
+        return ClockInfo("clock_gettime(CLOCK_PROCESS_CPUTIME_ID)", true, false, 0.000000001);
+    }
+    if name == "thread_time" {
+        return ClockInfo("clock_gettime(CLOCK_THREAD_CPUTIME_ID)", true, false, 0.000000001);
+    }
+    raise ValueError("unknown clock");
+    return ClockInfo("", false, false, 0.0);
+}
+
 fn strptime_iso_local(text: str) -> List<int> {
     if len(text) < 19 {
         raise ValueError("expected YYYY-MM-DD HH:MM:SS");

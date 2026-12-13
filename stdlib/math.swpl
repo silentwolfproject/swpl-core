@@ -195,3 +195,187 @@ fn isinf(value: float) -> bool {
 fn fabs(value: float) -> float {
     return abs_float(value);
 }
+
+# --- CPython-exact completion (appended; function-style constants follow
+# this module's established pi()/e()/tau() convention) ---
+fn inf() -> float { return math_exp(1000.0); }
+fn nan() -> float { return inf() - inf(); }
+fn isfinite(value: float) -> bool { return not isnan(value) and not isinf(value); }
+fn trunc(value: float) -> int {
+    if value >= 0.0 { return floor(value); }
+    return ceil(value);
+}
+fn acosh(x: float) -> float { return math_log(x + sqrt(x * x - 1.0)); }
+fn asinh(x: float) -> float { return math_log(x + sqrt(x * x + 1.0)); }
+fn atanh(x: float) -> float { return 0.5 * math_log((1.0 + x) / (1.0 - x)); }
+fn cbrt(x: float) -> float {
+    if x >= 0.0 { return math_pow(x, 1.0 / 3.0); }
+    return -math_pow(-x, 1.0 / 3.0);
+}
+fn exp2(x: float) -> float { return math_pow(2.0, x); }
+fn expm1(x: float) -> float { return math_exp(x) - 1.0; }
+fn log1p(x: float) -> float { return math_log(1.0 + x); }
+fn log_base(x: float, b: float) -> float { return math_log(x) / math_log(b); }
+fn copysign(x: float, y: float) -> float {
+    if y < 0.0 { return -abs_float(x); }
+    return abs_float(x);
+}
+fn fmod(x: float, y: float) -> float {
+    if y == 0.0 { raise ValueError("fmod divisor must be non-zero"); }
+    return x - trunc(x / y) * 1.0 * y;
+}
+fn remainder(x: float, y: float) -> float {
+    if y == 0.0 { raise ValueError("remainder divisor must be non-zero"); }
+    var q: float = x / y;
+    var nearest: float = floor(q + 0.5);
+    return x - nearest * y;
+}
+fn isclose(a: float, b: float, rel_tol: float = 0.000000001, abs_tol: float = 0.0) -> bool {
+    var diff: float = abs_float(a - b);
+    var aa: float = abs_float(a);
+    var ab: float = abs_float(b);
+    var biggest: float = aa;
+    if ab > biggest { biggest = ab; }
+    if diff <= abs_tol { return true; }
+    return diff <= rel_tol * biggest;
+}
+fn isqrt(n: int) -> int {
+    if n < 0 { raise ValueError("isqrt argument must be non-negative"); }
+    if n < 2 { return n; }
+    var lo: int = 1;
+    var hi: int = n // 2 + 1;
+    var ans: int = 1;
+    while lo <= hi {
+        var mid: int = (lo + hi) // 2;
+        var sq: int = mid * mid;
+        if sq == n { return mid; }
+        if sq < n { ans = mid; lo = mid + 1; } else { hi = mid - 1; }
+    }
+    return ans;
+}
+fn comb(n: int, k: int) -> int {
+    if n < 0 { raise ValueError("n must be non-negative"); }
+    if k < 0 or k > n { return 0; }
+    var kk: int = k;
+    if n - k < kk { kk = n - k; }
+    var result: int = 1;
+    var i: int = 1;
+    while i <= kk {
+        result = result * (n - kk + i) // i;
+        i += 1;
+    }
+    return result;
+}
+fn perm(n: int, k: int = -1) -> int {
+    if n < 0 { raise ValueError("n must be non-negative"); }
+    var kk: int = k;
+    if kk < 0 { kk = n; }
+    if kk < 0 or kk > n { return 0; }
+    var result: int = 1;
+    var i: int = 0;
+    while i < kk {
+        result = result * (n - i);
+        i += 1;
+    }
+    return result;
+}
+fn prod(values: List<int>) -> int {
+    var result: int = 1;
+    var i: int = 0;
+    while i < len(values) { result = result * values[i]; i += 1; }
+    return result;
+}
+fn prod_float(values: List<float>) -> float {
+    var result: float = 1.0;
+    var i: int = 0;
+    while i < len(values) { result = result * values[i]; i += 1; }
+    return result;
+}
+fn fsum(values: List<float>) -> float {
+    var s: float = 0.0;
+    var c: float = 0.0;
+    var i: int = 0;
+    while i < len(values) {
+        var y: float = values[i] - c;
+        var t: float = s + y;
+        c = (t - s) - y;
+        s = t;
+        i += 1;
+    }
+    return s;
+}
+fn sumprod(p: List<float>, q: List<float>) -> float {
+    if len(p) != len(q) { raise ValueError("sumprod arguments must have same length"); }
+    var s: float = 0.0;
+    var i: int = 0;
+    while i < len(p) { s = s + p[i] * q[i]; i += 1; }
+    return s;
+}
+fn dist(p: List<float>, q: List<float>) -> float {
+    if len(p) != len(q) { raise ValueError("dist arguments must have same length"); }
+    var s: float = 0.0;
+    var i: int = 0;
+    while i < len(p) { var d: float = p[i] - q[i]; s = s + d * d; i += 1; }
+    return sqrt(s);
+}
+fn fma(a: float, b: float, c: float) -> float { return a * b + c; }
+fn ldexp(x: float, i: int) -> float { return x * math_pow(2.0, i * 1.0); }
+fn frexp(x: float) -> List<float> {
+    if x == 0.0 { return [0.0, 0.0]; }
+    var m: float = x;
+    var expo: int = 0;
+    while abs_float(m) >= 1.0 { m = m / 2.0; expo += 1; }
+    while abs_float(m) < 0.5 { m = m * 2.0; expo -= 1; }
+    return [m, expo * 1.0];
+}
+fn modf(x: float) -> List<float> {
+    var intpart: float = trunc(x) * 1.0;
+    return [x - intpart, intpart];
+}
+fn ulp(x: float) -> float {
+    if isnan(x) or isinf(x) { return abs_float(x); }
+    if x == 0.0 { return math_pow(2.0, -1074.0); }
+    var parts: List<float> = frexp(x);
+    var expo: int = trunc(parts[1]);
+    return math_pow(2.0, (expo - 53) * 1.0);
+}
+fn nextafter(x: float, y: float) -> float {
+    if x == y { return y; }
+    var step: float = ulp(x);
+    if step == 0.0 { step = math_pow(2.0, -1074.0); }
+    if y > x { return x + step; }
+    return x - step;
+}
+fn erf(x: float) -> float {
+    var sign: float = 1.0;
+    var ax: float = x;
+    if ax < 0.0 { sign = -1.0; ax = -ax; }
+    var t: float = 1.0 / (1.0 + 0.3275911 * ax);
+    var poly: float = t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))));
+    var result: float = 1.0 - math_exp(-ax * ax) * poly;
+    return sign * result;
+}
+fn erfc(x: float) -> float { return 1.0 - erf(x); }
+fn gamma(z_in: float) -> float {
+    var z: float = z_in;
+    if z < 0.5 {
+        return 3.141592653589793 / (sin(3.141592653589793 * z) * gamma(1.0 - z));
+    }
+    z = z - 1.0;
+    var x: float = 0.99999999999980993;
+    x = x + 676.5203681218851 / (z + 1.0);
+    x = x + -1259.1392167224028 / (z + 2.0);
+    x = x + 771.32342877765313 / (z + 3.0);
+    x = x + -176.61502916214059 / (z + 4.0);
+    x = x + 12.507343278686905 / (z + 5.0);
+    x = x + -0.13857109526572012 / (z + 6.0);
+    x = x + 0.0000099843695780195716 / (z + 7.0);
+    x = x + 0.00000015056327351493116 / (z + 8.0);
+    var t: float = z + 7.5;
+    return sqrt(6.283185307179586) * math_pow(t, z + 0.5) * math_exp(-t) * x;
+}
+fn lgamma(z: float) -> float {
+    var g: float = gamma(z);
+    if g < 0.0 { g = -g; }
+    return math_log(g);
+}

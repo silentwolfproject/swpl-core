@@ -1,0 +1,134 @@
+# Event scheduler (subset), modeled on Python's `sched`.
+# Documented divergences: SWPL has no first-class callables, so events
+# carry an action *name* (plus a string argument) instead of a function;
+# run() executes nothing -- it returns the action names in scheduled
+# order (delay, then priority) without sleeping, and the clock is a
+# synthetic counter starting at 0.0. Cancelling an unknown id raises
+# KeyError, as in CPython. The CPython class name is `scheduler`
+# (lowercase); `Scheduler` is kept as an additional aliasing subclass.
+
+class Event {
+    var time: float;
+    var priority: int;
+    var action_name: str;
+    var argument: str;
+
+    fn __init__(self, event_time: float = 0.0, event_priority: int = 0, name: str = "", arg: str = "") {
+        self.time = event_time;
+        self.priority = event_priority;
+        self.action_name = name;
+        self.argument = arg;
+    }
+}
+
+class Scheduler {
+    var _ids: List<int>;
+    var _delays: List<float>;
+    var _priorities: List<int>;
+    var _names: List<str>;
+    var _args: List<str>;
+    var _counter: int;
+    var _clock: float;
+
+    fn __init__(self) {
+        var ids: List<int> = [];
+        var delays: List<float> = [];
+        var prios: List<int> = [];
+        var names: List<str> = [];
+        var args: List<str> = [];
+        self._ids = ids;
+        self._delays = delays;
+        self._priorities = prios;
+        self._names = names;
+        self._args = args;
+        self._counter = 0;
+        self._clock = 0.0;
+    }
+
+    fn time(self) -> float { return self._clock; }
+
+    fn enter(self, delay: float, priority: int, action_name: str, argument: str = "") -> int {
+        self._counter += 1;
+        list_append(self._ids, self._counter);
+        list_append(self._delays, delay);
+        list_append(self._priorities, priority);
+        list_append(self._names, action_name);
+        list_append(self._args, argument);
+        return self._counter;
+    }
+
+    fn enterabs(self, event_time: float, priority: int, action_name: str, argument: str = "") -> int {
+        return self.enter(event_time - self._clock, priority, action_name, argument);
+    }
+
+    fn cancel(self, event_id: int) -> bool {
+        var kept_ids: List<int> = [];
+        var kept_delays: List<float> = [];
+        var kept_prios: List<int> = [];
+        var kept_names: List<str> = [];
+        var kept_args: List<str> = [];
+        var found: bool = false;
+        var i: int = 0;
+        while i < len(self._ids) {
+            if self._ids[i] == event_id {
+                found = true;
+            } else {
+                list_append(kept_ids, self._ids[i]);
+                list_append(kept_delays, self._delays[i]);
+                list_append(kept_prios, self._priorities[i]);
+                list_append(kept_names, self._names[i]);
+                list_append(kept_args, self._args[i]);
+            }
+            i += 1;
+        }
+        if not found { raise KeyError("event id not scheduled"); }
+        self._ids = kept_ids;
+        self._delays = kept_delays;
+        self._priorities = kept_prios;
+        self._names = kept_names;
+        self._args = kept_args;
+        return true;
+    }
+
+    fn pending(self) -> int { return len(self._ids); }
+
+    fn run(self) -> List<str> {
+        var out: List<str> = [];
+        var used: List<bool> = [];
+        var u: int = 0;
+        while u < len(self._ids) { list_append(used, false); u += 1; }
+        var step: int = 0;
+        while step < len(self._ids) {
+            var best: int = -1;
+            var i: int = 0;
+            while i < len(self._ids) {
+                if not used[i] {
+                    if best < 0 or self._delays[i] < self._delays[best] or (self._delays[i] == self._delays[best] and self._priorities[i] < self._priorities[best]) {
+                        best = i;
+                    }
+                }
+                i += 1;
+            }
+            used[best] = true;
+            self._clock = self._delays[best];
+            list_append(out, self._names[best]);
+            step += 1;
+        }
+        var empty_ids: List<int> = [];
+        var empty_f: List<float> = [];
+        var empty_i: List<int> = [];
+        var empty_s: List<str> = [];
+        var empty_s2: List<str> = [];
+        self._ids = empty_ids;
+        self._delays = empty_f;
+        self._priorities = empty_i;
+        self._names = empty_s;
+        self._args = empty_s2;
+        return out;
+    }
+}
+
+# CPython 3.14 spells the class `scheduler`; subclass alias so both
+# `sched.scheduler()` and `sched.Scheduler()` construct the real thing.
+class scheduler(Scheduler) {
+}

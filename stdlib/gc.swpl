@@ -1,0 +1,54 @@
+# Garbage-collector controls, modeled on Python's `gc`.
+# Documented divergence: SWPL values are not reference-tracked objects,
+# so there is no cyclic GC to inspect or drive. Constants are exact
+# CPython values; collect() is a no-op returning 0 (objects collected),
+# get_objects()/get_stats() are empty, and enable/disable only flips
+# the reported state. This mirrors the honest-stub precedent used for
+# signal/syslog (no silent fake behaviour beyond what is stated here).
+
+var DEBUG_STATS: int = 1;
+var DEBUG_COLLECTABLE: int = 2;
+var DEBUG_UNCOLLECTABLE: int = 4;
+var DEBUG_SAVEALL: int = 8;
+var DEBUG_LEAK: int = 16;
+
+var _enabled: bool = true;
+var _debug: int = 0;
+var _threshold0: int = 700;
+var _threshold1: int = 10;
+var _threshold2: int = 10;
+var _freeze_count: int = 0;
+
+fn isenabled() -> bool { return _enabled; }
+fn enable() -> bool { _enabled = true; return true; }
+fn disable() -> bool { _enabled = false; return true; }
+fn collect(generation: int = 2) -> int { return 0; }
+fn freeze() -> bool { _freeze_count += 1; return true; }
+fn unfreeze() -> bool {
+    if _freeze_count > 0 { _freeze_count -= 1; }
+    return true;
+}
+fn get_freeze_count() -> int { return _freeze_count; }
+fn get_count() -> List<int> { return [0, 0, 0]; }
+fn get_threshold() -> List<int> { return [_threshold0, _threshold1, _threshold2]; }
+fn set_threshold(t0: int, t1: int = 10, t2: int = 10) -> bool {
+    _threshold0 = t0;
+    _threshold1 = t1;
+    _threshold2 = t2;
+    return true;
+}
+fn get_debug() -> int { return _debug; }
+fn set_debug(flags: int) -> int {
+    var old: int = _debug;
+    _debug = flags;
+    return old;
+}
+fn get_objects() -> List<str> { return []; }
+fn get_referents(obj: str) -> List<str> { return []; }
+fn get_referrers(obj: str) -> List<str> { return []; }
+fn get_stats() -> List<str> { return []; }
+fn is_tracked(obj: str) -> bool { return false; }
+fn is_finalized(obj: str) -> bool { return true; }
+
+var callbacks: List<str> = [];
+var garbage: List<str> = [];

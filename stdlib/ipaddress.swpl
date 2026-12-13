@@ -1,0 +1,417 @@
+# IP addresses, modeled on Python's `ipaddress` module classes
+# IPv4Address / IPv6Address, implemented entirely in SWPL source
+# (free functions over byte lists instead of classes).
+#
+# Adaptation rules (the stdlib-wide convention):
+# - Python `bytes` is SWPL `List<int>` 0..255: IPv4 addresses are the
+#   4 packed octets, IPv6 addresses the 16 packed bytes, network byte
+#   order, exactly CPython's `.packed` form.
+# - `ipv4_parse(text)` / `ipv6_parse(text)` return packed bytes and
+#   raise ValueError with CPython-style messages
+#   ("'<text>' does not appear to be an IPv4 address", likewise IPv6)
+#   for anything malformed: wrong octet/group counts, >255 octets,
+#   leading zeros in dotted decimal (CPython rejects "01.2.3.4"),
+#   empty or over-long (>4 digit) hex groups, two "::" compressions,
+#   bad characters, and zone/scope ids ("fe80::1%eth0" is rejected).
+# - IPv6 parsing supports "::" compression (at any position, including
+#   both ends and representing a single group) and an embedded dotted
+#   IPv4 tail ("::ffff:1.2.3.4"), as CPython does.
+# - `ipv6_format` renders CPython's canonical compressed text: the
+#   longest run of 2+ zero groups is compressed (the first such run
+#   on a tie), groups are lowercase hex without leading zeros, and
+#   IPv4-mapped addresses render in hex groups ("::ffff:102:304").
+#
+# Divergences from CPython, deliberately:
+# - CPython's `str()` renders IPv4-mapped addresses dotted
+#   ("::ffff:1.2.3.4"); this module renders them in hex groups.
+# - No IPv4Network/IPv6Network/Interface classes, no integer-string
+#   auto-detection (a bare number is not an address), and no scoped
+#   (zone-id) IPv6 addresses.
+# - `ipv4_is_private` is the documented subset: RFC 1918
+#   (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16) plus loopback 127/8.
+#   CPython additionally counts 0.0.0.0/8, 169.254.0.0/16,
+#   100.64.0.0/10, documentation and reserved ranges as private.
+# - SWPL int is signed 64-bit, so `ipv6_to_int` keeps the low 64 bits
+#   of the 128-bit address (wrapping, like a C uint64_t cast) and
+#   `int_to_ipv6` expands a 64-bit pattern into the low 8 bytes with
+#   zero high bytes (negative inputs read as their two's-complement
+#   low 64 bits). Addresses below 2^63 round-trip exactly; larger
+#   ones round-trip through their packed bytes, not through int.
+#
+# Verified against CPython 3.x ipaddress over the probe corpus in
+# examples/v07/stdlib_ipaddress_probe.swpl.
+
+# --- shared helpers ---------------------------------------------------
+
+fn _ip_is_digit(ch: str) -> bool {
+    var code: int = ord(ch);
+    return code >= 48 && code <= 57;
+}
+
+fn _ip_hex_value(ch: str) -> int {
+    var code: int = ord(ch);
+    if code >= 48 && code <= 57 {
+        return code - 48;
+    }
+    if code >= 97 && code <= 102 {
+        return code - 87;
+    }
+    if code >= 65 && code <= 70 {
+        return code - 55;
+    }
+    return -1;
+}
+
+fn _ip_slice(text: str, start: int, stop: int) -> str {
+    var out: str = "";
+    var i: int = start;
+    while i < stop {
+        out += text[i];
+        i += 1;
+    }
+    return out;
+}
+
+fn _ip_find_char(text: str, wanted: str) -> int {
+    var i: int = 0;
+    while i < len(text) {
+        if text[i] == wanted {
+            return i;
+        }
+        i += 1;
+    }
+    return -1;
+}
+
+fn _ip_last_char_index(text: str, wanted: str) -> int {
+    var found: int = -1;
+    var i: int = 0;
+    while i < len(text) {
+        if text[i] == wanted {
+            found = i;
+        }
+        i += 1;
+    }
+    return found;
+}
+
+fn _ip_count_double_colon(text: str) -> int {
+    var count: int = 0;
+    var i: int = 0;
+    while i + 1 < len(text) {
+        if text[i] == ":" && text[i + 1] == ":" {
+            count += 1;
+            i += 2;
+        } else {
+            i += 1;
+        }
+    }
+    return count;
+}
+
+fn _ip_first_double_colon(text: str) -> int {
+    var i: int = 0;
+    while i + 1 < len(text) {
+        if text[i] == ":" && text[i + 1] == ":" {
+            return i;
+        }
+        i += 1;
+    }
+    return -1;
+}
+
+fn _ip_hex_group_text(value: int) -> str {
+    var digits: str = "0123456789abcdef";
+    if value == 0 {
+        return "0";
+    }
+    var out: str = "";
+    var rest: int = value;
+    while rest > 0 {
+        out = digits[rest % 16] + out;
+        rest = rest // 16;
+    }
+    return out;
+}
+
+fn _ip_validate_bytes(data: List<int>, size: int) {
+    if len(data) != size {
+        raise ValueError("packed address must be " + int_to_str(size) + " bytes");
+    }
+    var i: int = 0;
+    while i < len(data) {
+        if data[i] < 0 || data[i] > 255 {
+            raise ValueError("bytes must be in range(0, 256)");
+        }
+        i += 1;
+    }
+}
+
+# --- IPv4 --------------------------------------------------------------
+
+# Returns [] when invalid so callers can phrase their own message.
+fn _ip_ipv4_try(text: str) -> List<int> {
+    var out: List<int> = [];
+    if len(text) == 0 {
+        return out;
+    }
+    var parts: List<str> = str_split(text, ".");
+    if len(parts) != 4 {
+        return [];
+    }
+    var p: int = 0;
+    while p < 4 {
+        var part: str = parts[p];
+        if len(part) == 0 || len(part) > 3 {
+            return [];
+        }
+        if len(part) > 1 && part[0] == "0" {
+            return [];
+        }
+        var value: int = 0;
+        var i: int = 0;
+        while i < len(part) {
+            if !_ip_is_digit(part[i]) {
+                return [];
+            }
+            value = value * 10 + (ord(part[i]) - 48);
+            i += 1;
+        }
+        if value > 255 {
+            return [];
+        }
+        list_append(out, value);
+        p += 1;
+    }
+    return out;
+}
+
+fn ipv4_parse(text: str) -> List<int> {
+    var parsed: List<int> = _ip_ipv4_try(text);
+    if len(parsed) != 4 {
+        raise ValueError("'" + text + "' does not appear to be an IPv4 address");
+    }
+    return parsed;
+}
+
+fn ipv4_format(octets: List<int>) -> str {
+    _ip_validate_bytes(octets, 4);
+    return int_to_str(octets[0]) + "." + int_to_str(octets[1]) + "." + int_to_str(octets[2]) + "." + int_to_str(octets[3]);
+}
+
+fn ipv4_to_int(octets: List<int>) -> int {
+    _ip_validate_bytes(octets, 4);
+    return ((octets[0] * 256 + octets[1]) * 256 + octets[2]) * 256 + octets[3];
+}
+
+fn int_to_ipv4(n: int) -> List<int> {
+    if n < 0 || n > 4294967295 {
+        raise ValueError("IPv4 integer out of range");
+    }
+    return [(n >> 24) & 255, (n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+fn ipv4_is_private(octets: List<int>) -> bool {
+    _ip_validate_bytes(octets, 4);
+    if octets[0] == 10 {
+        return true;
+    }
+    if octets[0] == 127 {
+        return true;
+    }
+    if octets[0] == 172 && octets[1] >= 16 && octets[1] <= 31 {
+        return true;
+    }
+    return octets[0] == 192 && octets[1] == 168;
+}
+
+# --- IPv6 --------------------------------------------------------------
+
+# Returns [-1] when invalid; [] only for the empty string (the part
+# beside a "::"), which the caller treats as zero groups there.
+fn _ip_parse_group_list(text: str) -> List<int> {
+    var out: List<int> = [];
+    if len(text) == 0 {
+        return out;
+    }
+    var parts: List<str> = str_split(text, ":");
+    var p: int = 0;
+    while p < len(parts) {
+        var part: str = parts[p];
+        if len(part) == 0 || len(part) > 4 {
+            return [-1];
+        }
+        var value: int = 0;
+        var i: int = 0;
+        while i < len(part) {
+            var digit: int = _ip_hex_value(part[i]);
+            if digit < 0 {
+                return [-1];
+            }
+            value = value * 16 + digit;
+            i += 1;
+        }
+        list_append(out, value);
+        p += 1;
+    }
+    return out;
+}
+
+fn _ip_groups_invalid(groups: List<int>) -> bool {
+    return len(groups) == 1 && groups[0] == -1;
+}
+
+fn _ip_groups_to_bytes(groups: List<int>) -> List<int> {
+    var out: List<int> = [];
+    var i: int = 0;
+    while i < len(groups) {
+        list_append(out, (groups[i] >> 8) & 255);
+        list_append(out, groups[i] & 255);
+        i += 1;
+    }
+    return out;
+}
+
+fn ipv6_parse(text: str) -> List<int> {
+    var err: str = "'" + text + "' does not appear to be an IPv6 address";
+    if len(text) == 0 {
+        raise ValueError(err);
+    }
+    var work: str = text;
+    if _ip_find_char(work, ".") >= 0 {
+        var colon: int = _ip_last_char_index(work, ":");
+        if colon < 0 {
+            raise ValueError(err);
+        }
+        var tail: str = _ip_slice(work, colon + 1, len(work));
+        var quad: List<int> = _ip_ipv4_try(tail);
+        if len(quad) != 4 {
+            raise ValueError(err);
+        }
+        var hi: int = quad[0] * 256 + quad[1];
+        var lo: int = quad[2] * 256 + quad[3];
+        work = _ip_slice(work, 0, colon) + ":" + _ip_hex_group_text(hi) + ":" + _ip_hex_group_text(lo);
+    }
+    if _ip_count_double_colon(work) > 1 {
+        raise ValueError(err);
+    }
+    var at: int = _ip_first_double_colon(work);
+    var groups: List<int> = [];
+    if at >= 0 {
+        var head: List<int> = _ip_parse_group_list(_ip_slice(work, 0, at));
+        var tail_groups: List<int> = _ip_parse_group_list(_ip_slice(work, at + 2, len(work)));
+        if _ip_groups_invalid(head) || _ip_groups_invalid(tail_groups) {
+            raise ValueError(err);
+        }
+        var known: int = len(head) + len(tail_groups);
+        if known > 7 {
+            raise ValueError(err);
+        }
+        var i: int = 0;
+        while i < len(head) {
+            list_append(groups, head[i]);
+            i += 1;
+        }
+        var zeros: int = 8 - known;
+        var z: int = 0;
+        while z < zeros {
+            list_append(groups, 0);
+            z += 1;
+        }
+        var j: int = 0;
+        while j < len(tail_groups) {
+            list_append(groups, tail_groups[j]);
+            j += 1;
+        }
+    } else {
+        groups = _ip_parse_group_list(work);
+        if _ip_groups_invalid(groups) || len(groups) != 8 {
+            raise ValueError(err);
+        }
+    }
+    return _ip_groups_to_bytes(groups);
+}
+
+fn ipv6_format(data: List<int>) -> str {
+    _ip_validate_bytes(data, 16);
+    var groups: List<int> = [];
+    var i: int = 0;
+    while i < 8 {
+        list_append(groups, data[2 * i] * 256 + data[2 * i + 1]);
+        i += 1;
+    }
+    var best_start: int = -1;
+    var best_len: int = 0;
+    var cur_start: int = -1;
+    var cur_len: int = 0;
+    var k: int = 0;
+    while k < 8 {
+        if groups[k] == 0 {
+            if cur_start < 0 {
+                cur_start = k;
+                cur_len = 1;
+            } else {
+                cur_len += 1;
+            }
+            if cur_len > best_len {
+                best_len = cur_len;
+                best_start = cur_start;
+            }
+        } else {
+            cur_start = -1;
+            cur_len = 0;
+        }
+        k += 1;
+    }
+    if best_len < 2 {
+        best_start = -1;
+        best_len = 0;
+    }
+    var out: str = "";
+    var idx: int = 0;
+    while idx < 8 {
+        if idx == best_start {
+            if len(out) == 0 {
+                out = "::";
+            } else if out[len(out) - 1] == ":" {
+                out += ":";
+            } else {
+                out += "::";
+            }
+            idx += best_len;
+        } else {
+            if len(out) > 0 && out[len(out) - 1] != ":" {
+                out += ":";
+            }
+            out += _ip_hex_group_text(groups[idx]);
+            idx += 1;
+        }
+    }
+    return out;
+}
+
+fn ipv6_to_int(data: List<int>) -> int {
+    _ip_validate_bytes(data, 16);
+    var value: int = 0;
+    var i: int = 0;
+    while i < 16 {
+        value = (value << 8) | data[i];
+        i += 1;
+    }
+    return value;
+}
+
+fn int_to_ipv6(n: int) -> List<int> {
+    var out: List<int> = [];
+    var i: int = 0;
+    while i < 16 {
+        list_append(out, 0);
+        i += 1;
+    }
+    var k: int = 0;
+    while k < 8 {
+        out[8 + k] = (n >> (8 * (7 - k))) & 255;
+        k += 1;
+    }
+    return out;
+}

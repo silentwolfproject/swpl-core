@@ -68,6 +68,20 @@ run cargo run --quiet -- check examples/v07/stdlib_packages.swpl
 run cargo run --quiet -- check examples/v07/stdlib_exact_probe.swpl
 run cargo run --quiet -- check examples/v07/stdlib_foundations_probe.swpl
 run cargo run --quiet -- check examples/v07/stdlib_base64_probe.swpl
+run cargo run --quiet -- check examples/v07/stdlib_namespace_probe.swpl
+run cargo run --quiet -- check examples/v07/stdlib_missing_modules_probe.swpl
+run cargo run --quiet -- check examples/v07/stdlib_batch45_probe.swpl
+run cargo run --quiet -- check examples/v07/stdlib_batch6_probe.swpl
+run cargo run --quiet -- check examples/v07/stdlib_calendar_probe.swpl
+run cargo run --quiet -- check examples/v07/stdlib_colorsys_probe.swpl
+run cargo run --quiet -- check examples/v07/stdlib_errno_stat_probe.swpl
+run cargo run --quiet -- check examples/v07/stdlib_fnmatch_probe.swpl
+run cargo run --quiet -- check examples/v07/stdlib_glob_probe.swpl
+run cargo run --quiet -- check examples/v07/stdlib_ipaddress_probe.swpl
+run cargo run --quiet -- check examples/v07/stdlib_misc_probe.swpl
+run cargo run --quiet -- check examples/v07/stdlib_shlex_probe.swpl
+run cargo run --quiet -- check examples/v07/stdlib_struct_probe.swpl
+run cargo run --quiet -- check examples/v07/stdlib_zlib_probe.swpl
 run cargo run --quiet -- check examples/v07/crypto_probe.swpl
 run cargo run --quiet -- check examples/v07/cluster_simulation.swpl
 run cargo run --quiet -- check examples/v07/tkinter_probe.swpl
@@ -75,6 +89,9 @@ if [ -f examples/v07/customtkinter_probe.swpl ]; then run cargo run --quiet -- c
 if [ -f examples/v07/customtkinter_gui.swpl ]; then run cargo run --quiet -- check examples/v07/customtkinter_gui.swpl; fi
 run cargo run --quiet -- check examples/v07/selenium_probe.swpl
 run cargo run --quiet -- check examples/v07/collections_python_surface.swpl
+run cargo run --quiet -- check examples/v07/python_methods_probe.swpl
+run cargo run --quiet -- check examples/v07/nested_import_probe.swpl
+run cargo run --quiet -- check examples/v07/stdlib_batch7_probe.swpl
 run cargo run --quiet -- check examples/v07/python_batch2.swpl
 run cargo run --quiet -- check examples/v07/requests_live.swpl
 run cargo run --quiet -- check examples/v07/subprocess_os.swpl
@@ -109,6 +126,20 @@ run cargo run --quiet -- build examples/v07/stdlib_packages.swpl
 run cargo run --quiet -- build examples/v07/stdlib_exact_probe.swpl
 run cargo run --quiet -- build examples/v07/stdlib_foundations_probe.swpl
 run cargo run --quiet -- build examples/v07/stdlib_base64_probe.swpl
+run cargo run --quiet -- build examples/v07/stdlib_namespace_probe.swpl
+run cargo run --quiet -- build examples/v07/stdlib_missing_modules_probe.swpl
+run cargo run --quiet -- build examples/v07/stdlib_batch45_probe.swpl
+run cargo run --quiet -- build examples/v07/stdlib_batch6_probe.swpl
+run cargo run --quiet -- build examples/v07/stdlib_calendar_probe.swpl
+run cargo run --quiet -- build examples/v07/stdlib_colorsys_probe.swpl
+run cargo run --quiet -- build examples/v07/stdlib_errno_stat_probe.swpl
+run cargo run --quiet -- build examples/v07/stdlib_fnmatch_probe.swpl
+run cargo run --quiet -- build examples/v07/stdlib_glob_probe.swpl
+run cargo run --quiet -- build examples/v07/stdlib_ipaddress_probe.swpl
+run cargo run --quiet -- build examples/v07/stdlib_misc_probe.swpl
+run cargo run --quiet -- build examples/v07/stdlib_shlex_probe.swpl
+run cargo run --quiet -- build examples/v07/stdlib_struct_probe.swpl
+run cargo run --quiet -- build examples/v07/stdlib_zlib_probe.swpl
 run cargo run --quiet -- build examples/v07/crypto_probe.swpl
 run cargo run --quiet -- build examples/v07/cluster_simulation.swpl
 run cargo run --quiet -- build examples/v07/tkinter_probe.swpl
@@ -116,6 +147,9 @@ if [ -f examples/v07/customtkinter_probe.swpl ]; then run cargo run --quiet -- b
 if [ -f examples/v07/customtkinter_gui.swpl ]; then run cargo run --quiet -- build examples/v07/customtkinter_gui.swpl; fi
 run cargo run --quiet -- build examples/v07/selenium_probe.swpl
 run cargo run --quiet -- build examples/v07/collections_python_surface.swpl
+run cargo run --quiet -- build examples/v07/python_methods_probe.swpl
+run cargo run --quiet -- build examples/v07/nested_import_probe.swpl
+run cargo run --quiet -- build examples/v07/stdlib_batch7_probe.swpl
 run cargo run --quiet -- build examples/v07/requests_live.swpl
 run cargo run --quiet -- build examples/v07/subprocess_os.swpl
 run cargo run --quiet -- build examples/v07/asyncio_tasks.swpl
@@ -164,6 +198,20 @@ if [ -x "$ROOT/examples/v07/build/stdlib_packages" ]; then run "$ROOT/examples/v
 if [ -x "$ROOT/examples/v07/build/stdlib_exact_probe" ]; then run "$ROOT/examples/v07/build/stdlib_exact_probe"; fi
 if [ -x "$ROOT/examples/v07/build/stdlib_foundations_probe" ]; then run "$ROOT/examples/v07/build/stdlib_foundations_probe"; fi
 if [ -x "$ROOT/examples/v07/build/stdlib_base64_probe" ]; then run "$ROOT/examples/v07/build/stdlib_base64_probe"; fi
+if [ -x "$ROOT/examples/v07/build/stdlib_namespace_probe" ]; then run "$ROOT/examples/v07/build/stdlib_namespace_probe"; fi
+if [ -x "$ROOT/examples/v07/build/stdlib_missing_modules_probe" ]; then run "$ROOT/examples/v07/build/stdlib_missing_modules_probe"; fi
+if [ -x "$ROOT/examples/v07/build/stdlib_batch45_probe" ]; then run "$ROOT/examples/v07/build/stdlib_batch45_probe"; fi
+if [ -x "$ROOT/examples/v07/build/stdlib_batch6_probe" ]; then run "$ROOT/examples/v07/build/stdlib_batch6_probe"; fi
+if [ -x "$ROOT/examples/v07/build/stdlib_calendar_probe" ]; then run "$ROOT/examples/v07/build/stdlib_calendar_probe"; fi
+if [ -x "$ROOT/examples/v07/build/stdlib_colorsys_probe" ]; then run "$ROOT/examples/v07/build/stdlib_colorsys_probe"; fi
+if [ -x "$ROOT/examples/v07/build/stdlib_errno_stat_probe" ]; then run "$ROOT/examples/v07/build/stdlib_errno_stat_probe"; fi
+if [ -x "$ROOT/examples/v07/build/stdlib_fnmatch_probe" ]; then run "$ROOT/examples/v07/build/stdlib_fnmatch_probe"; fi
+if [ -x "$ROOT/examples/v07/build/stdlib_glob_probe" ]; then run "$ROOT/examples/v07/build/stdlib_glob_probe"; fi
+if [ -x "$ROOT/examples/v07/build/stdlib_ipaddress_probe" ]; then run "$ROOT/examples/v07/build/stdlib_ipaddress_probe"; fi
+if [ -x "$ROOT/examples/v07/build/stdlib_misc_probe" ]; then run "$ROOT/examples/v07/build/stdlib_misc_probe"; fi
+if [ -x "$ROOT/examples/v07/build/stdlib_shlex_probe" ]; then run "$ROOT/examples/v07/build/stdlib_shlex_probe"; fi
+if [ -x "$ROOT/examples/v07/build/stdlib_struct_probe" ]; then run "$ROOT/examples/v07/build/stdlib_struct_probe"; fi
+if [ -x "$ROOT/examples/v07/build/stdlib_zlib_probe" ]; then run "$ROOT/examples/v07/build/stdlib_zlib_probe"; fi
 if [ -x "$ROOT/examples/v07/build/crypto_probe" ]; then run "$ROOT/examples/v07/build/crypto_probe"; fi
 if [ -x "$ROOT/examples/v07/build/cluster_simulation" ]; then run "$ROOT/examples/v07/build/cluster_simulation"; fi
 if [ -x "$ROOT/examples/v07/build/tkinter_probe" ]; then run "$ROOT/examples/v07/build/tkinter_probe"; fi
@@ -171,6 +219,9 @@ if [ -x "$ROOT/examples/v07/build/customtkinter_probe" ]; then run "$ROOT/exampl
 if [ -x "$ROOT/examples/v07/build/customtkinter_gui" ]; then run "$ROOT/examples/v07/build/customtkinter_gui"; fi
 if [ -x "$ROOT/examples/v07/build/selenium_probe" ]; then run "$ROOT/examples/v07/build/selenium_probe"; fi
 if [ -x "$ROOT/examples/v07/build/collections_python_surface" ]; then run "$ROOT/examples/v07/build/collections_python_surface"; fi
+if [ -x "$ROOT/examples/v07/build/python_methods_probe" ]; then run "$ROOT/examples/v07/build/python_methods_probe"; fi
+if [ -x "$ROOT/examples/v07/build/nested_import_probe" ]; then run "$ROOT/examples/v07/build/nested_import_probe"; fi
+if [ -x "$ROOT/examples/v07/build/stdlib_batch7_probe" ]; then run "$ROOT/examples/v07/build/stdlib_batch7_probe"; fi
 if [ -x "$ROOT/examples/v07/build/websocket_probe" ]; then run bash scripts/test-websocket-smoke.sh examples/v07/build/websocket_probe; fi
 run cargo run --quiet -- run examples/v07/python_batch2.swpl
 if [ -x "$ROOT/examples/v07/build/requests_live" ]; then run bash scripts/test-requests-smoke.sh examples/v07/build/requests_live; fi
@@ -219,6 +270,11 @@ if [ -x "$ROOT/examples/v07/build/finally_exception" ]; then run "$ROOT/examples
 if [ -x "$ROOT/examples/build/native_classes_end_to_end" ]; then run "$ROOT/examples/build/native_classes_end_to_end"; fi
 run bash scripts/test-package-manager.sh
 run bash scripts/test-small-to-large.sh
+# CPython-vs-SWPL stdlib parity gate: REQUIRED names must exist under exact
+# Python names in every SWPL module. BROWSER=/bin/true is belt-and-braces on
+# top of the harness's own webbrowser patch (CPython `antigravity` opens a
+# browser at import time — never let it launch).
+run env BROWSER=/bin/true python3 scripts/check_stdlib_parity.py --strict
 # Perf regression gate: SWPL must not lose to CPython on the bench subset
 # (checksum-exact; full table via scripts/bench/run_bench.py 3).
 run python3 scripts/bench/run_bench.py 2 --no-write --min-ratio=1.0 file_io map_ops loop_sum sieve

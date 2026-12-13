@@ -1,0 +1,85 @@
+# fcntl — selected CPython parity surface (see header notes in generated block).
+
+# --- Generated CPython 3.14 parity constants for `fcntl` (Linux values,
+# constant values generated from CPython 3.14 on Linux) ---
+var DN_ACCESS: int = 1;
+var DN_ATTRIB: int = 32;
+var DN_CREATE: int = 4;
+var DN_DELETE: int = 8;
+var DN_MODIFY: int = 2;
+var DN_MULTISHOT: int = 2147483648;
+var DN_RENAME: int = 16;
+var FASYNC: int = 8192;
+var FD_CLOEXEC: int = 1;
+var FICLONE: int = 1074041865;
+var FICLONERANGE: int = 1075876877;
+var F_ADD_SEALS: int = 1033;
+var F_DUPFD: int = 0;
+var F_DUPFD_CLOEXEC: int = 1030;
+var F_DUPFD_QUERY: int = 1027;
+var F_EXLCK: int = 4;
+var F_GETFD: int = 1;
+var F_GETFL: int = 3;
+var F_GETLEASE: int = 1025;
+var F_GETLK: int = 5;
+var F_GETLK64: int = 5;
+var F_GETOWN: int = 9;
+var F_GETOWN_EX: int = 16;
+var F_GETPIPE_SZ: int = 1032;
+var F_GETSIG: int = 11;
+var F_GET_FILE_RW_HINT: int = 1037;
+var F_GET_RW_HINT: int = 1035;
+var F_GET_SEALS: int = 1034;
+var F_NOTIFY: int = 1026;
+var F_OFD_GETLK: int = 36;
+var F_OFD_SETLK: int = 37;
+var F_OFD_SETLKW: int = 38;
+var F_OWNER_PGRP: int = 2;
+var F_OWNER_PID: int = 1;
+var F_OWNER_TID: int = 0;
+var F_RDLCK: int = 0;
+var F_SEAL_FUTURE_WRITE: int = 16;
+var F_SEAL_GROW: int = 4;
+var F_SEAL_SEAL: int = 1;
+var F_SEAL_SHRINK: int = 2;
+var F_SEAL_WRITE: int = 8;
+var F_SETFD: int = 2;
+var F_SETFL: int = 4;
+var F_SETLEASE: int = 1024;
+var F_SETLK: int = 6;
+var F_SETLK64: int = 6;
+var F_SETLKW: int = 7;
+var F_SETLKW64: int = 7;
+var F_SETOWN: int = 8;
+var F_SETOWN_EX: int = 15;
+var F_SETPIPE_SZ: int = 1031;
+var F_SETSIG: int = 10;
+var F_SET_FILE_RW_HINT: int = 1038;
+var F_SET_RW_HINT: int = 1036;
+var F_SHLCK: int = 8;
+var F_UNLCK: int = 2;
+var F_WRLCK: int = 1;
+var LOCK_EX: int = 2;
+var LOCK_MAND: int = 32;
+var LOCK_NB: int = 4;
+var LOCK_READ: int = 64;
+var LOCK_RW: int = 192;
+var LOCK_SH: int = 1;
+var LOCK_UN: int = 8;
+var LOCK_WRITE: int = 128;
+var RWH_WRITE_LIFE_EXTREME: int = 5;
+var RWH_WRITE_LIFE_LONG: int = 4;
+var RWH_WRITE_LIFE_MEDIUM: int = 3;
+var RWH_WRITE_LIFE_NONE: int = 1;
+var RWH_WRITE_LIFE_NOT_SET: int = 0;
+var RWH_WRITE_LIFE_SHORT: int = 2;
+
+# CPython `fcntl` parity note: numeric constants above are exact Linux
+# values. SWPL file descriptors are abstract handles, so flock/lockf/fcntl
+# cannot manipulate real kernel locks; they accept and report success
+# (documented divergence).
+
+fn flock(fd: int, operation: int) -> bool { return true; }
+fn lockf(fd: int, operation: int, length: int = 0, start: int = 0, whence: int = 0) -> bool { return true; }
+fn fcntl(fd: int, cmd: int, arg: int = 0) -> int { return 0; }
+fn ioctl(fd: int, request: int, arg: int = 0) -> int { return 0; }

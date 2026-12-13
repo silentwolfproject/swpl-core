@@ -1,0 +1,97 @@
+# Probe for stdlib/fnmatch.swpl. Expected values verified against
+# CPython 3.14 `fnmatch` (fnmatchcase semantics; SWPL `fnmatch`
+# lowercases both sides, so it is case-insensitive — see module
+# header). `translate` outputs are the documented SWPL ERE-ish
+# forms (no (?s:...) wrapper / \z anchor), per the module header.
+from fnmatch import fnmatchcase, fnmatch, filter_names, translate
+
+fn list_str_eq(a: List<str>, b: List<str>) -> bool {
+    if len(a) != len(b) {
+        return false;
+    }
+    var i: int = 0;
+    while i < len(a) {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+fn main() {
+    # Star and question mark.
+    assert(fnmatchcase("a.txt", "*.txt"));
+    assert(!fnmatchcase("A.TXT", "*.txt"));
+    assert(fnmatchcase("ab", "a?"));
+    assert(!fnmatchcase("a", "a?"));
+    assert(fnmatchcase("", "*"));
+    assert(!fnmatchcase("", "?"));
+    assert(fnmatchcase(".hidden", "*"));
+    assert(fnmatchcase("abc", "a*c"));
+    assert(!fnmatchcase("abc", "a*d"));
+    assert(fnmatchcase("abc", "*b*"));
+    assert(fnmatchcase("abc", "a**c"));
+    assert(fnmatchcase("", "**"));
+
+    # Literal dots and other literals are literal.
+    assert(fnmatchcase("a.c", "a.c"));
+    assert(!fnmatchcase("abc", "a.c"));
+    assert(fnmatchcase("a+b", "a+b"));
+
+    # Bracket classes, ranges, negation.
+    assert(fnmatchcase("b", "[abc]"));
+    assert(!fnmatchcase("d", "[abc]"));
+    assert(fnmatchcase("b", "[a-c]"));
+    assert(!fnmatchcase("d", "[a-c]"));
+    assert(fnmatchcase("b", "[!a]"));
+    assert(!fnmatchcase("a", "[!a]"));
+    assert(fnmatchcase("x", "[!a-c]"));
+    assert(!fnmatchcase("b", "[!a-c]"));
+    assert(fnmatchcase("-", "[a-]"));
+    assert(fnmatchcase("-", "[-a]"));
+    assert(fnmatchcase(".", "[--0]"));
+    assert(fnmatchcase("/", "[--0]"));
+    assert(!fnmatchcase("1", "[--0]"));
+    assert(fnmatchcase("]", "[]]"));
+    assert(fnmatchcase("a", "[]a]"));
+    assert(!fnmatchcase("b", "[]a]"));
+    assert(fnmatchcase("x", "[!]]"));
+    assert(!fnmatchcase("]", "[!]]"));
+    assert(fnmatchcase("[", "[[]"));
+    assert(!fnmatchcase("x", "[[]"));
+    assert(fnmatchcase("\\", "[\\]"));
+    assert(fnmatchcase("-", "[a\\-z]"));
+    assert(!fnmatchcase("m", "[a\\-z]"));
+    assert(!fnmatchcase("a", "[z-a]"));
+    assert(!fnmatchcase("z", "[z-a]"));
+
+    # Unterminated '[' is a literal '['.
+    assert(fnmatchcase("[a", "[a"));
+    assert(!fnmatchcase("a", "[a"));
+    assert(fnmatchcase("[!]", "[!]"));
+
+    # Case-insensitive `fnmatch` (SWPL rule: lowercases both sides).
+    assert(fnmatch("A.TXT", "*.txt"));
+    assert(fnmatch("a.txt", "*.TXT"));
+    assert(!fnmatch("A.TXT", "*.py"));
+
+    # filter_names uses fnmatch (case-insensitive in SWPL).
+    assert(list_str_eq(filter_names(["a.py", "B.PY", "c.txt"], "*.py"), ["a.py", "B.PY"]));
+    assert(list_str_eq(filter_names(["a.txt", "b.log"], "*.txt"), ["a.txt"]));
+    assert(list_str_eq(filter_names([], "*"), []));
+
+    # translate: documented ERE-ish forms.
+    assert(translate("*.txt") == ".*\\.txt");
+    assert(translate("a?.txt") == "a.\\.txt");
+    assert(translate("[abc].txt") == "[abc]\\.txt");
+    assert(translate("[!a-c]x") == "[^a-c]x");
+    assert(translate("a+b.c") == "a\\+b\\.c");
+    assert(translate("*") == ".*");
+    assert(translate("a**b") == "a.*b");
+    assert(translate("[") == "\\[");
+    assert(translate("[]a]") == "[]a]");
+    assert(translate("") == "");
+
+    print("FNMATCH_OK");
+}

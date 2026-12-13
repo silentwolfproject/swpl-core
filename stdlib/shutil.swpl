@@ -1,0 +1,99 @@
+# High-level file operations, modeled on Python's `shutil`.
+# Documented divergences: permission bits/metadata copying (copystat,
+# copymode) are no-ops returning true; `disk_usage` reports the file
+# size of `path` as total with used/free 0 (no statvfs binding);
+# `get_terminal_size` returns the conventional 80x24 default;
+# archive creation (make_archive/unpack_archive) is not provided.
+
+fn copy(source: str, target: str) -> bool {
+    return copy_file(source, target);
+}
+
+fn copyfile(source: str, target: str) -> bool {
+    return copy_file(source, target);
+}
+
+fn copy2(source: str, target: str) -> bool {
+    return copy_file(source, target);
+}
+
+fn copymode(source: str, target: str) -> bool { return true; }
+fn copystat(source: str, target: str) -> bool { return true; }
+
+fn copytree(source: str, target: str) -> bool {
+    if not is_dir(source) { return false; }
+    if not file_exists(target) and not os_mkdir(target) { return false; }
+    var entries: List<str> = os_listdir(source);
+    var ok: bool = true;
+    var i: int = 0;
+    while i < len(entries) {
+        var entry: str = entries[i];
+        if entry != "." and entry != ".." {
+            var src_path: str = source + "/" + entry;
+            var dst_path: str = target + "/" + entry;
+            if is_dir(src_path) {
+                if not copytree(src_path, dst_path) { ok = false; }
+            } else {
+                if not copy_file(src_path, dst_path) { ok = false; }
+            }
+        }
+        i += 1;
+    }
+    return ok;
+}
+
+fn rmtree(path: str) -> bool {
+    if not file_exists(path) { return false; }
+    if not is_dir(path) { return remove_file(path); }
+    var entries: List<str> = os_listdir(path);
+    var ok: bool = true;
+    var i: int = 0;
+    while i < len(entries) {
+        var entry: str = entries[i];
+        if entry != "." and entry != ".." {
+            if not rmtree(path + "/" + entry) { ok = false; }
+        }
+        i += 1;
+    }
+    if not os_rmdir(path) { ok = false; }
+    return ok;
+}
+
+fn move(source: str, target: str) -> bool {
+    if os_rename(source, target) { return true; }
+    if is_dir(source) {
+        if copytree(source, target) { return rmtree(source); }
+        return false;
+    }
+    if copy_file(source, target) { return remove_file(source); }
+    return false;
+}
+
+fn rmtree_file(path: str) -> bool {
+    return remove_file(path);
+}
+
+fn which(name: str) -> str {
+    var path_env: str = env_get("PATH");
+    var dirs: List<str> = str_split(path_env, ":");
+    var i: int = 0;
+    while i < len(dirs) {
+        var candidate: str = dirs[i];
+        if len(candidate) == 0 { candidate = "."; }
+        var full: str = candidate + "/" + name;
+        if file_exists(full) and not is_dir(full) { return full; }
+        i += 1;
+    }
+    if file_exists(name) { return name; }
+    return "";
+}
+
+fn disk_usage(path: str) -> List<int> {
+    var size: int = 0;
+    if file_exists(path) { size = file_size(path); }
+    return [size, 0, 0];
+}
+
+fn get_terminal_size() -> List<int> {
+    return [80, 24];
+}

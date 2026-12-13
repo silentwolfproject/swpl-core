@@ -78,7 +78,7 @@ class MultiFernet {
         if tried_any {
             raise InvalidToken("token could not be decrypted by any key");
         }
-        raise InvalidToken("MultiFernet has no keys");
+        raise ValueError("MultiFernet has no keys");
         return [];
     }
 

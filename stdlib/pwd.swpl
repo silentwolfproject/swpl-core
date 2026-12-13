@@ -1,0 +1,70 @@
+# Unix user database, modeled on Python's `pwd`.
+# Reads the real /etc/passwd file (path overridable for tests via
+# `parse_passwd_text`). Documented divergence: getpwuid/getpwnam return
+# an empty struct_passwd sentinel (pw_name == "") when not found,
+# instead of CPython's KeyError.
+
+class struct_passwd {
+    var pw_name: str;
+    var pw_passwd: str;
+    var pw_uid: int;
+    var pw_gid: int;
+    var pw_gecos: str;
+    var pw_dir: str;
+    var pw_shell: str;
+
+    fn __init__(self, pw_name: str = "", pw_passwd: str = "", pw_uid: int = -1, pw_gid: int = -1, pw_gecos: str = "", pw_dir: str = "", pw_shell: str = "") {
+        self.pw_name = pw_name;
+        self.pw_passwd = pw_passwd;
+        self.pw_uid = pw_uid;
+        self.pw_gid = pw_gid;
+        self.pw_gecos = pw_gecos;
+        self.pw_dir = pw_dir;
+        self.pw_shell = pw_shell;
+    }
+}
+
+fn _pwd_parse_line(line: str) -> struct_passwd {
+    var parts: List<str> = str_split(line, ":");
+    if len(parts) < 7 { return struct_passwd("", "", -1, -1, "", "", ""); }
+    return struct_passwd(parts[0], parts[1], str_to_int(parts[2]), str_to_int(parts[3]), parts[4], parts[5], parts[6]);
+}
+
+fn parse_passwd_text(text: str) -> List<struct_passwd> {
+    var out: List<struct_passwd> = [];
+    var lines: List<str> = str_split(text, "\n");
+    var i: int = 0;
+    while i < len(lines) {
+        if len(lines[i]) > 0 {
+            var entry: struct_passwd = _pwd_parse_line(lines[i]);
+            if len(entry.pw_name) > 0 { list_append(out, entry); }
+        }
+        i += 1;
+    }
+    return out;
+}
+
+fn getpwall() -> List<struct_passwd> {
+    if not file_exists("/etc/passwd") { return []; }
+    return parse_passwd_text(read_text("/etc/passwd"));
+}
+
+fn getpwnam(name: str) -> struct_passwd {
+    var all: List<struct_passwd> = getpwall();
+    var i: int = 0;
+    while i < len(all) {
+        if all[i].pw_name == name { return all[i]; }
+        i += 1;
+    }
+    return struct_passwd("", "", -1, -1, "", "", "");
+}
+
+fn getpwuid(uid: int) -> struct_passwd {
+    var all: List<struct_passwd> = getpwall();
+    var i: int = 0;
+    while i < len(all) {
+        if all[i].pw_uid == uid { return all[i]; }
+        i += 1;
+    }
+    return struct_passwd("", "", -1, -1, "", "", "");
+}

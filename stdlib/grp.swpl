@@ -1,0 +1,74 @@
+# Unix group database, modeled on Python's `grp`.
+# Reads the real /etc/group file (path overridable for tests via
+# `parse_group_text`). Documented divergence: getgrgid/getgrnam raise
+# KeyError-free empty struct_group sentinel (gr_name == "") when not
+# found, instead of CPython's KeyError, because SWPL callers check the
+# sentinel cheaply; gr_mem is a flat List<str> of members.
+
+class struct_group {
+    var gr_name: str;
+    var gr_passwd: str;
+    var gr_gid: int;
+    var gr_mem: List<str>;
+
+    fn __init__(self, gr_name: str = "", gr_passwd: str = "", gr_gid: int = -1, gr_mem: List<str> = []) {
+        self.gr_name = gr_name;
+        self.gr_passwd = gr_passwd;
+        self.gr_gid = gr_gid;
+        self.gr_mem = gr_mem;
+    }
+}
+
+fn _grp_parse_line(line: str) -> struct_group {
+    var parts: List<str> = str_split(line, ":");
+    if len(parts) < 4 { return struct_group("", "", -1, []); }
+    var members: List<str> = [];
+    if len(parts[3]) > 0 {
+        var raw: List<str> = str_split(parts[3], ",");
+        var i: int = 0;
+        while i < len(raw) {
+            if len(raw[i]) > 0 { list_append(members, raw[i]); }
+            i += 1;
+        }
+    }
+    return struct_group(parts[0], parts[1], str_to_int(parts[2]), members);
+}
+
+fn parse_group_text(text: str) -> List<struct_group> {
+    var out: List<struct_group> = [];
+    var lines: List<str> = str_split(text, "\n");
+    var i: int = 0;
+    while i < len(lines) {
+        if len(lines[i]) > 0 {
+            var entry: struct_group = _grp_parse_line(lines[i]);
+            if len(entry.gr_name) > 0 { list_append(out, entry); }
+        }
+        i += 1;
+    }
+    return out;
+}
+
+fn getgrall() -> List<struct_group> {
+    if not file_exists("/etc/group") { return []; }
+    return parse_group_text(read_text("/etc/group"));
+}
+
+fn getgrnam(name: str) -> struct_group {
+    var all: List<struct_group> = getgrall();
+    var i: int = 0;
+    while i < len(all) {
+        if all[i].gr_name == name { return all[i]; }
+        i += 1;
+    }
+    return struct_group("", "", -1, []);
+}
+
+fn getgrgid(gid: int) -> struct_group {
+    var all: List<struct_group> = getgrall();
+    var i: int = 0;
+    while i < len(all) {
+        if all[i].gr_gid == gid { return all[i]; }
+        i += 1;
+    }
+    return struct_group("", "", -1, []);
+}

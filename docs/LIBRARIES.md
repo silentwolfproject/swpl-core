@@ -23,7 +23,7 @@ This is the SWPL equivalent of Python's `pyproject.toml`:
 ```toml
 [package]
 name = "mylib"            # required, see rules below
-version = "0.1.0"         # required, SemVer x.y.z
+version = "0.2.0"         # required, SemVer x.y.z
 description = "What mylib does"   # optional, non-empty when present
 license = "MIT"           # optional, non-empty when present
 packages = ["mylib"]      # optional: importable top-level modules/packages

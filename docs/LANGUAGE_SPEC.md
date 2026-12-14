@@ -1,7 +1,7 @@
-# SWPL language foundation — draft (implementation status: v0.1.0)
+# SWPL language foundation — draft (implementation status: v0.2.0)
 
 > This spec describes the shipped compiler at the version declared in
-> `Cargo.toml` (currently `v0.1.0`). Internal pre-public milestone labels
+> `Cargo.toml` (currently `v0.2.0`). Internal pre-public milestone labels
 > were retired at the first public release; see `docs/ROADMAP.md`.
 
 ## Lexical rules

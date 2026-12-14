@@ -4,7 +4,7 @@ This roadmap separates syntax presence, source integration, and verified executi
 
 SWPL releases follow Semantic Versioning from `v0.1.0` (the first
 public release). Earlier milestone labels from internal development
-were retired at `v0.1.0`; items below describe the shipped compiler,
+were retired at `v0.1.0`; the current release is `v0.2.x`. Items below describe the shipped compiler,
 not internal checkpoint numbers. The authoritative shipped-version
 record is `CHANGELOG.md`.
 
@@ -143,7 +143,7 @@ Linux x86_64/AArch64, Windows x86_64/ARM64, macOS Intel/Apple Silicon, Android/T
 and potentially FreeBSD are target goals, not blanket support claims. Each target requires a
 verified target triple, object format, ABI, linker/SDK/sysroot, runtime build, and native smoke test.
 
-Validation levels as of `v0.1.0` (check the workflows before relying on
+Validation levels as of `v0.2.0` (check the workflows before relying on
 this table after adding CI jobs):
 
 | Target | Hosted CI | Release artifact | Runtime smoke |
@@ -151,7 +151,7 @@ this table after adding CI jobs):
 | Linux x86_64 | Rust fmt/check/test/build; native SWPL program build+run smoke tests; strict C runtime ABI test | `.deb` + tarball | **CI-verified** |
 | macOS (Apple Silicon runners) | Rust fmt/check/test/build; native SWPL program build+run smoke tests; strict C runtime ABI test | `.dmg` + tarball | **CI-verified** (Apple Silicon) |
 | Windows x86_64 | Rust fmt/check/test/build with MinGW `cc` on PATH | zip + Inno Setup installer | Compiler builds/tests in CI; a hosted `swpl build && run` smoke of a SWPL program is **not yet** in CI |
-| Android/Termux AArch64 | Cross-build of the compiler for `aarch64-linux-android` | Termux tarball | Not in the hosted matrix; `run`/`build` verified on a physical Termux device for `v0.1.0` |
+| Android/Termux AArch64 | Cross-build of the compiler for `aarch64-linux-android` | Termux tarball | Not in the hosted matrix; `run`/`build` verified on a physical Termux device for `v0.2.0` |
 | Linux AArch64, Windows ARM64, macOS Intel, FreeBSD | — | — | Target goals only; no claim |
 
 - [ ] Add a hosted Windows `swpl build && run` native smoke test.
@@ -161,7 +161,7 @@ this table after adding CI jobs):
   release asset installs directly with
   `sudo apt install ./swpl-<version>-linux-x86_64.deb`.
 
-## Native loop lowering (shipped in v0.1.0)
+## Native loop lowering (shipped in v0.2.0)
 - [x] Implement an initial Cranelift CFG lowering path for `break` and `continue` in `while` loops.
 - [x] Implement ascending integer-range `for` lowering (`..` and `..=`) with `break`/`continue` targets.
 - [ ] Verify `examples/native_loops.swpl` through check, native build, and execution on Termux and Linux.

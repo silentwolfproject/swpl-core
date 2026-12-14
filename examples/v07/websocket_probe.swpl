@@ -26,7 +26,7 @@ fn run_server(port: int) {
             print("server got text: " + text);
             assert(conn.send_text("echo:" + text));
         } else if opcode == 2 {
-            var data: List<int> = conn.recv_bytes();
+            var data: list<int> = conn.recv_bytes();
             print("server got binary len=" + int_to_str(len(data)));
             assert(conn.send_binary(data));
         } else if opcode == 8 {
@@ -50,13 +50,13 @@ fn run_client(url: str) {
     assert(ws.send_binary([0, 255, 1, 65]));
     var opcode: int = ws.poll(8000);
     assert(opcode == 2);
-    var data: List<int> = ws.recv_bytes();
+    var data: list<int> = ws.recv_bytes();
     assert(len(data) == 4);
     assert(data[0] == 0);
     assert(data[1] == 255);
     assert(data[3] == 65);
     # Large binary payload (exercises the 127 extended-length form).
-    var big: List<int> = [];
+    var big: list<int> = [];
     var i: int = 0;
     while i < 70000 {
         list_append(big, i % 251);
@@ -65,7 +65,7 @@ fn run_client(url: str) {
     assert(ws.send_binary(big));
     var big_op: int = ws.poll(8000);
     assert(big_op == 2);
-    var big_back: List<int> = ws.recv_bytes();
+    var big_back: list<int> = ws.recv_bytes();
     assert(len(big_back) == 70000);
     assert(big_back[0] == 0);
     assert(big_back[250] == 250);

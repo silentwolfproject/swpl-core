@@ -8,7 +8,7 @@ from pprint import pformat_str_list, pformat_int_list, pformat_str_map, pformat_
 from warnings import warn_user, warn_message_list, clear_warnings, warnings_count
 from timeit import format_timeit, elapsed_between_ns, timeit_label, elapsed_since_ns
 
-fn probe_bytes_eq(a: List<int>, b: List<int>) -> bool {
+fn probe_bytes_eq(a: list<int>, b: list<int>) -> bool {
     if len(a) != len(b) {
         return false;
     }
@@ -84,7 +84,7 @@ fn probe_shift_neg_raises() -> bool {
 
 fn probe_uuid_bad_raises() -> bool {
     try {
-        var v: List<int> = uuid_to_bytes("not-a-uuid");
+        var v: list<int> = uuid_to_bytes("not-a-uuid");
         if len(v) == 999999 {
             return false;
         }
@@ -187,7 +187,7 @@ fn main() {
     assert(op_le_f(f25, f25));
     assert(op_gt_f(f375, f25));
     assert(op_ge_f(f25, f25));
-    var flist: List<float> = [1.5, 2.5];
+    var flist: list<float> = [1.5, 2.5];
     assert(op_contains_f(flist, 2.5));
     assert(!op_contains_f(flist, 3.5));
     assert(op_index_f(flist, 0) == 1.5);
@@ -235,7 +235,7 @@ fn main() {
     assert(!is_keyword("def"));
     assert(!is_keyword(""));
     assert(len(soft_kwlist()) == 0);
-    var words_copy: List<str> = kwlist();
+    var words_copy: list<str> = kwlist();
     list_append(words_copy, "bogus");
     assert(len(kwlist()) == 33);
 
@@ -283,7 +283,7 @@ fn main() {
     assert(guess_type("Archive.TAR.GZ") == "application/x-tar");
 
     # --- uuid ---
-    var sample_bytes: List<int> = [18, 52, 86, 120, 18, 52, 86, 120, 18, 52, 86, 120, 18, 52, 86, 120];
+    var sample_bytes: list<int> = [18, 52, 86, 120, 18, 52, 86, 120, 18, 52, 86, 120, 18, 52, 86, 120];
     assert(bytes_to_uuid(sample_bytes) == "12345678-1234-5678-1234-567812345678");
     assert(probe_bytes_eq(uuid_to_bytes("12345678-1234-5678-1234-567812345678"), sample_bytes));
     assert(probe_bytes_eq(uuid_to_bytes("12345678123456781234567812345678"), sample_bytes));
@@ -302,7 +302,7 @@ fn main() {
     assert(len(u4) == 36);
     assert(is_valid_uuid(u4));
     assert(uuid_version(u4) == 4);
-    var u4b: List<int> = uuid4_bytes();
+    var u4b: list<int> = uuid4_bytes();
     assert(len(u4b) == 16);
     assert(u4b[6] // 16 == 4);
     assert(u4b[8] // 64 == 2);
@@ -350,13 +350,13 @@ fn main() {
     assert(pformat_int_list([1, 2, 3]) == "[1, 2, 3]");
     assert(pformat_int_list([]) == "[]");
     assert(pformat_int_list([1, 2], 5) == "[1,\n 2]");
-    var long_list: List<str> = ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "cccccccccccccccccccccccccccc"];
+    var long_list: list<str> = ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "cccccccccccccccccccccccccccc"];
     assert(pformat_str_list(long_list) == "['aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',\n 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',\n 'cccccccccccccccccccccccccccc']");
-    var smap: Map<str, str> = {"b": "y", "a": "x"};
+    var smap: dict<str, str> = {"b": "y", "a": "x"};
     assert(pformat_str_map(smap) == "{'a': 'x', 'b': 'y'}");
-    var simap: Map<str, int> = {"b": 1, "a": 2};
+    var simap: dict<str, int> = {"b": 1, "a": 2};
     assert(pformat_str_int_map(simap) == "{'a': 2, 'b': 1}");
-    var empty_map: Map<str, str> = {};
+    var empty_map: dict<str, str> = {};
     assert(pformat_str_map(empty_map) == "{}");
     assert(pprint_str_list(["a", "b"]) == "['a', 'b']");
     assert(pprint_int_list([1, 2, 3]) == "[1, 2, 3]");
@@ -371,7 +371,7 @@ fn main() {
     assert(warnings_count() == 2);
     assert(warn_message_list()[0] == "careful now");
     assert(warn_message_list()[1] == "second warning");
-    var warn_copy: List<str> = warn_message_list();
+    var warn_copy: list<str> = warn_message_list();
     list_append(warn_copy, "bogus");
     assert(warnings_count() == 2);
     clear_warnings();

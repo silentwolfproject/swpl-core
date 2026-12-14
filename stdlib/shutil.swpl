@@ -23,7 +23,7 @@ fn copystat(source: str, target: str) -> bool { return true; }
 fn copytree(source: str, target: str) -> bool {
     if not is_dir(source) { return false; }
     if not file_exists(target) and not os_mkdir(target) { return false; }
-    var entries: List<str> = os_listdir(source);
+    var entries: list<str> = os_listdir(source);
     var ok: bool = true;
     var i: int = 0;
     while i < len(entries) {
@@ -45,7 +45,7 @@ fn copytree(source: str, target: str) -> bool {
 fn rmtree(path: str) -> bool {
     if not file_exists(path) { return false; }
     if not is_dir(path) { return remove_file(path); }
-    var entries: List<str> = os_listdir(path);
+    var entries: list<str> = os_listdir(path);
     var ok: bool = true;
     var i: int = 0;
     while i < len(entries) {
@@ -75,7 +75,7 @@ fn rmtree_file(path: str) -> bool {
 
 fn which(name: str) -> str {
     var path_env: str = env_get("PATH");
-    var dirs: List<str> = str_split(path_env, ":");
+    var dirs: list<str> = str_split(path_env, ":");
     var i: int = 0;
     while i < len(dirs) {
         var candidate: str = dirs[i];
@@ -88,12 +88,12 @@ fn which(name: str) -> str {
     return "";
 }
 
-fn disk_usage(path: str) -> List<int> {
+fn disk_usage(path: str) -> list<int> {
     var size: int = 0;
     if file_exists(path) { size = file_size(path); }
     return [size, 0, 0];
 }
 
-fn get_terminal_size() -> List<int> {
+fn get_terminal_size() -> list<int> {
     return [80, 24];
 }

@@ -12,7 +12,14 @@ standalone copy of install.sh against them:
   * PREFIX/bin is persisted to the shell startup files (idempotently), so
     a fresh interactive/login shell resolves `swpl` as a PATH command;
   * SWPL_NO_MODIFY_RC=1 skips the startup-file edit;
-  * on Termux (fake uname/PREFIX env) the default prefix is $PREFIX.
+  * on Termux (fake uname/PREFIX env) the default prefix is $PREFIX;
+  * in a faithful Termux session ($PREFIX/bin already on PATH, the
+    python3 situation) the install needs no rc edit at all and bare
+    `swpl` resolves in the same environment;
+  * with $PREFIX/TERMUX_VERSION unset the Termux prefix is still
+    derived from HOME (including a trailing-slash HOME);
+  * upgrading the broken v0.1.0 Termux install removes the verified
+    stale ~/.local/bin/swpl (and leaves a non-SWPL file untouched).
 
 Also statically asserts that install.ps1 uses the published
 per-platform SHA256SUMS file (not the never-published '<asset>.sha256')
@@ -261,6 +268,103 @@ check((termux_prefix / "share/swpl/stdlib/core.swpl").is_file(),
       "termux stdlib lands under $PREFIX/share/swpl", r)
 check(str(termux_prefix / "bin/swpl") in fresh_shell_path(termux_home, "-i"),
       "fresh termux shell resolves swpl on PATH")
+
+# Real Termux session: $PREFIX/bin is ALREADY on PATH (exactly like
+# python3), so no startup-file edit may be needed and bare `swpl` must
+# resolve in the very environment the installer ran in — this is the
+# "command not found" report from the v0.1.0 ~/.local install.
+t1_prefix = ROOT / "t1" / "data" / "com.termux" / "files" / "usr"
+t1_home = ROOT / "t1" / "data" / "com.termux" / "files" / "home"
+t1_home.mkdir(parents=True, exist_ok=True)
+r = run_install(extra_env={
+    "HOME": str(t1_home),
+    "PREFIX": str(t1_prefix),
+    "TERMUX_VERSION": "0.118.0",
+    "PATH": os.pathsep.join([str(fakebin), str(t1_prefix / "bin"), "/usr/bin:/bin"]),
+}, unset=("SWPL_PREFIX",))
+check(r.returncode == 0, "real-termux-PATH install succeeds", r)
+check((t1_prefix / "bin" / "swpl").is_file(), "real-termux install lands in $PREFIX/bin", r)
+check(not (t1_home / ".bashrc").exists() and not (t1_home / ".profile").exists(),
+      "real-termux install needs no rc edit ($PREFIX/bin already on PATH)", r)
+check("swpl is ready" in r.stdout and str(t1_prefix / "bin" / "swpl") in r.stdout,
+      "installer reports swpl ready on PATH", r)
+e1 = dict(os.environ)
+e1["HOME"] = str(t1_home)
+e1["PATH"] = os.pathsep.join([str(t1_prefix / "bin"), "/usr/bin:/bin"])
+e1.pop("SWPL_PREFIX", None)
+same_env = subprocess.run(["bash", "-c", "command -v swpl; swpl version"],
+                          env=e1, capture_output=True, text=True, timeout=60)
+check(str(t1_prefix / "bin" / "swpl") in same_env.stdout and "Swpl 0.1.0" in same_env.stdout,
+      "bare `swpl` resolves + runs in the same Termux environment")
+
+# Termux derivation with neither $PREFIX nor TERMUX_VERSION exported:
+# detection must come from HOME alone and the prefix from …/files/home.
+t2_home = ROOT / "t2" / "data" / "com.termux" / "files" / "home"
+t2_home.mkdir(parents=True, exist_ok=True)
+t2_prefix = ROOT / "t2" / "data" / "com.termux" / "files" / "usr"
+r = run_install(extra_env={
+    "HOME": str(t2_home),
+    "PATH": str(fakebin) + os.pathsep + env["PATH"],
+}, unset=("SWPL_PREFIX", "PREFIX", "TERMUX_VERSION"))
+check(r.returncode == 0, "termux HOME-only install succeeds", r)
+check((t2_prefix / "bin" / "swpl").is_file(),
+      "termux HOME-only detection derives $PREFIX from HOME", r)
+check(not (t2_home / ".local" / "bin" / "swpl").exists(),
+      "termux HOME-only install does not use ~/.local", r)
+
+# Same, but HOME carries a trailing slash (wrapper-exported HOME).
+t3_home = ROOT / "t3" / "data" / "com.termux" / "files" / "home"
+t3_home.mkdir(parents=True, exist_ok=True)
+t3_prefix = ROOT / "t3" / "data" / "com.termux" / "files" / "usr"
+r = run_install(extra_env={
+    "HOME": str(t3_home) + "/",
+    "PATH": str(fakebin) + os.pathsep + env["PATH"],
+}, unset=("SWPL_PREFIX", "PREFIX", "TERMUX_VERSION"))
+check(r.returncode == 0, "termux trailing-slash HOME install succeeds", r)
+check((t3_prefix / "bin" / "swpl").is_file(),
+      "trailing-slash HOME still derives $PREFIX", r)
+check(not (t3_home / ".local" / "bin" / "swpl").exists(),
+      "trailing-slash HOME does not fall back to ~/.local", r)
+
+
+def make_stale(home, banner):
+    stale = home / ".local" / "bin" / "swpl"
+    stale.parent.mkdir(parents=True, exist_ok=True)
+    stale.write_text(f"#!/bin/sh\necho '{banner}'\n")
+    stale.chmod(0o755)
+    return stale
+
+
+# Upgrade path for the broken v0.1.0 install (~/.local/bin/swpl): the
+# verified stale SWPL copy is removed so it cannot shadow $PREFIX/bin.
+t4_home = ROOT / "t4" / "data" / "com.termux" / "files" / "home"
+t4_home.mkdir(parents=True, exist_ok=True)
+t4_prefix = ROOT / "t4" / "data" / "com.termux" / "files" / "usr"
+stale = make_stale(t4_home, "Swpl 0.1.0")
+r = run_install(extra_env={
+    "HOME": str(t4_home),
+    "PREFIX": str(t4_prefix),
+    "TERMUX_VERSION": "0.118.0",
+    "PATH": str(fakebin) + os.pathsep + env["PATH"],
+}, unset=("SWPL_PREFIX",))
+check(r.returncode == 0, "termux upgrade install succeeds", r)
+check((t4_prefix / "bin" / "swpl").is_file(), "upgrade lands in $PREFIX/bin", r)
+check(not stale.exists() and "removed stale" in r.stderr,
+      "stale ~/.local/bin/swpl from v0.1.0 removed on upgrade", r)
+
+# Negative control: a non-SWPL file at that path is never deleted.
+t5_home = ROOT / "t5" / "data" / "com.termux" / "files" / "home"
+t5_home.mkdir(parents=True, exist_ok=True)
+t5_prefix = ROOT / "t5" / "data" / "com.termux" / "files" / "usr"
+stale = make_stale(t5_home, "hello there")
+r = run_install(extra_env={
+    "HOME": str(t5_home),
+    "PREFIX": str(t5_prefix),
+    "TERMUX_VERSION": "0.118.0",
+    "PATH": str(fakebin) + os.pathsep + env["PATH"],
+}, unset=("SWPL_PREFIX",))
+check(r.returncode == 0, "termux install beside foreign file succeeds", r)
+check(stale.exists(), "non-SWPL ~/.local/bin/swpl is left untouched", r)
 
 srv.shutdown()
 shutil.rmtree(ROOT, ignore_errors=True)

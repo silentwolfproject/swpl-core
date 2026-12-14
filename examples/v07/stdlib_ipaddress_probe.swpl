@@ -1,6 +1,6 @@
 from ipaddress import ipv4_parse, ipv4_format, ipv4_to_int, int_to_ipv4, ipv4_is_private, ipv6_parse, ipv6_format, ipv6_to_int, int_to_ipv6
 
-fn bytes_eq(a: List<int>, b: List<int>) -> bool {
+fn bytes_eq(a: list<int>, b: list<int>) -> bool {
     if len(a) != len(b) {
         return false;
     }

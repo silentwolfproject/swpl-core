@@ -81,14 +81,14 @@ var YESEXPR: int = 327680;
 
 fn setlocale(category: int, locale_name: str = "*") -> str { return "C"; }
 
-fn getlocale(category: int = 0) -> List<str> { return ["C", "UTF-8"]; }
+fn getlocale(category: int = 0) -> list<str> { return ["C", "UTF-8"]; }
 
-fn getdefaultlocale() -> List<str> { return ["C", "UTF-8"]; }
+fn getdefaultlocale() -> list<str> { return ["C", "UTF-8"]; }
 
 fn getpreferredencoding(do_setlocale: bool = true) -> str { return "UTF-8"; }
 
-fn localeconv() -> Map<str, str> {
-    var conv: Map<str, str> = {};
+fn localeconv() -> dict<str, str> {
+    var conv: dict<str, str> = {};
     conv["decimal_point"] = ".";
     conv["thousands_sep"] = "";
     conv["grouping"] = "";

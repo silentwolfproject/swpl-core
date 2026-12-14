@@ -27,12 +27,12 @@
 class TestCase {
     var case_name: str;
     var checks: int;
-    var failures: List<str>;
+    var failures: list<str>;
 
     fn __init__(self, case_name: str = "") {
         self.case_name = case_name;
         self.checks = 0;
-        var empty_failures: List<str> = [];
+        var empty_failures: list<str> = [];
         self.failures = empty_failures;
     }
 
@@ -123,7 +123,7 @@ class TestCase {
         }
     }
 
-    fn assertIn_int(self, needle: int, haystack: List<int>) {
+    fn assertIn_int(self, needle: int, haystack: list<int>) {
         self.checks += 1;
         var found: bool = false;
         var i: int = 0;
@@ -189,13 +189,13 @@ class TestResult {
     var total_checks: int;
     var cases_run: int;
     var cases_failed: int;
-    var failure_messages: List<str>;
+    var failure_messages: list<str>;
 
     fn __init__(self) {
         self.total_checks = 0;
         self.cases_run = 0;
         self.cases_failed = 0;
-        var empty_messages: List<str> = [];
+        var empty_messages: list<str> = [];
         self.failure_messages = empty_messages;
     }
 
@@ -224,7 +224,7 @@ fn _unittest_run_one(case_obj: TestCase, result: TestResult) {
     }
 }
 
-fn run_all(cases: List<TestCase>) -> int {
+fn run_all(cases: list<TestCase>) -> int {
     var result: TestResult = TestResult();
     var i: int = 0;
     while i < len(cases) {
@@ -238,7 +238,7 @@ fn run_all(cases: List<TestCase>) -> int {
     return 1;
 }
 
-fn run_all_result(cases: List<TestCase>) -> TestResult {
+fn run_all_result(cases: list<TestCase>) -> TestResult {
     var result: TestResult = TestResult();
     var i: int = 0;
     while i < len(cases) {

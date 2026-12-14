@@ -25,7 +25,7 @@ fn uniform(low: float, high: float) -> float {
     return low + random_float() * (high - low);
 }
 
-fn choice_str(items: List<str>) -> str {
+fn choice_str(items: list<str>) -> str {
     if len(items) == 0 {
         raise IndexError("choice from empty list");
     }
@@ -33,7 +33,7 @@ fn choice_str(items: List<str>) -> str {
     return items[index];
 }
 
-fn choice_int(items: List<int>) -> int {
+fn choice_int(items: list<int>) -> int {
     if len(items) == 0 {
         raise IndexError("choice from empty list");
     }
@@ -41,7 +41,7 @@ fn choice_int(items: List<int>) -> int {
     return items[index];
 }
 
-fn choice_float(items: List<float>) -> float {
+fn choice_float(items: list<float>) -> float {
     if len(items) == 0 {
         raise IndexError("choice from empty list");
     }
@@ -49,7 +49,7 @@ fn choice_float(items: List<float>) -> float {
     return items[index];
 }
 
-fn shuffle_str(items: List<str>) -> bool {
+fn shuffle_str(items: list<str>) -> bool {
     var i: int = len(items) - 1;
     while i > 0 {
         var j: int = random_int_range(0, i);
@@ -61,7 +61,7 @@ fn shuffle_str(items: List<str>) -> bool {
     return true;
 }
 
-fn shuffle_int(items: List<int>) -> bool {
+fn shuffle_int(items: list<int>) -> bool {
     var i: int = len(items) - 1;
     while i > 0 {
         var j: int = random_int_range(0, i);
@@ -73,7 +73,7 @@ fn shuffle_int(items: List<int>) -> bool {
     return true;
 }
 
-fn shuffle_float(items: List<float>) -> bool {
+fn shuffle_float(items: list<float>) -> bool {
     var i: int = len(items) - 1;
     while i > 0 {
         var j: int = random_int_range(0, i);
@@ -120,11 +120,11 @@ fn getrandbits(k: int) -> int {
     return result;
 }
 
-fn randbytes(n: int) -> List<int> {
+fn randbytes(n: int) -> list<int> {
     if n < 0 {
         raise ValueError("number of bytes must be non-negative");
     }
-    var result: List<int> = [];
+    var result: list<int> = [];
     var i: int = 0;
     while i < n {
         list_append(result, getrandbits(8));
@@ -134,11 +134,11 @@ fn randbytes(n: int) -> List<int> {
 }
 
 # Python: random.choices(population, k=1) draws WITH replacement.
-fn choices_str(items: List<str>, k: int) -> List<str> {
+fn choices_str(items: list<str>, k: int) -> list<str> {
     if k < 0 {
         raise ValueError("k must be non-negative");
     }
-    var result: List<str> = [];
+    var result: list<str> = [];
     var i: int = 0;
     while i < k {
         list_append(result, choice_str(items));
@@ -147,11 +147,11 @@ fn choices_str(items: List<str>, k: int) -> List<str> {
     return result;
 }
 
-fn choices_int(items: List<int>, k: int) -> List<int> {
+fn choices_int(items: list<int>, k: int) -> list<int> {
     if k < 0 {
         raise ValueError("k must be non-negative");
     }
-    var result: List<int> = [];
+    var result: list<int> = [];
     var i: int = 0;
     while i < k {
         list_append(result, choice_int(items));
@@ -160,11 +160,11 @@ fn choices_int(items: List<int>, k: int) -> List<int> {
     return result;
 }
 
-fn choices_float(items: List<float>, k: int) -> List<float> {
+fn choices_float(items: list<float>, k: int) -> list<float> {
     if k < 0 {
         raise ValueError("k must be non-negative");
     }
-    var result: List<float> = [];
+    var result: list<float> = [];
     var i: int = 0;
     while i < k {
         list_append(result, choice_float(items));
@@ -174,19 +174,19 @@ fn choices_float(items: List<float>, k: int) -> List<float> {
 }
 
 # Python: random.sample(population, k=n) draws WITHOUT replacement.
-fn sample_str(items: List<str>, k: int) -> List<str> {
+fn sample_str(items: list<str>, k: int) -> list<str> {
     return sample(items, k);
 }
 
-fn sample_int(items: List<int>, k: int) -> List<int> {
+fn sample_int(items: list<int>, k: int) -> list<int> {
     return sample(items, k);
 }
 
-fn sample_float(items: List<float>, k: int) -> List<float> {
+fn sample_float(items: list<float>, k: int) -> list<float> {
     return sample(items, k);
 }
 
-fn choice<T>(items: List<T>) -> T {
+fn choice<T>(items: list<T>) -> T {
     if len(items) == 0 {
         raise IndexError("choice from empty list");
     }
@@ -194,11 +194,11 @@ fn choice<T>(items: List<T>) -> T {
     return items[index];
 }
 
-fn choices<T>(items: List<T>, k: int) -> List<T> {
+fn choices<T>(items: list<T>, k: int) -> list<T> {
     if k < 0 {
         raise ValueError("k must be non-negative");
     }
-    var result: List<T> = [];
+    var result: list<T> = [];
     var i: int = 0;
     while i < k {
         list_append(result, choice(items));
@@ -207,17 +207,17 @@ fn choices<T>(items: List<T>, k: int) -> List<T> {
     return result;
 }
 
-fn sample<T>(items: List<T>, k: int) -> List<T> {
+fn sample<T>(items: list<T>, k: int) -> list<T> {
     if k < 0 || k > len(items) {
         raise ValueError("sample larger than population or negative");
     }
-    var pool: List<T> = [];
+    var pool: list<T> = [];
     var i: int = 0;
     while i < len(items) {
         list_append(pool, items[i]);
         i += 1;
     }
-    var result: List<T> = [];
+    var result: list<T> = [];
     var taken: int = 0;
     while taken < k {
         var j: int = random_int_range(taken, len(pool) - 1);
@@ -230,7 +230,7 @@ fn sample<T>(items: List<T>, k: int) -> List<T> {
     return result;
 }
 
-fn shuffle<T>(items: List<T>) -> bool {
+fn shuffle<T>(items: list<T>) -> bool {
     var i: int = len(items) - 1;
     while i > 0 {
         var j: int = random_int_range(0, i);
@@ -375,11 +375,11 @@ class Random {
         return result;
     }
 
-    fn randbytes(self, n: int) -> List<int> {
+    fn randbytes(self, n: int) -> list<int> {
         if n < 0 {
             raise ValueError("number of bytes must be non-negative");
         }
-        var result: List<int> = [];
+        var result: list<int> = [];
         var i: int = 0;
         while i < n {
             list_append(result, self.getrandbits(8));
@@ -388,28 +388,28 @@ class Random {
         return result;
     }
 
-    fn choice_str(self, items: List<str>) -> str {
+    fn choice_str(self, items: list<str>) -> str {
         if len(items) == 0 {
             raise IndexError("choice from empty list");
         }
         return items[self._next() % len(items)];
     }
 
-    fn choice_int(self, items: List<int>) -> int {
+    fn choice_int(self, items: list<int>) -> int {
         if len(items) == 0 {
             raise IndexError("choice from empty list");
         }
         return items[self._next() % len(items)];
     }
 
-    fn choice_float(self, items: List<float>) -> float {
+    fn choice_float(self, items: list<float>) -> float {
         if len(items) == 0 {
             raise IndexError("choice from empty list");
         }
         return items[self._next() % len(items)];
     }
 
-    fn shuffle_str(self, items: List<str>) -> bool {
+    fn shuffle_str(self, items: list<str>) -> bool {
         var i: int = len(items) - 1;
         while i > 0 {
             var j: int = self._next() % (i + 1);
@@ -421,7 +421,7 @@ class Random {
         return true;
     }
 
-    fn shuffle_int(self, items: List<int>) -> bool {
+    fn shuffle_int(self, items: list<int>) -> bool {
         var i: int = len(items) - 1;
         while i > 0 {
             var j: int = self._next() % (i + 1);
@@ -433,7 +433,7 @@ class Random {
         return true;
     }
 
-    fn shuffle_float(self, items: List<float>) -> bool {
+    fn shuffle_float(self, items: list<float>) -> bool {
         var i: int = len(items) - 1;
         while i > 0 {
             var j: int = self._next() % (i + 1);
@@ -596,7 +596,7 @@ class SystemRandom {
     fn __init__(self) {}
     fn seed(self, value: int = 0) -> bool { return true; }
     fn random(self) -> float {
-        var raw: List<int> = crypto_random_bytes(4);
+        var raw: list<int> = crypto_random_bytes(4);
         var v: int = ((raw[0] * 256 + raw[1]) * 256 + raw[2]) * 256 + raw[3];
         if v < 0 {
             v = -v;
@@ -607,12 +607,12 @@ class SystemRandom {
         if k < 0 {
             raise ValueError("number of bits must be non-negative");
         }
-        var result_list: List<int> = [];
+        var result_list: list<int> = [];
         var nbytes: int = (k + 7) // 8;
         if nbytes == 0 {
             return 0;
         }
-        var raw2: List<int> = crypto_random_bytes(nbytes);
+        var raw2: list<int> = crypto_random_bytes(nbytes);
         var result: int = 0;
         var i: int = 0;
         while i < nbytes {
@@ -642,7 +642,7 @@ class SystemRandom {
     fn uniform(self, low: float, high: float) -> float {
         return low + self.random() * (high - low);
     }
-    fn randbytes(self, n: int) -> List<int> {
+    fn randbytes(self, n: int) -> list<int> {
         if n < 0 {
             raise ValueError("number of bytes must be non-negative");
         }

@@ -1,13 +1,13 @@
 # Python-surface collections smoke: the free-function forms of Python's
 # list.append/extend/insert/remove/clear/pop(i) and dict.update/get/
-# setdefault/pop(k), over SWPL's native List<T> and Map<K, V>.
+# setdefault/pop(k), over SWPL's native list<T> and dict<K, V>.
 # (There is no items() because SWPL has no tuples: iterate keys and index,
 # or use keys_str/keys_int plus values_str/values_int.)
 from collections import append, pop, extend, insert, list_remove, clear, pop_at, update_str, update_int, map_get_str, map_get_int, setdefault_str, setdefault_int, pop_key_str, pop_key_int, contains_str, contains_key, keys_str, values_str, index_of, count_value, list_copy
 
 fn main() {
     # --- list surface ---
-    var xs: List<int> = [1, 2, 3];
+    var xs: list<int> = [1, 2, 3];
     append(xs, 4);                 # xs.append(4)
     assert(len(xs) == 4 and xs[3] == 4);
 
@@ -32,20 +32,20 @@ fn main() {
     assert(pop(xs) == 6);          # xs.pop()
     assert(len(xs) == 5 and xs[0] == 1 and xs[4] == 5);
 
-    var copied: List<int> = list_copy(xs);
+    var copied: list<int> = list_copy(xs);
     clear(copied);                 # copied.clear()
     assert(len(copied) == 0);
     assert(len(xs) == 5);
 
-    var words: List<str> = ["b"];
+    var words: list<str> = ["b"];
     extend(words, ["a", "c"]);
     insert(words, 1, "x");
     assert(list_remove(words, "x"));
     assert(len(words) == 3 and words[0] == "b" and words[1] == "a" and words[2] == "c");
 
     # --- dict surface (string keys) ---
-    var counts: Map<str, int> = {"a": 1, "b": 2};
-    var extra: Map<str, int> = {"b": 20, "c": 3};
+    var counts: dict<str, int> = {"a": 1, "b": 2};
+    var extra: dict<str, int> = {"b": 20, "c": 3};
     update_str(counts, extra);     # counts.update(extra)
     assert(map_get_str(counts, "b", -1) == 20);
     assert(map_get_str(counts, "missing", -1) == -1);
@@ -60,14 +60,14 @@ fn main() {
     assert(!contains_str(counts, "b"));
     assert(contains_key(counts, "a"));
 
-    var ks: List<str> = keys_str(counts);
+    var ks: list<str> = keys_str(counts);
     assert(len(ks) == 3);
-    var vs: List<int> = values_str(counts);
+    var vs: list<int> = values_str(counts);
     assert(len(vs) == 3);
 
     # --- dict surface (int keys) ---
-    var by_id: Map<int, str> = {1: "one", 2: "two"};
-    var more: Map<int, str> = {2: "TWO", 3: "three"};
+    var by_id: dict<int, str> = {1: "one", 2: "two"};
+    var more: dict<int, str> = {2: "TWO", 3: "three"};
     update_int(by_id, more);
     assert(map_get_int(by_id, 2, "?") == "TWO");
     assert(map_get_int(by_id, 9, "?") == "?");

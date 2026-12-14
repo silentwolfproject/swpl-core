@@ -45,6 +45,14 @@ __pycache__/
 .venv/
 venv/
 .env
+*.tmp
+swpl_io_smoke.tmp
+snippet_run.*
+
+# --- Development tools (not pushed) -------------------------------------------
+/scripts/py2swpl.py
+/scripts/update_stdlib_syntax.py
+/scripts/update_examples_syntax.py
 
 # --- Editors / OS -------------------------------------------------------------
 .vscode/
@@ -94,3 +102,4 @@ Thumbs.db
 /scripts/bench/run_facebook_parity.py
 /scripts/test-facebook-comments-smoke.sh
 /scripts/test-facebook-tools-smoke.sh
+struct_list.py

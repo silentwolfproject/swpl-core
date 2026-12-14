@@ -2,8 +2,8 @@
 # module, over the text/bytes forms SWPL can express.
 #
 # Adaptation rules (the stdlib-wide convention):
-# - Python `bytes` is SWPL `List<int>` with values 0..255: UUID
-#   byte strings are `List<int>` of length 16.
+# - Python `bytes` is SWPL `list<int>` with values 0..255: UUID
+#   byte strings are `list<int>` of length 16.
 # - Python's `UUID` object becomes its canonical hyphenated text
 #   form (`xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`, lowercase hex --
 #   the spelling `str(uuid)` produces in CPython).
@@ -87,12 +87,12 @@ fn is_valid_uuid(text: str) -> bool {
     return len(_uuid_clean(text)) == 32;
 }
 
-fn uuid_to_bytes(text: str) -> List<int> {
+fn uuid_to_bytes(text: str) -> list<int> {
     var clean: str = _uuid_clean(text);
     if len(clean) != 32 {
         raise ValueError("badly formed hexadecimal UUID string");
     }
-    var out: List<int> = [];
+    var out: list<int> = [];
     var i: int = 0;
     while i < 16 {
         var hi: int = _uuid_hex_value(clean[i * 2]);
@@ -103,7 +103,7 @@ fn uuid_to_bytes(text: str) -> List<int> {
     return out;
 }
 
-fn bytes_to_uuid(data: List<int>) -> str {
+fn bytes_to_uuid(data: list<int>) -> str {
     if len(data) != 16 {
         raise ValueError("bytes attribute must be exactly 16 bytes");
     }
@@ -128,8 +128,8 @@ fn bytes_to_uuid(data: List<int>) -> str {
 # Fresh random version-4 bytes: version nibble 0100 in byte 6 and
 # RFC 4122 variant bits 10xx in byte 8 forced, as in CPython's
 # uuid4 (which sets `bytes[6] |= 0x40` style masks on urandom).
-fn uuid4_bytes() -> List<int> {
-    var raw: List<int> = crypto_random_bytes(16);
+fn uuid4_bytes() -> list<int> {
+    var raw: list<int> = crypto_random_bytes(16);
     raw[6] = (raw[6] & 15) | 64;
     raw[8] = (raw[8] & 63) | 128;
     return raw;
@@ -145,7 +145,7 @@ fn uuid_version(text: str) -> int {
     if !is_valid_uuid(text) {
         return -1;
     }
-    var bytes: List<int> = uuid_to_bytes(text);
+    var bytes: list<int> = uuid_to_bytes(text);
     var variant: int = bytes[8] >> 6;
     if variant != 2 {
         return -1;
@@ -168,15 +168,15 @@ fn uuid1() -> str { return uuid4_text(); }
 fn getnode() -> int { return 0; }
 
 fn _uuid_name_based(namespace: str, name: str, algo: str, version: int) -> str {
-    var data: List<int> = [];
-    var nsbytes: List<int> = uuid_to_bytes(namespace);
+    var data: list<int> = [];
+    var nsbytes: list<int> = uuid_to_bytes(namespace);
     var i: int = 0;
     while i < len(nsbytes) { list_append(data, nsbytes[i]); i += 1; }
-    var namebytes: List<int> = str_to_bytes(name);
+    var namebytes: list<int> = str_to_bytes(name);
     var j: int = 0;
     while j < len(namebytes) { list_append(data, namebytes[j]); j += 1; }
-    var digest: List<int> = crypto_hash(algo, data);
-    var out: List<int> = [];
+    var digest: list<int> = crypto_hash(algo, data);
+    var out: list<int> = [];
     var k: int = 0;
     while k < 16 { list_append(out, digest[k] & 255); k += 1; }
     out[6] = (out[6] & 15) | (version << 4);

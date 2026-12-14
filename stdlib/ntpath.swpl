@@ -1,7 +1,7 @@
 # Windows path manipulation, modeled on Python's `ntpath`.
 # Documented divergences: pure string operations (no Windows APIs);
 # `join` takes two components (use `join_all` for many); tuple returns
-# are flattened List<str> (split -> [head, tail], splitext -> [root, ext],
+# are flattened list<str> (split -> [head, tail], splitext -> [root, ext],
 # splitdrive/splitroot -> [drive-or-root, path]); realpath is
 # normpath(abspath(...)) (symlinks are not resolved); getmtime/getatime/
 # getctime return 0.0; islink/isjunction are always false; the current
@@ -86,7 +86,7 @@ fn isabs(path: str) -> bool {
     return len(path) > 0 and _nt_is_sep(path[0]);
 }
 
-fn splitdrive(path: str) -> List<str> {
+fn splitdrive(path: str) -> list<str> {
     if len(path) >= 2 and _nt_is_letter(path[0]) and path[1] == ":" {
         return [_nt_slice(path, 0, 2), _nt_slice(path, 2, len(path))];
     }
@@ -104,8 +104,8 @@ fn splitdrive(path: str) -> List<str> {
     return ["", path];
 }
 
-fn splitroot(path: str) -> List<str> {
-    var drive_parts: List<str> = splitdrive(path);
+fn splitroot(path: str) -> list<str> {
+    var drive_parts: list<str> = splitdrive(path);
     var rest: str = drive_parts[1];
     var i: int = 0;
     while i < len(rest) and _nt_is_sep(rest[i]) { i += 1; }
@@ -115,10 +115,10 @@ fn splitroot(path: str) -> List<str> {
 
 fn join(a: str, b: str) -> str {
     if len(a) == 0 { return b; }
-    var b_drive: List<str> = splitdrive(b);
+    var b_drive: list<str> = splitdrive(b);
     if len(b_drive[0]) > 0 and b_drive[0] != splitdrive(a)[0] { return b; }
     if len(b_drive[0]) > 0 and not _nt_is_sep(b_drive[1][0]) {
-        var a_drive: List<str> = splitdrive(a);
+        var a_drive: list<str> = splitdrive(a);
         if len(a_drive[1]) > 0 and _nt_is_sep(a_drive[1][0]) {
             return b_drive[0] + a_drive[1] + b_drive[1];
         }
@@ -128,7 +128,7 @@ fn join(a: str, b: str) -> str {
     return a + "\\" + b;
 }
 
-fn join_all(parts: List<str>) -> str {
+fn join_all(parts: list<str>) -> str {
     var out: str = "";
     var i: int = 0;
     while i < len(parts) {
@@ -138,7 +138,7 @@ fn join_all(parts: List<str>) -> str {
     return out;
 }
 
-fn split(path: str) -> List<str> {
+fn split(path: str) -> list<str> {
     var i: int = len(path) - 1;
     while i >= 0 and not _nt_is_sep(path[i]) { i -= 1; }
     if i < 0 { return ["", path]; }
@@ -164,7 +164,7 @@ fn basename(path: str) -> str { return split(path)[1]; }
 
 fn dirname(path: str) -> str { return split(path)[0]; }
 
-fn splitext(path: str) -> List<str> {
+fn splitext(path: str) -> list<str> {
     var i: int = len(path) - 1;
     while i >= 0 and not _nt_is_sep(path[i]) {
         if path[i] == "." {
@@ -175,8 +175,8 @@ fn splitext(path: str) -> List<str> {
     return [path, ""];
 }
 
-fn _nt_parts(text: str) -> List<str> {
-    var parts: List<str> = [];
+fn _nt_parts(text: str) -> list<str> {
+    var parts: list<str> = [];
     var cur: str = "";
     var i: int = 0;
     while i < len(text) {
@@ -195,18 +195,18 @@ fn _nt_parts(text: str) -> List<str> {
 
 fn normpath(path: str) -> str {
     if len(path) == 0 { return "."; }
-    var root_parts: List<str> = splitroot(path);
+    var root_parts: list<str> = splitroot(path);
     var root: str = root_parts[0];
     var rest: str = root_parts[1];
     var absolute: bool = len(root) > 0;
-    var raw: List<str> = _nt_parts(rest);
-    var parts: List<str> = [];
+    var raw: list<str> = _nt_parts(rest);
+    var parts: list<str> = [];
     var i: int = 0;
     while i < len(raw) {
         var part: str = raw[i];
         if part == ".." {
             if len(parts) > 0 and parts[len(parts) - 1] != ".." {
-                var kept: List<str> = [];
+                var kept: list<str> = [];
                 var k: int = 0;
                 while k < len(parts) - 1 { list_append(kept, parts[k]); k += 1; }
                 parts = kept;
@@ -287,7 +287,7 @@ fn expandvars(path: str) -> str {
     return out;
 }
 
-fn commonprefix(paths: List<str>) -> str {
+fn commonprefix(paths: list<str>) -> str {
     if len(paths) == 0 { return ""; }
     var prefix: str = paths[0];
     var i: int = 1;
@@ -301,11 +301,11 @@ fn commonprefix(paths: List<str>) -> str {
     return prefix;
 }
 
-fn commonpath(paths: List<str>) -> str {
+fn commonpath(paths: list<str>) -> str {
     if len(paths) == 0 { raise ValueError("commonpath() arg is an empty sequence"); }
-    var first_root: List<str> = splitroot(paths[0]);
-    var raw_first: List<str> = _nt_parts(first_root[1]);
-    var common: List<str> = [];
+    var first_root: list<str> = splitroot(paths[0]);
+    var raw_first: list<str> = _nt_parts(first_root[1]);
+    var common: list<str> = [];
     var i: int = 0;
     while i < len(raw_first) {
         if raw_first[i] != "" { list_append(common, raw_first[i]); }
@@ -313,15 +313,15 @@ fn commonpath(paths: List<str>) -> str {
     }
     var p: int = 1;
     while p < len(paths) {
-        var root_p: List<str> = splitroot(paths[p]);
-        var parts: List<str> = [];
-        var raw_p: List<str> = _nt_parts(root_p[1]);
+        var root_p: list<str> = splitroot(paths[p]);
+        var parts: list<str> = [];
+        var raw_p: list<str> = _nt_parts(root_p[1]);
         var j: int = 0;
         while j < len(raw_p) {
             if raw_p[j] != "" { list_append(parts, raw_p[j]); }
             j += 1;
         }
-        var kept: List<str> = [];
+        var kept: list<str> = [];
         var k: int = 0;
         while k < len(common) and k < len(parts) and common[k] == parts[k] {
             list_append(kept, common[k]);
@@ -342,14 +342,14 @@ fn commonpath(paths: List<str>) -> str {
 }
 
 fn relpath(path: str, start_path: str = ".") -> str {
-    var t_root: List<str> = splitroot(normpath(path));
-    var b_root: List<str> = splitroot(normpath(start_path));
-    var target: List<str> = [];
-    var raw_t: List<str> = _nt_parts(t_root[1]);
+    var t_root: list<str> = splitroot(normpath(path));
+    var b_root: list<str> = splitroot(normpath(start_path));
+    var target: list<str> = [];
+    var raw_t: list<str> = _nt_parts(t_root[1]);
     var i: int = 0;
     while i < len(raw_t) { if raw_t[i] != "" { list_append(target, raw_t[i]); } i += 1; }
-    var base: List<str> = [];
-    var raw_b: List<str> = _nt_parts(b_root[1]);
+    var base: list<str> = [];
+    var raw_b: list<str> = _nt_parts(b_root[1]);
     var j: int = 0;
     while j < len(raw_b) { if raw_b[j] != "" { list_append(base, raw_b[j]); } j += 1; }
     var common: int = 0;
@@ -388,7 +388,7 @@ fn ismount(path: str) -> bool {
 
 fn isreserved(path: str) -> bool {
     var tail: str = basename(path);
-    var ext_parts: List<str> = splitext(tail);
+    var ext_parts: list<str> = splitext(tail);
     var stem: str = _nt_upper(ext_parts[0]);
     if stem == "CON" or stem == "PRN" or stem == "AUX" or stem == "NUL" { return true; }
     if len(stem) == 4 and stem[0] == "C" and stem[1] == "O" and stem[2] == "M" {

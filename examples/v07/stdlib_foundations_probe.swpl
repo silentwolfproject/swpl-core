@@ -103,7 +103,7 @@ fn check_str_dispatch() {
     print("STR_DISPATCH_OK");
 }
 
-fn eq_ints(a: List<int>, b: List<int>) -> bool {
+fn eq_ints(a: list<int>, b: list<int>) -> bool {
     if len(a) != len(b) { return false; }
     var i: int = 0;
     while i < len(a) {
@@ -112,7 +112,7 @@ fn eq_ints(a: List<int>, b: List<int>) -> bool {
     }
     return true;
 }
-fn eq_strs(a: List<str>, b: List<str>) -> bool {
+fn eq_strs(a: list<str>, b: list<str>) -> bool {
     if len(a) != len(b) { return false; }
     var i: int = 0;
     while i < len(a) {
@@ -121,7 +121,7 @@ fn eq_strs(a: List<str>, b: List<str>) -> bool {
     }
     return true;
 }
-fn eq_nested_ints(a: List<List<int> >, b: List<List<int> >) -> bool {
+fn eq_nested_ints(a: list<list<int> >, b: list<list<int> >) -> bool {
     if len(a) != len(b) { return false; }
     var i: int = 0;
     while i < len(a) {
@@ -130,7 +130,7 @@ fn eq_nested_ints(a: List<List<int> >, b: List<List<int> >) -> bool {
     }
     return true;
 }
-fn eq_nested_strs(a: List<List<str> >, b: List<List<str> >) -> bool {
+fn eq_nested_strs(a: list<list<str> >, b: list<list<str> >) -> bool {
     if len(a) != len(b) { return false; }
     var i: int = 0;
     while i < len(a) {
@@ -141,7 +141,7 @@ fn eq_nested_strs(a: List<List<str> >, b: List<List<str> >) -> bool {
 }
 
 fn main() {
-    var xs: List<int> = [10, 20, 30, 40];
+    var xs: list<int> = [10, 20, 30, 40];
     assert(bisect_left(xs, 25) == 2);
     assert(bisect_left(xs, 20) == 1);
     assert(bisect_right(xs, 20) == 2);
@@ -152,7 +152,7 @@ fn main() {
     assert(len(xs) == 6 and xs[2] == 25 and xs[3] == 25);
     print("BISECT_OK");
 
-    var heap: List<int> = [5, 1, 9, 3];
+    var heap: list<int> = [5, 1, 9, 3];
     heapify(heap);
     assert(heap[0] == 1);
     heappush(heap, 0);
@@ -161,10 +161,10 @@ fn main() {
     assert(heapreplace(heap, 2) == 3);
     assert(heappushpop(heap, 100) == 2);
     assert(heappop(heap) == 5);
-    var vals: List<int> = [4, 1, 7, 3];
-    var small: List<int> = nsmallest(2, vals);
+    var vals: list<int> = [4, 1, 7, 3];
+    var small: list<int> = nsmallest(2, vals);
     assert(small[0] == 1 and small[1] == 3);
-    var large: List<int> = nlargest(2, vals);
+    var large: list<int> = nlargest(2, vals);
     assert(large[0] == 7 and large[1] == 4);
     assert(len(vals) == 4 and vals[0] == 4);
     print("HEAP_OK");
@@ -307,22 +307,22 @@ fn main() {
     print("LOGGING_OK");
 
     # csv
-    var rows: List<List<str> > = reader("a,b,c\n1,2,3\n");
+    var rows: list<list<str> > = reader("a,b,c\n1,2,3\n");
     assert(len(rows) == 2 and rows[1][2] == "3");
     assert(eq_nested_strs(rows, [["a", "b", "c"], ["1", "2", "3"]]));
-    var quoted: List<List<str> > = reader("name,note\n\"doe, john\",\"say \"\"hi\"\"\"\n");
+    var quoted: list<list<str> > = reader("name,note\n\"doe, john\",\"say \"\"hi\"\"\"\n");
     assert(quoted[1][0] == "doe, john");
     assert(quoted[1][1] == "say \"hi\"");
     var rendered: str = writer([["a", "b"], ["1", "2"]]);
     assert(rendered == "a,b\r\n1,2\r\n");
-    var semi: List<List<str> > = reader_with_delimiter("a;b\n1;2\n", ";");
+    var semi: list<list<str> > = reader_with_delimiter("a;b\n1;2\n", ";");
     assert(semi[0][1] == "b");
     var dr: DictReader = DictReader("name,age\nmax,5\n");
     assert(dr.fieldnames[0] == "name");
     assert(dr.get(0, "age") == "5");
     var dw: DictWriter = DictWriter(["name", "age"]);
     dw.writeheader();
-    var rec: Map<str, str> = {"name": "max", "age": "5"};
+    var rec: dict<str, str> = {"name": "max", "age": "5"};
     dw.writerow(rec);
     assert(dw.getvalue() == "name,age\r\nmax,5\r\n");
     assert(sniff("a;b;c\n1;2;3\n") == ";");
@@ -357,23 +357,23 @@ fn main() {
     print("ENUM_OK");
 
     # copy (+ fs.copy overload by arity/types)
-    var orig: List<int> = [1, 2, 3];
-    var copied: List<int> = copy_int_list(orig);
+    var orig: list<int> = [1, 2, 3];
+    var copied: list<int> = copy_int_list(orig);
     list_append(copied, 4);
     assert(len(orig) == 3 and len(copied) == 4);
-    var nested: List<List<int> > = [[1], [2]];
-    var deep: List<List<int> > = deepcopy_int_list(nested);
+    var nested: list<list<int> > = [[1], [2]];
+    var deep: list<list<int> > = deepcopy_int_list(nested);
     list_append(deep[0], 99);
     assert(len(nested[0]) == 1);
-    var m1: Map<str, int> = {"a": 1};
-    var m2: Map<str, int> = copy_map_str_int(m1);
+    var m1: dict<str, int> = {"a": 1};
+    var m2: dict<str, int> = copy_map_str_int(m1);
     assert(m2["a"] == 1);
-    var any_list: List<any> = [1, "x", true];
+    var any_list: list<any> = [1, "x", true];
     var any_copy: any = copy(any_list);
-    var any_copy_list: List<any> = any_copy;
+    var any_copy_list: list<any> = any_copy;
     assert(len(any_copy_list) == 3);
     var any_deep: any = deepcopy(any_list);
-    var any_deep_list: List<any> = any_deep;
+    var any_deep_list: list<any> = any_deep;
     assert(len(any_deep_list) == 3);
     assert(write_text("/tmp/swpl_foundations_src.txt", "payload-data"));
     assert(fs_copy("/tmp/swpl_foundations_src.txt", "/tmp/swpl_foundations_dst.txt"));

@@ -9,7 +9,7 @@
 # suffixed variants, matching the statistics/math convention.
 # nlargest/nsmallest return new sorted lists without mutating input.
 
-fn _heapq_sift_down_int(heap: List<int>, start: int, pos: int) {
+fn _heapq_sift_down_int(heap: list<int>, start: int, pos: int) {
     var item: int = heap[pos];
     var cur: int = pos;
     var moving: bool = true;
@@ -35,7 +35,7 @@ fn _heapq_sift_down_int(heap: List<int>, start: int, pos: int) {
     ignored_start = cur;
 }
 
-fn _heapq_sift_up_int(heap: List<int>, pos: int) {
+fn _heapq_sift_up_int(heap: list<int>, pos: int) {
     var item: int = heap[pos];
     var cur: int = pos;
     var moving: bool = true;
@@ -51,7 +51,7 @@ fn _heapq_sift_up_int(heap: List<int>, pos: int) {
     heap[cur] = item;
 }
 
-fn heapify(heap: List<int>) {
+fn heapify(heap: list<int>) {
     var n: int = len(heap);
     var i: int = n // 2 - 1;
     while i >= 0 {
@@ -60,12 +60,12 @@ fn heapify(heap: List<int>) {
     }
 }
 
-fn heappush(heap: List<int>, item: int) {
+fn heappush(heap: list<int>, item: int) {
     list_append(heap, item);
     _heapq_sift_up_int(heap, len(heap) - 1);
 }
 
-fn heappop(heap: List<int>) -> int {
+fn heappop(heap: list<int>) -> int {
     if len(heap) == 0 {
         raise IndexError("heappop from empty heap");
         return 0;
@@ -79,7 +79,7 @@ fn heappop(heap: List<int>) -> int {
     return smallest;
 }
 
-fn heapreplace(heap: List<int>, item: int) -> int {
+fn heapreplace(heap: list<int>, item: int) -> int {
     if len(heap) == 0 {
         raise IndexError("heapreplace from empty heap");
         return 0;
@@ -90,7 +90,7 @@ fn heapreplace(heap: List<int>, item: int) -> int {
     return smallest;
 }
 
-fn heappushpop(heap: List<int>, item: int) -> int {
+fn heappushpop(heap: list<int>, item: int) -> int {
     if len(heap) > 0 and item >= heap[0] {
         return heapreplace(heap, item);
     }
@@ -98,37 +98,37 @@ fn heappushpop(heap: List<int>, item: int) -> int {
     return heappop(heap);
 }
 
-fn heapify_int(heap: List<int>) {
+fn heapify_int(heap: list<int>) {
     heapify(heap);
 }
 
-fn heappush_int(heap: List<int>, item: int) {
+fn heappush_int(heap: list<int>, item: int) {
     heappush(heap, item);
 }
 
-fn heappop_int(heap: List<int>) -> int {
+fn heappop_int(heap: list<int>) -> int {
     return heappop(heap);
 }
 
-fn nsmallest(k: int, values: List<int>) -> List<int> {
-    var copy: List<int> = [];
+fn nsmallest(k: int, values: list<int>) -> list<int> {
+    var copy: list<int> = [];
     var i: int = 0;
     while i < len(values) {
         list_append(copy, values[i]);
         i += 1;
     }
     heapify(copy);
-    var out: List<int> = [];
+    var out: list<int> = [];
     while len(out) < k and len(copy) > 0 {
         list_append(out, heappop(copy));
     }
     return out;
 }
 
-fn nlargest(k: int, values: List<int>) -> List<int> {
-    var sorted_desc: List<int> = nsmallest(len(values), values);
+fn nlargest(k: int, values: list<int>) -> list<int> {
+    var sorted_desc: list<int> = nsmallest(len(values), values);
     list_reverse_inplace(sorted_desc);
-    var out: List<int> = [];
+    var out: list<int> = [];
     var i: int = 0;
     while i < k and i < len(sorted_desc) {
         list_append(out, sorted_desc[i]);
@@ -137,7 +137,7 @@ fn nlargest(k: int, values: List<int>) -> List<int> {
     return out;
 }
 
-fn _heapq_sift_down_str(heap: List<str>, start: int, pos: int) {
+fn _heapq_sift_down_str(heap: list<str>, start: int, pos: int) {
     var item: str = heap[pos];
     var cur: int = pos;
     var moving: bool = true;
@@ -163,7 +163,7 @@ fn _heapq_sift_down_str(heap: List<str>, start: int, pos: int) {
     ignored_start = cur;
 }
 
-fn _heapq_sift_up_str(heap: List<str>, pos: int) {
+fn _heapq_sift_up_str(heap: list<str>, pos: int) {
     var item: str = heap[pos];
     var cur: int = pos;
     var moving: bool = true;
@@ -179,7 +179,7 @@ fn _heapq_sift_up_str(heap: List<str>, pos: int) {
     heap[cur] = item;
 }
 
-fn heapify_str(heap: List<str>) {
+fn heapify_str(heap: list<str>) {
     var i: int = len(heap) // 2 - 1;
     while i >= 0 {
         _heapq_sift_down_str(heap, i, i);
@@ -187,12 +187,12 @@ fn heapify_str(heap: List<str>) {
     }
 }
 
-fn heappush_str(heap: List<str>, item: str) {
+fn heappush_str(heap: list<str>, item: str) {
     list_append(heap, item);
     _heapq_sift_up_str(heap, len(heap) - 1);
 }
 
-fn heappop_str(heap: List<str>) -> str {
+fn heappop_str(heap: list<str>) -> str {
     if len(heap) == 0 {
         raise IndexError("heappop from empty heap");
         return "";
@@ -206,7 +206,7 @@ fn heappop_str(heap: List<str>) -> str {
     return smallest;
 }
 
-fn heapreplace_str(heap: List<str>, item: str) -> str {
+fn heapreplace_str(heap: list<str>, item: str) -> str {
     if len(heap) == 0 {
         raise IndexError("heapreplace from empty heap");
         return "";
@@ -217,7 +217,7 @@ fn heapreplace_str(heap: List<str>, item: str) -> str {
     return smallest;
 }
 
-fn heappushpop_str(heap: List<str>, item: str) -> str {
+fn heappushpop_str(heap: list<str>, item: str) -> str {
     if len(heap) > 0 and item >= heap[0] {
         return heapreplace_str(heap, item);
     }
@@ -225,25 +225,25 @@ fn heappushpop_str(heap: List<str>, item: str) -> str {
     return heappop_str(heap);
 }
 
-fn nsmallest_str(k: int, values: List<str>) -> List<str> {
-    var copy: List<str> = [];
+fn nsmallest_str(k: int, values: list<str>) -> list<str> {
+    var copy: list<str> = [];
     var i: int = 0;
     while i < len(values) {
         list_append(copy, values[i]);
         i += 1;
     }
     heapify_str(copy);
-    var out: List<str> = [];
+    var out: list<str> = [];
     while len(out) < k and len(copy) > 0 {
         list_append(out, heappop_str(copy));
     }
     return out;
 }
 
-fn nlargest_str(k: int, values: List<str>) -> List<str> {
-    var sorted_desc: List<str> = nsmallest_str(len(values), values);
+fn nlargest_str(k: int, values: list<str>) -> list<str> {
+    var sorted_desc: list<str> = nsmallest_str(len(values), values);
     list_reverse_inplace(sorted_desc);
-    var out: List<str> = [];
+    var out: list<str> = [];
     var i: int = 0;
     while i < k and i < len(sorted_desc) {
         list_append(out, sorted_desc[i]);

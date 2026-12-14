@@ -1,0 +1,73 @@
+from collections import dict as D
+from collections import list as L
+
+class Box[T] {
+    var value: T;
+    fn __init__(self, value: T) {
+        self.value = value;
+    }
+    fn get(self) -> T {
+        return self.value;
+    }
+}
+
+fn identity[T](value: T) -> T {
+    return value;
+}
+
+fn total(values: list[int]) -> int {
+    var sum: int = 0;
+    for value in values {
+        sum += value;
+    }
+    return sum;
+}
+
+fn lookup(values: dict[str, int]) -> int {
+    return values["answer"];
+}
+
+class Holder {
+    var scores: dict[str, int];
+    var names: list[str];
+    fn __init__(self) {
+        self.scores = {"math": 10};
+        self.names = ["ada", "grace"];
+    }
+}
+
+fn main() -> int {
+    var bracket_list: list[int] = [1, 2, 3];
+    var bracket_dict: dict[str, any] = {"answer": 42};
+    var angle_list: list<int> = [4, 5];
+    var angle_dict: dict<str, int> = {"answer": 42};
+    var legacy_list: list<int> = [6];
+    var legacy_map: dict<str, int> = {"answer": 42};
+    var bare_list: list = [1, "two", 3.0];
+    var bare_dict: dict = {"answer": 42};
+    var imported_list: L[int] = [7, 8];
+    var imported_dict: D[str, int] = {"answer": 42};
+    var rows: list[dict[str, int]] = [{"answer": 42}];
+    var box: Box[int] = Box(42);
+    var holder: Holder = Holder();
+
+    assert(total(bracket_list) == 6);
+    assert(total(angle_list) == 9);
+    assert(lookup(angle_dict) == 42);
+    assert(total(legacy_list) == 6);
+    assert(lookup(legacy_map) == 42);
+    assert(len(bare_list) == 3);
+    assert(len(bare_dict) == 1);
+    assert(len(imported_list) == 2);
+    assert(lookup(imported_dict) == 42);
+    assert(rows[0]["answer"] == 42);
+    assert(box.get() == 42);
+    assert(identity("ok") == "ok");
+    assert(holder.scores["math"] == 10);
+    assert(holder.names[1] == "grace");
+    assert(bracket_dict["answer"] == 42);
+    assert(type_of(bracket_list) == "list");
+    assert(type_of(bracket_dict) == "dict");
+    print("PYTHON_TYPE_ALIAS_OK");
+    return 0;
+}

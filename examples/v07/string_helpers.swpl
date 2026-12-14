@@ -11,7 +11,7 @@ fn main() -> int {
     assert(ends_with(text, ""));
     assert(find_bytes(text, "") == 0);
     assert(find_bytes("café", "é") == 3);
-    let fields: List<str> = split("alpha::beta::", "::");
+    let fields: list<str> = split("alpha::beta::", "::");
     assert(len(fields) == 3);
     assert(fields[0] == "alpha");
     assert(fields[1] == "beta");

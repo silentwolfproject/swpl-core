@@ -12,7 +12,7 @@
 
 class Guard {
     var name: str;
-    var log: List<str>;
+    var log: list<str>;
     var suppress: bool;
     var enter_fails: bool;
 

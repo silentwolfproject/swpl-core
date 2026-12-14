@@ -12,10 +12,10 @@ fn main() {
     assert(z.close());
 
     var r: ZipFile = ZipFile("foundation_out.zip", "r");
-    var names: List<str> = r.namelist();
+    var names: list<str> = r.namelist();
     assert(len(names) == 2 and names[0] == "hello.txt");
     assert(r.read_text("hello.txt") == "Hello ZIP\n");
-    var blob: List<int> = r.read("blob.bin");
+    var blob: list<int> = r.read("blob.bin");
     assert(len(blob) == 5 and blob[3] == 250 and blob[4] == 255);
     remove_file("foundation_out.zip");
     print("ZIP_OK");

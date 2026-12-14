@@ -14,6 +14,8 @@ language, not an interpreter.** Every difference below follows from that.
 | `def name(args):` | `fn name(args) -> type { ... }` |
 | Dynamic objects (`__dict__`, `getattr`) | Declared, typed class fields |
 | Scripts are the program | Scripts **compile into** a standalone executable |
+| `list`, `dict` | `list`, `dict` (canonical) |
+| `List[...]`, `Map[...]` | `list[...]`, `dict[...]` (canonical) |
 
 ---
 
@@ -56,7 +58,7 @@ def add(a, b=10):
 ```
 
 ```swpl
-fn add(a: int, b: int) -> int {
+fn add(a: int, b: int = 10) -> int {
     return a + b;
 }
 ```
@@ -68,7 +70,7 @@ Consequences:
   `add(5)` is `15`, `add(5, 1)` is `6`), and any argument may be passed
   by name in any order (`add(b=2, a=5)` is `7`).
 - No `*args` / `**kwargs`. Functions that need a variable count use a
-  `List<T>` parameter (`print` itself is the exception: it accepts
+  `list<T>` parameter (`print` itself is the exception: it accepts
   multiple arguments).
 - The return type is part of the signature (`-> int`, `-> str`, `-> void`
   when nothing is returned).
@@ -86,7 +88,7 @@ items = []
 ```swpl
 var count: int = 0;
 var name: str = "swpl";
-var items: List<str> = [];
+var items: list<str> = [];
 ```
 
 - `var` declares a mutable variable; `let` declares a read-only one.
@@ -135,8 +137,8 @@ class Bot {
 | Python | SWPL |
 |---|---|
 | `int`, `float`, `str`, `bool` | same names |
-| `list[int]` | `List<int>` |
-| `dict[str, int]` | `Map<str, int>` |
+| `list[int]` | `list<int>` |
+| `dict[str, int]` | `dict<str, int>` |
 | `tuple` | *(no tuples — use a small class)* |
 | set literal `{1, 2}` | `set([1, 2])` / `frozenset([...])` functions |
 | `None` | `None` |
@@ -151,10 +153,10 @@ Differences that matter:
   class in `stdlib/subprocess.swpl` and the `Path` class in
   `stdlib/pathlib.swpl` for the pattern).
 - Heterogeneous literals fail type unification: `[1, "two"]` is an error.
-  Use `List<any>` / `Map<str, any>` when a collection truly mixes types
+  Use `list<any>` / `dict<str, any>` when a collection truly mixes types
   (typical for JSON payloads), and narrow with `json.kind(...)`.
 - Nested generics need a space before the closing bracket:
-  `List<List<int> >`, not `List<List<int>>`.
+  `list<list<int> >`, not `list<list<int>>`.
 
 ## 6. Strings: methods become functions, no f-strings
 
@@ -198,7 +200,7 @@ String facts that differ from intuition:
 | `k in m` | `map_contains_str(m, k)` / `map_contains(m, k)` |
 | `del m[k]` | `map_remove_str(m, k)` / `map_remove(m, k)` |
 | `m.get(k, default)` | check `map_contains_str` first, then read |
-| `enumerate(xs)` | `enumerate(xs)` → `List<List<any>>`; read `pair[0]`, `pair[1]` (no unpacking) |
+| `enumerate(xs)` | `enumerate(xs)` → `list<list<any>>`; read `pair[0]`, `pair[1]` (no unpacking) |
 | `zip(a, b)` | `zip(a, b)` → pairs truncated to the shorter input |
 
 Common builtins with the same names as Python: `len`, `sorted`, `reversed`,
@@ -288,7 +290,7 @@ relative imports, `import *`, and packages as directories with
 | `input(prompt)` | `input_prompt(prompt)` returns the line; `input()` reads without a prompt; EOF raises `EOFError` |
 | `open(p).read()` | `read_text(p)` (whole file) or `io.open(p, "r")` returning a `TextFile` |
 | `open(p, "w").write(s)` | `write_text(p, s)` / `append_text(p, s)` |
-| `with open(...) as f:` | *(no `with` — close explicitly, ideally in `finally`)* |
+| `with open(p, "r") as f:` | `with io.open(p, "r") as f { ... }` after `import io` (or `from io import open` for the bare `open(...)` spelling); `__enter__`/`__exit__` run and the file always closes on exit — pinned by `examples/v07/with_open_json_probe.swpl` |
 | `sys.argv[1]` | `sys.argv(1)` — `argv` is a **function**, not a list; `sys.argv_list()` gives the list |
 | `os.environ["K"]` | `os.getenv("K")` (alias of `os.get_env`); test presence with `os.env_exists("K")` first |
 | `os.system(cmd)` | `os.system(cmd)` → exit code |
@@ -297,13 +299,18 @@ relative imports, `import *`, and packages as directories with
 | `sys.exit(3)` | `from sys import exit; exit(3)` (alias of `exit_with`) |
 | `time.sleep(1)` | `from time import sleep; sleep(1.0)` — seconds, always; there is no `sleep_ms` in user code |
 | `math.isnan(x)` / `math.isinf(x)` | `from math import isnan, isinf` (aliases of `is_nan`/`is_inf`) |
-| `statistics.mean(xs)` | `from statistics import mean` over `List<float>`; use `mean_int` for `List<int>` |
+| `statistics.mean(xs)` | `from statistics import mean` over `list<float>`; use `mean_int` for `list<int>` |
 | `datetime.datetime.now()` | `from datetime import now; now()` |
 
-`TextFile` supports `read(count)`, `read_all()`, `readline()`, `write()`,
-`seek()`, `tell()`, `flush()`, `close()`, `closed()`. A failed whole-file
-read returns an invalid string id rather than raising — check
-`fs.exists(path)` (or `os.path_exists(path)`) before consuming the result.
+`TextFile` supports `read(count = -1)` (no argument reads all remaining
+text, like Python), `read_all()`, `readline()`, `write()`,
+`seek()`, `tell()`, `flush()`, `close()`, `closed()`. Mode `"w"` truncates
+and is not readable — reading raises `OSError`, as in Python. A failed
+whole-file read via `read_text` returns an invalid string id rather than
+raising — check `fs.exists(path)` (or `os.path_exists(path)`) before
+consuming the result. `json.loads` returns `any`: bind it first
+(`var data: dict<str, any> = json.loads(text);`) before indexing — indexing
+an `any` directly is rejected at check time.
 
 ## 13. Building and running: compiled, not interpreted
 
@@ -329,12 +336,12 @@ SWPL workaround, and none should be papered over with hacks:
 |---|---|
 | Decorators (`@memoize`) | Not supported. Call a helper function explicitly. |
 | Lambda / closures | No lambda syntax. Name module-level `fn`s; pass data explicitly. |
-| Generators / `yield` | Not supported. Build a `List<T>` eagerly, or chunk work into a class `step()` (§15). |
+| Generators / `yield` | Not supported. Build a `list<T>` eagerly, or chunk work into a class `step()` (§15). |
 | `async` / `await` syntax | **Supported natively:** `async fn` + `await coro` (§15). The cooperative `asyncio` scheduler remains for poll-driven chunked work. |
 | Threads | Not supported (no preemptive concurrency). Processes via `subprocess` are the parallelism story. |
 | Comprehensions | Rewrite as explicit loops with `list_append`. |
-| Tuples / unpacking | Return a small class or a `List<any>` (e.g. `divmod`). |
-| Default/kw arguments, `*args` | Pass every argument positionally; use a `List<T>` parameter for variable counts. |
+| Tuples / unpacking | Return a small class or a `list<any>` (e.g. `divmod`). |
+| Default/kw arguments, `*args` | Pass every argument positionally; use a `list<T>` parameter for variable counts. |
 | `with` statements | Explicit `close()` in a `finally` block. |
 | Walrus `:=`, ternary expressions | Plain assignment in blocks. |
 | Dynamic attributes / monkey-patching | Declared, typed fields only. |
@@ -394,7 +401,7 @@ from a `Task`-class design — `stdlib/asyncio.swpl` still provides the
 cooperative scheduler: subclass `Task`, override `step()`, drive with
 `run_all`. Import the names you need bare (`from asyncio import Task`)
 — qualified class references in base/type positions
-(`class C(asyncio.Task)`, `List<asyncio.Task>`) are not supported:
+(`class C(asyncio.Task)`, `list<asyncio.Task>`) are not supported:
 
 ```swpl
 from asyncio import Task, run_all
@@ -415,7 +422,7 @@ class CountTask(Task) {
 }
 
 fn main() {
-    var tasks: List<Task> = [CountTask(3)];
+    var tasks: list<Task> = [CountTask(3)];
     run_all(tasks);
 }
 ```
@@ -441,7 +448,7 @@ Verified examples: `examples/v07/async_coroutines.swpl` (native) and
    loops, small classes, concatenation/`format`, and explicit close.
 5. Replace `sys.argv[i]` with `sys.argv(i)`; guard `main` as a plain
    top-level `fn main()`.
-6. Split heterogeneous data into typed classes or `Map<str, any>` +
+6. Split heterogeneous data into typed classes or `dict<str, any>` +
    `json.kind(...)` narrowing.
 7. Verify with `swpl check`, iterate with `swpl run`, and measure with a
    `--release` build.
@@ -452,9 +459,9 @@ Verified examples: `examples/v07/async_coroutines.swpl` (native) and
 |---|---|---|
 | `expected ';'` | Missing statement terminator | Add `;` — every statement ends with one |
 | type mismatch on assignment | Variable declared with a different type | Match the declared `Type`, or convert (`str_to_int`, `int_to_str`) |
-| `List<List<int>>` parse error | Nested generics need a space | Write `List<List<int> >` |
+| `list<list<int>>` parse error | Nested generics need a space | Write `list<list<int> >` |
 | unknown method on `str` | Methods don't exist on primitives | Use the free-function form (§6) |
-| heterogeneous literal rejected | `[1, "two"]` can't unify | Use `List<any>` / a small class |
+| heterogeneous literal rejected | `[1, "two"]` can't unify | Use `list<any>` / a small class |
 | `KeyError` at runtime | Map read of absent key | Guard with `map_contains_str` |
 | invalid string value after read | Failed `read_text` returns a negative id | Check `fs.exists(path)` first |
 
@@ -473,7 +480,7 @@ own repository for its API and maturity.
 
 What core does provide is the foundation such packages build on:
 stdlib `http`/`net` transport primitives, `json`, binary-safe
-`List<int>` I/O, shell-free processes, generic FFI, classes with
+`list<int>` I/O, shell-free processes, generic FFI, classes with
 inheritance and `__getattr__` fallback, packages and nested imports
 — inventoried in `docs/FOUNDATION.md`. The one Python-ecosystem
 surface documented here is stdlib, not third-party:
@@ -543,14 +550,14 @@ os_process_kill(h);
 var code: int = os_process_wait(h);                             // 143 (SIGTERM)
 ```
 
-### Bytes are `List<int>`, text is UTF-8 — keep them apart
+### Bytes are `list<int>`, text is UTF-8 — keep them apart
 
 `file_write_bytes(path, data)`/`file_read_bytes(path)` move raw
-`List<int>` (values 0..255) losslessly, NUL bytes included — this is
+`list<int>` (values 0..255) losslessly, NUL bytes included — this is
 how PNGs/PDFs/archives round-trip byte-identical. `str` I/O is
 UTF-8 text; `bytes_to_str_lossy` is for display only (invalid bytes
 and NUL become U+FFFD). Rule of thumb: if it came from the network
-or disk as binary, stay in `List<int>` until you mean text.
+or disk as binary, stay in `list<int>` until you mean text.
 
 ### ZIP is stdlib now
 
@@ -570,7 +577,7 @@ programmers first:
   `format_exception_only` matches CPython byte-for-byte;
   `format_exception` adds CPython's header line. There is no
   `format_tb`/`extract_tb` — nothing to extract frames from.
-- `mmap`: bytes live in an in-memory `List<int>` buffer; construct with
+- `mmap`: bytes live in an in-memory `list<int>` buffer; construct with
   `mmap_file(path)` or `mmap(data)`. Reads after `close()` return empty
   instead of raising.
 - `fileinput`: `input(files)` returns a `FileInput` (CPython iterates a
@@ -579,7 +586,7 @@ programmers first:
   stdin until an empty line. Note the known flat-namespace cost: in a
   program that imports `fileinput`, bare `input()` resolves to
   `fileinput.input` — use `input_prompt("")` for the console builtin.
-- `optparse`: `OptionParser` returns `Map<str, str>` (like `argparse`
+- `optparse`: `OptionParser` returns `dict<str, str>` (like `argparse`
   here); `--name value`, `--name=value`, `-x value`, `-xValue`, and
   flags are supported; `-h`/`--help` and unknown options raise
   `ValueError` carrying the generated help text.

@@ -29,7 +29,7 @@
 #   contains(a, b)   op_contains_i / op_contains_f / op_contains_s
 #                    (list membership; for str, op_contains_sub_s)
 #   index(a, i)      op_index_i / op_index_f / op_index_s
-#                    (List<int>/List<float>/List<str> respectively;
+#                    (list<int>/list<float>/list<str> respectively;
 #                    op_char_at_s indexes a str itself)
 #
 # Divergences from CPython, deliberately:
@@ -240,7 +240,7 @@ fn op_ge_s(a: str, b: str) -> bool { return a >= b; }
 
 # --- membership ---------------------------------------------------
 
-fn op_contains_i(values: List<int>, v: int) -> bool {
+fn op_contains_i(values: list<int>, v: int) -> bool {
     var i: int = 0;
     while i < len(values) {
         if values[i] == v {
@@ -251,7 +251,7 @@ fn op_contains_i(values: List<int>, v: int) -> bool {
     return false;
 }
 
-fn op_contains_f(values: List<float>, v: float) -> bool {
+fn op_contains_f(values: list<float>, v: float) -> bool {
     var i: int = 0;
     while i < len(values) {
         if values[i] == v {
@@ -262,7 +262,7 @@ fn op_contains_f(values: List<float>, v: float) -> bool {
     return false;
 }
 
-fn op_contains_s(values: List<str>, v: str) -> bool {
+fn op_contains_s(values: list<str>, v: str) -> bool {
     var i: int = 0;
     while i < len(values) {
         if values[i] == v {
@@ -280,21 +280,21 @@ fn op_contains_sub_s(text: str, fragment: str) -> bool {
 
 # --- indexing (bounds-checked, IndexError) --------------------------
 
-fn op_index_i(values: List<int>, idx: int) -> int {
+fn op_index_i(values: list<int>, idx: int) -> int {
     if idx < 0 || idx >= len(values) {
         raise IndexError("list index out of range");
     }
     return values[idx];
 }
 
-fn op_index_f(values: List<float>, idx: int) -> float {
+fn op_index_f(values: list<float>, idx: int) -> float {
     if idx < 0 || idx >= len(values) {
         raise IndexError("list index out of range");
     }
     return values[idx];
 }
 
-fn op_index_s(values: List<str>, idx: int) -> str {
+fn op_index_s(values: list<str>, idx: int) -> str {
     if idx < 0 || idx >= len(values) {
         raise IndexError("list index out of range");
     }
@@ -334,20 +334,20 @@ fn lt(a: int, b: int) -> bool { return op_lt_i(a, b); }
 fn le(a: int, b: int) -> bool { return op_le_i(a, b); }
 fn gt(a: int, b: int) -> bool { return op_gt_i(a, b); }
 fn ge(a: int, b: int) -> bool { return op_ge_i(a, b); }
-fn contains(values: List<int>, v: int) -> bool { return op_contains_i(values, v); }
-fn index(values: List<int>, idx: int) -> int { return op_index_i(values, idx); }
+fn contains(values: list<int>, v: int) -> bool { return op_contains_i(values, v); }
+fn index(values: list<int>, idx: int) -> int { return op_index_i(values, idx); }
 fn concat(a: str, b: str) -> str { return op_add_s(a, b); }
 fn truth(a: bool) -> bool { return a; }
 fn is_(a: int, b: int) -> bool { return a == b; }
 fn is_not(a: int, b: int) -> bool { return a != b; }
 fn is_none(a: int) -> bool { return a == 0; }
 fn is_not_none(a: int) -> bool { return a != 0; }
-fn getitem(values: List<int>, idx: int) -> int { return op_index_i(values, idx); }
-fn setitem(values: List<int>, idx: int, v: int) -> bool { if idx < 0 or idx >= len(values) { raise IndexError("list index out of range"); } values[idx] = v; return true; }
-fn delitem(values: List<int>, idx: int) -> bool { if idx < 0 or idx >= len(values) { raise IndexError("list index out of range"); } var i: int = idx; while i < len(values) - 1 { values[i] = values[i + 1]; i += 1; } return true; }
-fn countOf(values: List<int>, v: int) -> int { var n: int = 0; var i: int = 0; while i < len(values) { if values[i] == v { n += 1; } i += 1; } return n; }
-fn indexOf(values: List<int>, v: int) -> int { var i: int = 0; while i < len(values) { if values[i] == v { return i; } i += 1; } raise ValueError("value is not in list"); return -1; }
-fn length_hint(values: List<int>) -> int { return len(values); }
+fn getitem(values: list<int>, idx: int) -> int { return op_index_i(values, idx); }
+fn setitem(values: list<int>, idx: int, v: int) -> bool { if idx < 0 or idx >= len(values) { raise IndexError("list index out of range"); } values[idx] = v; return true; }
+fn delitem(values: list<int>, idx: int) -> bool { if idx < 0 or idx >= len(values) { raise IndexError("list index out of range"); } var i: int = idx; while i < len(values) - 1 { values[i] = values[i + 1]; i += 1; } return true; }
+fn countOf(values: list<int>, v: int) -> int { var n: int = 0; var i: int = 0; while i < len(values) { if values[i] == v { n += 1; } i += 1; } return n; }
+fn indexOf(values: list<int>, v: int) -> int { var i: int = 0; while i < len(values) { if values[i] == v { return i; } i += 1; } raise ValueError("value is not in list"); return -1; }
+fn length_hint(values: list<int>) -> int { return len(values); }
 fn iadd(a: int, b: int) -> int { return op_add_i(a, b); }
 fn isub(a: int, b: int) -> int { return op_sub_i(a, b); }
 fn imul(a: int, b: int) -> int { return op_mul_i(a, b); }

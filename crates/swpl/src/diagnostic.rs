@@ -42,6 +42,14 @@ pub struct Diagnostic {
     pub span_len: usize,
     /// Text of the offending source line, when known.
     pub source_line: Option<String>,
+    /// Text that should be inserted into `source_line` to fix the problem
+    /// (e.g. the closing quote of an unterminated string). Rendered spliced
+    /// into the displayed line — bold green when color is on — with a
+    /// matching green caret, so the user sees the exact repair in place.
+    pub insertion_text: Option<String>,
+    /// 1-based character column in `source_line` where `insertion_text`
+    /// belongs (`source_line` length + 1 appends at end of line).
+    pub insertion_column: usize,
 }
 
 impl Diagnostic {
@@ -62,6 +70,8 @@ impl Diagnostic {
             file: None,
             span_len: 0,
             source_line: None,
+            insertion_text: None,
+            insertion_column: 0,
         }
     }
 
@@ -82,6 +92,8 @@ impl Diagnostic {
             file: None,
             span_len: 0,
             source_line: None,
+            insertion_text: None,
+            insertion_column: 0,
         }
     }
 
@@ -97,6 +109,14 @@ impl Diagnostic {
 
     pub fn with_note(mut self, note: impl Into<String>) -> Self {
         self.notes.push(note.into());
+        self
+    }
+
+    /// Attach text to insert into the displayed source line at
+    /// `column` (1-based, in characters). See `insertion_text`.
+    pub fn with_insertion(mut self, text: impl Into<String>, column: usize) -> Self {
+        self.insertion_text = Some(text.into());
+        self.insertion_column = column;
         self
     }
 
@@ -183,36 +203,103 @@ impl Diagnostic {
                     .chars()
                     .map(|c| if c == '\t' { ' ' } else { c })
                     .collect();
+                // Splice any suggested insertion (e.g. a closing quote)
+                // into the displayed line at its exact position, green
+                // when color is on, so the repair is visible in place:
+                //   2 |     var juan = "test"     <- final " is the fix
+                //   |                ^^^^^^      (last caret green)
+                let cleaned_chars: Vec<char> = cleaned.chars().collect();
+                let ins_begin = if self.insertion_text.is_some() {
+                    self.insertion_column.saturating_sub(1)
+                } else {
+                    usize::MAX
+                };
+                let ins_len = self
+                    .insertion_text
+                    .as_ref()
+                    .map(|t| t.chars().count())
+                    .unwrap_or(0);
+                let display_line: String = match &self.insertion_text {
+                    Some(text) => {
+                        let at = ins_begin.min(cleaned_chars.len());
+                        let mut s: String = cleaned_chars[..at].iter().collect();
+                        while s.chars().count() < ins_begin {
+                            s.push(' ');
+                        }
+                        if color {
+                            s.push_str(&format!("\x1b[1;32m{}\x1b[0m", text));
+                        } else {
+                            s.push_str(text);
+                        }
+                        let suffix: String = cleaned_chars[at..].iter().collect();
+                        s.push_str(suffix.trim_end());
+                        s
+                    }
+                    None => cleaned.trim_end().to_string(),
+                };
                 out.push_str(&format!("\n{} {}", pad, paint("|")));
                 out.push_str(&format!(
                     "\n{} {} {}",
                     paint(&line.to_string()),
                     paint("|"),
-                    cleaned.trim_end()
+                    display_line
                 ));
-                let caret_pad: String = cleaned
-                    .chars()
-                    .take(self.column.saturating_sub(1))
-                    .map(|_| ' ')
-                    .collect();
-                let carets = "^".repeat(self.span_len.max(1));
-                let caret_text = if color {
-                    let color_code = match self.severity {
-                        Severity::Error => "1;31",
-                        Severity::Warning => "1;33",
-                        Severity::Note => "1;36",
-                    };
-                    format!("\x1b[{}m{}\x1b[0m", color_code, carets)
-                } else {
-                    carets
+                // Caret line: severity carets over the offending span,
+                // plus green carets over the inserted text. Built per
+                // position so the two runs align even when adjacent.
+                let span_start = self.column.saturating_sub(1);
+                let span_len = self.span_len.max(1);
+                let width =
+                    (span_start + span_len).max(if ins_len > 0 { ins_begin + ins_len } else { 0 });
+                let mut kinds = vec![0u8; width];
+                for k in kinds
+                    .iter_mut()
+                    .take(span_start + span_len)
+                    .skip(span_start)
+                {
+                    *k = 1;
+                }
+                if ins_len > 0 {
+                    for k in kinds.iter_mut().take(ins_begin + ins_len).skip(ins_begin) {
+                        *k = 2;
+                    }
+                }
+                let sev_code = match self.severity {
+                    Severity::Error => "1;31",
+                    Severity::Warning => "1;33",
+                    Severity::Note => "1;36",
                 };
-                out.push_str(&format!(
-                    "\n{} {} {}{}",
-                    pad,
-                    paint("|"),
-                    caret_pad,
-                    caret_text
-                ));
+                let mut caret_text = String::new();
+                let mut i = 0;
+                while i < kinds.len() {
+                    let kind = kinds[i];
+                    let mut j = i + 1;
+                    while j < kinds.len() && kinds[j] == kind {
+                        j += 1;
+                    }
+                    let run = j - i;
+                    match kind {
+                        0 => caret_text.push_str(&" ".repeat(run)),
+                        1 => {
+                            let cs = "^".repeat(run);
+                            if color {
+                                caret_text.push_str(&format!("\x1b[{}m{}\x1b[0m", sev_code, cs));
+                            } else {
+                                caret_text.push_str(&cs);
+                            }
+                        }
+                        _ => {
+                            let cs = "^".repeat(run);
+                            if color {
+                                caret_text.push_str(&format!("\x1b[1;32m{}\x1b[0m", cs));
+                            } else {
+                                caret_text.push_str(&cs);
+                            }
+                        }
+                    }
+                    i = j;
+                }
+                out.push_str(&format!("\n{} {} {}", pad, paint("|"), caret_text));
             }
         }
 
@@ -402,12 +489,43 @@ fn span_at(source_line: &str, column: usize) -> usize {
                 break;
             }
         }
+        // String prefixes (`r"..."`, `f"..."`, `rf"..."`): the span runs
+        // through the string body, not just the prefix letter.
+        let word: String = chars[start..start + len]
+            .iter()
+            .collect::<String>()
+            .to_ascii_lowercase();
+        let quote_at = start + len;
+        if matches!(word.as_str(), "f" | "r" | "fr" | "rf")
+            && quote_at < chars.len()
+            && (chars[quote_at] == '"' || chars[quote_at] == '\'')
+        {
+            let q = chars[quote_at];
+            let mut total = len + 1;
+            let mut escaped = false;
+            for c in chars.iter().skip(quote_at + 1) {
+                total += 1;
+                if escaped {
+                    escaped = false;
+                } else if *c == '\\' {
+                    escaped = true;
+                } else if *c == q {
+                    break;
+                }
+            }
+            return total;
+        }
         len.max(1)
     } else if first == '"' || first == '\'' {
         let mut len = 1;
+        let mut escaped = false;
         for c in chars.iter().skip(start + 1) {
             len += 1;
-            if *c == first {
+            if escaped {
+                escaped = false;
+            } else if *c == '\\' {
+                escaped = true;
+            } else if *c == first {
                 break;
             }
         }
@@ -429,6 +547,13 @@ pub fn attach_source(diag: &mut Diagnostic, file: &str, source: &str) {
     if diag.source_line.is_none() {
         if let Some(text) = source.lines().nth(diag.line - 1) {
             diag.source_line = Some(text.to_string());
+        } else if diag.line == source.lines().count() + 1
+            && (source.is_empty() || source.ends_with('\n'))
+        {
+            // EOF just past a trailing newline: the (empty) last line.
+            // Snippets anchored here (e.g. unterminated triple-quoted
+            // strings) still render, with any insertion shown on it.
+            diag.source_line = Some(String::new());
         }
     }
     if diag.span_len == 0 {
@@ -451,6 +576,101 @@ fn word_before(source: &str, byte_pos: usize) -> String {
         }
     }
     word.chars().rev().collect()
+}
+
+/// Blank out every byte that is not code (line comments and string
+/// literal bodies) while preserving byte offsets and newlines, so a
+/// name search over the result only finds real code occurrences. A
+/// diagnostic must never anchor on the word `key` inside a `#` comment
+/// in an unrelated stdlib file (this hid the real site of
+/// "assignment to unresolved name 'key'" in user code). Strings are
+/// masked the same way, except an `r"..."` prefix disables escape
+/// processing. f-string interpolation holes are masked too: locating a
+/// diagnostic inside `{...}` is rarer than a false hit on literal text.
+fn mask_non_code(source: &str) -> Vec<u8> {
+    #[derive(PartialEq)]
+    enum State {
+        Code,
+        Comment,
+        Str(u8, bool),
+        Triple(u8, bool),
+    }
+    let bytes = source.as_bytes();
+    let mut masked = bytes.to_vec();
+    let mut state = State::Code;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let b = bytes[i];
+        match &state {
+            State::Code => {
+                if b == b'#' {
+                    masked[i] = b' ';
+                    state = State::Comment;
+                } else if b == b'"' || b == b'\'' {
+                    // r"..." / R'...' raw strings: no escapes inside.
+                    let raw = i > 0
+                        && (bytes[i - 1] == b'r' || bytes[i - 1] == b'R')
+                        && (i < 2
+                            || !(bytes[i - 2].is_ascii_alphanumeric() || bytes[i - 2] == b'_'));
+                    if bytes.get(i..i + 3) == Some(&[b, b, b]) {
+                        masked[i] = b' ';
+                        masked[i + 1] = b' ';
+                        masked[i + 2] = b' ';
+                        state = State::Triple(b, raw);
+                        i += 2;
+                    } else {
+                        masked[i] = b' ';
+                        state = State::Str(b, raw);
+                    }
+                }
+            }
+            State::Comment => {
+                if b == b'\n' {
+                    state = State::Code;
+                } else {
+                    masked[i] = b' ';
+                }
+            }
+            State::Str(q, raw) => {
+                if b != b'\n' {
+                    masked[i] = b' ';
+                }
+                if !raw && b == b'\\' {
+                    if let Some(next) = masked.get_mut(i + 1) {
+                        if *next != b'\n' {
+                            *next = b' ';
+                        }
+                        i += 1;
+                    }
+                } else if b == *q {
+                    state = State::Code;
+                } else if b == b'\n' {
+                    // Unterminated string on this line: resync at code.
+                    state = State::Code;
+                }
+            }
+            State::Triple(q, raw) => {
+                if b != b'\n' {
+                    masked[i] = b' ';
+                }
+                if !raw && b == b'\\' {
+                    if let Some(next) = masked.get_mut(i + 1) {
+                        if *next != b'\n' {
+                            *next = b' ';
+                        }
+                        i += 1;
+                    }
+                } else if b == *q && bytes.get(i..i + 3) == Some(&[*q, *q, *q]) {
+                    masked[i + 1] = b' ';
+                    masked[i + 2] = b' ';
+                    state = State::Code;
+                    i += 2;
+                }
+            }
+        }
+        i += 1;
+    }
+    masked
 }
 
 /// Locate a location-less diagnostic in the given (file, source) pairs by
@@ -480,14 +700,23 @@ pub fn locate_in_sources(diag: &mut Diagnostic, files: &[(String, String)]) {
     if candidates.is_empty() {
         return;
     }
-    // (score, candidate index, file, line, column, span, line text)
-    let mut best: Option<(i32, usize, String, usize, usize, usize, String)> = None;
+    // Search masked copies (comments/strings blanked) so a name that
+    // only appears in prose — e.g. `key` in a stdlib `#` comment — can
+    // never anchor the diagnostic. Byte offsets are preserved, so line
+    // and column are computed against the original source below.
+    let masked: Vec<String> = files
+        .iter()
+        .map(|(_, s)| String::from_utf8_lossy(&mask_non_code(s)).into_owned())
+        .collect();
+    // (score, candidate index, file index, file, line, column, span, line text)
+    let mut best: Option<(i32, usize, usize, String, usize, usize, usize, String)> = None;
     for (cand_idx, name) in candidates.iter().enumerate() {
-        for (file, source) in files {
-            let bytes = source.as_bytes();
+        for (file_idx, (file, source)) in files.iter().enumerate() {
+            let masked_source = &masked[file_idx];
+            let bytes = masked_source.as_bytes();
             let mut search_from = 0usize;
             while search_from < bytes.len() {
-                let Some(rel) = source[search_from..].find(name.as_str()) else {
+                let Some(rel) = masked_source[search_from..].find(name.as_str()) else {
                     break;
                 };
                 let pos = search_from + rel;
@@ -504,7 +733,7 @@ pub fn locate_in_sources(diag: &mut Diagnostic, files: &[(String, String)]) {
                 if pos > 0 && bytes[pos - 1] == b'.' {
                     score += 6;
                 }
-                match word_before(source, pos.saturating_sub(1)).as_str() {
+                match word_before(masked_source, pos.saturating_sub(1)).as_str() {
                     // A declaration site is almost never where the problem
                     // is used; penalize it more than any call-site bonus.
                     "fn" | "class" => score -= 12,
@@ -522,6 +751,31 @@ pub fn locate_in_sources(diag: &mut Diagnostic, files: &[(String, String)]) {
                 if next < bytes.len() && bytes[next] == b'(' {
                     score += 4;
                 }
+                // A member assignment target (`obj.field = ...`) is a
+                // write site; read errors ("has no member ...") belong
+                // at reads, so a write loses ties to a read. A lone
+                // write occurrence still anchors the diagnostic. The
+                // inverse holds for assignment errors themselves
+                // ("cannot use augmented assignment '+=' on member
+                // 'v' ..."): writes win, and a compound write
+                // (`obj.field += ...`) beats any earlier plain write.
+                if pos > 0 && bytes[pos - 1] == b'.' && next < bytes.len() {
+                    let is_compound_write = matches!(bytes[next], b'+' | b'-' | b'*' | b'/' | b'%')
+                        && bytes.get(next + 1) == Some(&b'=');
+                    let is_write = (bytes[next] == b'=' && bytes.get(next + 1) != Some(&b'='))
+                        || is_compound_write;
+                    if is_write {
+                        let wants_write = diag.message.contains("assignment");
+                        if wants_write {
+                            score += 6;
+                            if is_compound_write {
+                                score += 6;
+                            }
+                        } else {
+                            score -= 3;
+                        }
+                    }
+                }
                 let line_no = source[..pos].matches('\n').count() + 1;
                 let line_start = source[..pos].rfind('\n').map(|i| i + 1).unwrap_or(0);
                 let column = source[line_start..pos].chars().count() + 1;
@@ -533,18 +787,29 @@ pub fn locate_in_sources(diag: &mut Diagnostic, files: &[(String, String)]) {
                 let entry = (
                     score,
                     cand_idx,
+                    file_idx,
                     file.clone(),
                     line_no,
                     column,
                     name.chars().count(),
                     line_text,
                 );
-                // Strictly greater score wins; ties keep the earlier
-                // candidate (the first quoted name is the subject of the
-                // diagnostic) and the earliest occurrence in the file.
+                // Higher score wins. On a score tie the earlier quoted
+                // candidate stays the subject of the diagnostic; for
+                // the same candidate a later file wins the tie — the
+                // load order puts dependencies (stdlib) before the root
+                // file, and a root-file error must not be anchored on
+                // an equally-scored occurrence inside a dependency
+                // (e.g. the `value` parameter of an unrelated stdlib
+                // function beating the user's own assignment). Within
+                // one file the earliest occurrence still wins.
                 let better = match &best {
                     None => true,
-                    Some(b) => entry.0 > b.0,
+                    Some(b) => {
+                        entry.0 > b.0
+                            || (entry.0 == b.0
+                                && (entry.1 < b.1 || (entry.1 == b.1 && entry.2 > b.2)))
+                    }
                 };
                 if better {
                     best = Some(entry);
@@ -552,7 +817,7 @@ pub fn locate_in_sources(diag: &mut Diagnostic, files: &[(String, String)]) {
             }
         }
     }
-    if let Some((_, _, file, line_no, column, span, line_text)) = best {
+    if let Some((_, _, _, file, line_no, column, span, line_text)) = best {
         diag.file = Some(file);
         diag.line = line_no;
         diag.column = column;
@@ -639,12 +904,68 @@ mod tests {
     }
 
     #[test]
+    fn locate_prefers_member_read_over_earlier_member_write() {
+        // `self.held = 5` (a write) appears before the offending read
+        // `e.held`; both score the member-access bonus, so the write
+        // penalty must let the read win.
+        let source = "class MyError(ValueError) {\n    var held: any;\n    fn __init__(self) { self.held = 5; }\n}\nfn main() {\n    try { raise MyError(); } except MyError as e { print(e.held); }\n}\n";
+        let mut d = Diagnostic::error("type str has no member 'held'");
+        super::locate_in_sources(&mut d, &[("m.swpl".to_string(), source.to_string())]);
+        assert_eq!(d.line, 6, "got:\n{}", d.render(false));
+    }
+
+    #[test]
+    fn locate_prefers_compound_member_write_for_augmented_assignment() {
+        // `self.v = v` (plain write) and `return self.v` (read) both
+        // appear before the offending `b.v += 2`; the diagnostic is
+        // about augmented assignment, so the compound write must win.
+        let source = "class Box {\n    var v: int;\n    fn __init__(self) { self.v = 1; }\n    fn get(self) -> int { return self.v; }\n}\nfn main() {\n    var b = make();\n    b.v += 2;\n}\n";
+        let mut d = Diagnostic::error(
+            "main: cannot use augmented assignment '+=' on member 'v' of type any",
+        );
+        super::locate_in_sources(&mut d, &[("m.swpl".to_string(), source.to_string())]);
+        assert_eq!(d.line, 8, "got:\n{}", d.render(false));
+    }
+
+    #[test]
     fn locate_prefers_variable_declaration_over_enclosing_function() {
         let source = "fn main() {\n    let unused_value = 1;\n    print(\"hi\");\n}\n";
         let mut d = Diagnostic::warning("local variable 'unused_value' in 'main' is never read");
         super::locate_in_sources(&mut d, &[("w.swpl".to_string(), source.to_string())]);
         assert_eq!(d.line, 2, "got:\n{}", d.render(false));
         assert_eq!(d.span_len, "unused_value".len());
+    }
+
+    #[test]
+    fn locate_ignores_comments_and_strings_and_prefers_root_file_on_ties() {
+        // Regression: with `import os`, an unresolved assignment in the
+        // root file anchored on `key` inside an os.swpl `#` comment and
+        // on the `value` parameter of an unrelated stdlib function.
+        let stdlib = "# aliases: `os.getenv(key, default)`\nfn set_env(name: str, value: str) -> bool { return true; }\n";
+        let root = "import os;\nfn main() {\n    key = 5;\n    value = 6;\n    print(\"value in a string\");\n}\n";
+        let files = vec![
+            ("os.swpl".to_string(), stdlib.to_string()),
+            ("main.swpl".to_string(), root.to_string()),
+        ];
+        let mut d = Diagnostic::error("assignment to unresolved name 'key'");
+        super::locate_in_sources(&mut d, &files);
+        assert_eq!(
+            d.file.as_deref(),
+            Some("main.swpl"),
+            "got:\n{}",
+            d.render(false)
+        );
+        assert_eq!(d.line, 3, "got:\n{}", d.render(false));
+
+        let mut d = Diagnostic::error("assignment to unresolved name 'value'");
+        super::locate_in_sources(&mut d, &files);
+        assert_eq!(
+            d.file.as_deref(),
+            Some("main.swpl"),
+            "got:\n{}",
+            d.render(false)
+        );
+        assert_eq!(d.line, 4, "got:\n{}", d.render(false));
     }
 
     #[test]

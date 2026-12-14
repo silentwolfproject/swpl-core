@@ -1,0 +1,25 @@
+[package]
+name = "swpl_runtime"
+version = "0.1.0"
+edition = "2021"
+description = "SWPL Runtime - precise GC, object model, and native ABI"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/silentwolfproject/swpl-core"
+
+[lib]
+name = "swpl_runtime"
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+libc = "0.2"
+
+[features]
+default = []
+# Python C-API integration
+python = []
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true

@@ -1,0 +1,185 @@
+# closures.swpl -- permanent regression probe for callable/closure
+# semantics. Prints CLOSURES_OK on success.
+#
+# Working semantics (asserted below):
+#   * `.call(...)` on a plain function, a function variable, a bound
+#     method, a lambda and an fn-expression (arity-checked).
+#   * Nested lambdas / fn-expressions capturing an outer parameter in
+#     binary operations, including multi-level and string capture.
+#   * Capturing into a function taken as an `any` argument.
+#   * Self-recursion of nested functions, fn-expressions and lambdas.
+#   * A counter closure mutating its own captured slot.
+#   * Generic functions/methods called directly (the specialization
+#     symbol must link), including with `any` arguments.
+#   * Captured objects alias in both directions (field mutation is
+#     visible inside and outside the closure).
+#
+# DOCUMENTED DIVERGENCE from Python (asserted as actual SWPL
+# behavior below): captured variables are snapshots taken at closure
+# creation, not shared cells.
+#   * Rebinding an outer scalar after creation is invisible inside.
+#   * Loop callbacks capture the value at creation (0/1/2, not
+#     Python's late-bound 3/3/3).
+#   * Mutating a captured list/dict element after creation is
+#     invisible inside; mutating it inside is invisible outside.
+#   * Sibling closures over the same variable do not share it.
+# `list_append` on a captured list is currently rejected at build
+# time. See docs/LANGUAGE_SPEC.md ("Closures and capture").
+
+fn add1(x: int) -> int { return x + 1; }
+fn add2(a: int, b: int) -> int { return a + b; }
+fn zero() -> int { return 7; }
+
+fn apply(f: any, x: int) -> int { return f(x); }
+
+fn id2<T>(x: T) -> T { return x; }
+fn wrap_any(x: any) -> any { return id2(x); }
+
+class Box {
+    var v: int = 5;
+    fn im(self, x: int) -> int { return self.v + x; }
+    fn get(self) -> int { return self.v; }
+}
+
+class Holder {
+    var v: int = 1;
+}
+
+fn make_counter() -> any {
+    var c = 0;
+    return fn() -> int { c = c + 1; return c; };
+}
+
+fn make_siblings() -> any {
+    var c = 0;
+    var inc = fn() -> int { c = c + 1; return c; };
+    var get = fn() -> int { return c; };
+    return [inc, get];
+}
+
+fn fact_outer() -> int {
+    fn fact(n: int) -> int {
+        if n <= 1 { return 1; }
+        return n * fact(n - 1);
+    }
+    return fact(6);
+}
+
+fn lambda_fact_outer() -> int {
+    var f = lambda n: 1 if n <= 1 else n * f(n - 1);
+    return f(5);
+}
+
+fn make_adder(a: int) -> any { return lambda b: a + b; }
+
+fn main() {
+    # .call on plain fn / fn var / lambda / fn-expr / bound method.
+    assert(add1.call(41) == 42);
+    assert(add2.call(20, 22) == 42);
+    assert(zero.call() == 7);
+    var f1 = add1;
+    assert(f1.call(41) == 42);
+    var g1 = lambda x: x * 3;
+    assert(g1.call(14) == 42);
+    var h1 = fn(x: int) -> int { return x - 1; };
+    assert(h1.call(43) == 42);
+    var box = Box();
+    var im = box.im;
+    assert(im.call(10) == 15);
+    assert(im(10) == 15);
+    var getm = box.get;
+    assert(getm.call() == 5);
+
+    # Nested lambda capturing an outer parameter (binary ops).
+    var addc = lambda a: lambda b: a + b;
+    assert(addc(10)(32) == 42);
+    var mulc = lambda a: lambda b: a * b;
+    assert(mulc(6)(7) == 42);
+    var subc = lambda a: lambda b: a - b;
+    assert(subc(50)(8) == 42);
+    var deep = lambda a: lambda b: lambda c: a + b * c;
+    assert(deep(1)(2)(3) == 7);
+    var word = lambda s: lambda t: s + t;
+    assert(word("ab")("cd") == "abcd");
+    assert(make_adder(100)(1) == 101);
+
+    # Capture into an `any` argument / typed-any fn-expression.
+    var base = 40;
+    assert(apply(lambda x: x + base, 2) == 42);
+    var anyfn: any = fn(x: any) -> any { return x + base; };
+    assert(anyfn(2) == 42);
+
+    # Self-recursion: nested fn, fn-expr variable, lambda.
+    assert(fact_outer() == 720);
+    var fib = fn(n: int) -> int { if n < 2 { return n; } return fib(n - 1) + fib(n - 2); };
+    assert(fib(10) == 55);
+    assert(lambda_fact_outer() == 120);
+
+    # Counter closure mutating its own captured slot.
+    var counter = make_counter();
+    assert(counter() == 1);
+    assert(counter() == 2);
+    assert(counter() == 3);
+
+    # Generic direct calls must link and run; generic with `any`.
+    assert(id2(42) == 42);
+    assert(id2("hi") == "hi");
+    assert(id2(id2(42)) == 42);
+    assert(wrap_any(42) == 42);
+    var xs: list<any> = [42];
+    assert(id2(xs[0]) == 42);
+    var lam = lambda x: id2(x) + 1;
+    assert(lam(41) == 42);
+
+    # Captured objects alias in both directions.
+    var holder = Holder();
+    var set_inside = fn() -> int { holder.v = 41; return holder.v; };
+    assert(set_inside() == 41);
+    assert(holder.v == 41);
+    var get_inside = fn() -> int { return holder.v; };
+    holder.v = 7;
+    assert(get_inside() == 7);
+
+    # --- Documented snapshot divergences (actual SWPL behavior) ---
+    # Outer scalar rebinding after creation is invisible inside.
+    var snap = 10;
+    var snapfn = lambda x: x + snap;
+    assert(snapfn(5) == 15);
+    snap = 1000;
+    assert(snapfn(5) == 15);
+
+    # Loop callbacks capture the value at creation (Python: 3/3/3).
+    var fs: list<any> = [];
+    var i = 0;
+    while i < 3 {
+        list_append(fs, fn() -> int { return i; });
+        i += 1;
+    }
+    assert(fs[0]() == 0);
+    assert(fs[1]() == 1);
+    assert(fs[2]() == 2);
+
+    # Captured list: outside element mutation invisible inside,
+    # inside element mutation invisible outside.
+    var lst = [1];
+    var listfn = lambda x: x + lst[0];
+    lst[0] = 41;
+    assert(listfn(1) == 2);
+    var lst2 = [1];
+    var setlist = fn() -> int { lst2[0] = 41; return lst2[0]; };
+    assert(setlist() == 41);
+    assert(lst2[0] == 1);
+
+    # Captured dict: inside insertion invisible outside.
+    var m = {"a": 1};
+    var mapfn = fn() -> int { m["b"] = 2; return len(m); };
+    assert(mapfn() == 2);
+    assert(len(m) == 1);
+
+    # Sibling closures do not share the captured variable.
+    var pair = make_siblings();
+    assert(pair[0]() == 1);
+    assert(pair[1]() == 0);
+
+    print("CLOSURES_OK");
+}

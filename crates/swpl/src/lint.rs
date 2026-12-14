@@ -27,7 +27,7 @@ fn expr(e: &Expr, used: &mut HashSet<String>) {
         Expr::Name(n) => {
             used.insert(n.clone());
         }
-        Expr::List(xs) => {
+        Expr::List(xs) | Expr::Tuple(xs) => {
             for x in xs {
                 expr(x, used);
             }
@@ -53,6 +53,7 @@ fn expr(e: &Expr, used: &mut HashSet<String>) {
             callee,
             args,
             kwargs,
+            type_args: _,
         } => {
             expr(callee, used);
             for a in args {
@@ -80,6 +81,11 @@ fn expr(e: &Expr, used: &mut HashSet<String>) {
             expr(then_expr, used);
             expr(condition, used);
             expr(else_expr, used);
+        }
+        Expr::ChainCompare { operands, .. } => {
+            for op in operands {
+                expr(op, used);
+            }
         }
         Expr::Literal(_) => {}
     }

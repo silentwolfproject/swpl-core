@@ -65,7 +65,7 @@ fn rename(old_path: str, new_path: str) -> bool {
 # `rename` already overwrites the destination atomically on POSIX, and the
 # name `replace` belongs to `strings.replace` in the flat module namespace.
 
-fn listdir(path: str) -> List<str> {
+fn listdir(path: str) -> list<str> {
     return os_listdir(path);
 }
 
@@ -159,7 +159,7 @@ fn makedirs(path: str) -> bool {
     if is_dir(path) {
         return true;
     }
-    var parts: List<str> = str_split(path, "/");
+    var parts: list<str> = str_split(path, "/");
     var current: str = "";
     var absolute: bool = str_starts_with(path, "/");
     var i: int = 0;
@@ -243,8 +243,8 @@ fn expanduser(raw: str) -> str {
     return raw;
 }
 
-fn _os_walk_into(root: str, acc: List<str>) -> void {
-    var names: List<str> = listdir(root);
+fn _os_walk_into(root: str, acc: list<str>) -> void {
+    var names: list<str> = listdir(root);
     var i: int = 0;
     while i < len(names) {
         var child: str = path_join(root, names[i]);
@@ -258,8 +258,8 @@ fn _os_walk_into(root: str, acc: List<str>) -> void {
 
 # Every entry under `root` (files and directories, depth-first, sorted
 # per directory by `listdir`); `root` itself is not included.
-fn walk_files(root: str) -> List<str> {
-    var acc: List<str> = [];
+fn walk_files(root: str) -> list<str> {
+    var acc: list<str> = [];
     if is_dir(root) {
         _os_walk_into(root, acc);
     }
@@ -270,7 +270,7 @@ fn rmtree(root: str) -> bool {
     if !is_dir(root) {
         return remove_path(root);
     }
-    var names: List<str> = listdir(root);
+    var names: list<str> = listdir(root);
     var i: int = 0;
     while i < len(names) {
         var child: str = path_join(root, names[i]);
@@ -350,16 +350,16 @@ fn access(path: str, mode: int = 0) -> bool {
     return path_exists(path);
 }
 
-fn urandom(n: int) -> List<int> {
+fn urandom(n: int) -> list<int> {
     if n < 0 { raise ValueError("urandom requires a non-negative length"); }
     return crypto_random_bytes(n);
 }
 
-fn scandir(path: str = ".") -> List<str> {
+fn scandir(path: str = ".") -> list<str> {
     return listdir(path);
 }
 
-fn walk(root: str) -> List<str> {
+fn walk(root: str) -> list<str> {
     return walk_files(root);
 }
 

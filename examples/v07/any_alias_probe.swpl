@@ -1,0 +1,15 @@
+# `Any` (capitalized) is the reserved alias of the dynamic type `any`:
+# list<Any>/dict<_, Any> accept heterogeneous values exactly like
+# list<any>. Naming a class or a generic parameter `Any` is rejected
+# at parse time (see the parser unit tests). Prints ANY_ALIAS_OK.
+fn main() {
+    let dump: list<Any> = [];
+    dump.append(1);
+    dump.append("x");
+    assert(len(dump) == 2);
+    let table: dict<str, Any> = {};
+    table.update({"k": 1, "s": "v"});
+    assert(table.get("k") == 1);
+    assert(table.get("s") == "v");
+    print("ANY_ALIAS_OK");
+}

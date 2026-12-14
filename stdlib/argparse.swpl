@@ -1,6 +1,6 @@
 # Command-line parsing, modeled on Python's `argparse` (subset).
 # Documented divergences:
-# - values are returned as Map<str, str> (SWPL typing); use
+# - values are returned as dict<str, str> (SWPL typing); use
 #   `ArgumentParser.get_int`/`get_float`/`get_bool` to convert;
 # - supported forms: --name value, --name=value, -x value, --flag;
 #   positionals are collected under "_positional" joined by spaces and
@@ -95,11 +95,11 @@ fn _arg_is_option(token: str) -> bool {
 
 class ArgumentParser {
     var prog: str;
-    var _names: List<str>;
-    var _types: List<str>;
-    var _defaults: List<str>;
-    var _required: List<bool>;
-    var _is_flag: List<bool>;
+    var _names: list<str>;
+    var _types: list<str>;
+    var _defaults: list<str>;
+    var _required: list<bool>;
+    var _is_flag: list<bool>;
 
     fn __init__(self, prog: str = "") {
         self.prog = prog;
@@ -140,16 +140,16 @@ class ArgumentParser {
         return out;
     }
 
-    fn parse_args(self, argv: List<str>) -> Map<str, str> {
-        var result: Map<str, str> = {};
+    fn parse_args(self, argv: list<str>) -> dict<str, str> {
+        var result: dict<str, str> = {};
         var i: int = 0;
         while i < len(self._names) {
             result[self._bare_name(self._names[i])] = self._defaults[i];
             i += 1;
         }
-        var positionals: List<str> = [];
+        var positionals: list<str> = [];
         var pos_index: int = 0;
-        var seen: Map<str, bool> = {};
+        var seen: dict<str, bool> = {};
         var idx: int = 0;
         while idx < len(argv) {
             var token: str = argv[idx];
@@ -216,15 +216,15 @@ class ArgumentParser {
         return name;
     }
 
-    fn get_int(self, values: Map<str, str>, name: str) -> int {
+    fn get_int(self, values: dict<str, str>, name: str) -> int {
         return _arg_parse_int(_arg_get(values, name));
     }
 
-    fn get_float(self, values: Map<str, str>, name: str) -> float {
+    fn get_float(self, values: dict<str, str>, name: str) -> float {
         return _arg_parse_float(_arg_get(values, name));
     }
 
-    fn get_bool(self, values: Map<str, str>, name: str) -> bool {
+    fn get_bool(self, values: dict<str, str>, name: str) -> bool {
         var v: str = str_lower(_arg_get(values, name));
         return v == "true" or v == "1" or v == "yes";
     }
@@ -244,7 +244,7 @@ fn _arg_long_of(token: str) -> str {
     return token;
 }
 
-fn _arg_get(values: Map<str, str>, name: str) -> str {
+fn _arg_get(values: dict<str, str>, name: str) -> str {
     if map_contains_str(values, name) { return values[name]; }
     return "";
 }

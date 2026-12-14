@@ -8,10 +8,32 @@ Until 1.0, minor releases may contain breaking changes to the language and
 standard-library surface; patch releases contain fixes and compatible
 additions.
 
-## [Unreleased]
+## [0.2.0] - 2026-12-15
 
-Post-0.1.0 hardening pass (to be included in the next tagged release;
-`v0.1.0` remains as originally published).
+### Added
+- **Canonical lowercase collection types**: `list<T>`, `dict<K,V>`, `set<T>`, `tuple<...>` now canonical; legacy `List`/`Map`/`Set`/`Tuple` still accepted as aliases. Bracket generics (`list[int]`, `dict[str, int]`, `list[dict[str, int]]`) fully supported in type positions. Exports from `collections` module updated.
+- **`datetime` stdlib module** with CPython-compliant `tzinfo`, `timezone`, `time`, `datetime` classes. Pinned by `stdlib_datetime_probe.swpl`.
+- **py2swpl.py converter enhancements**: async/await, decorators, property setters, nested functions, *args/**kwargs, f-strings, yield, chained comparisons, exception handling, generic classes, type hints (Callable, Awaitable, Union, Optional). 10/12 complex patterns verified.
+- **GitHub Actions CI/CD pipeline** (`.github/workflows/ci.yml`) with matrix tests.
+- **Dockerfile** for containerized builds.
+- **INTEROP.md** cross-language communication guide (Python, C, Rust, JS, Go, Java, C#, Swift).
+
+### Changed
+- **All 122 stdlib modules** migrated to canonical lowercase types (`list<int>`, `dict<str, int>`, etc.).
+- **All 96 v07 examples** updated to latest syntax (bracket generics, canonical types).
+- **Runtime**: Added `pthread.h` include for `-Werror` compliance.
+- **Chained comparisons** now use `ChainCompare` AST node with once-evaluation semantics.
+
+### Fixed
+- Stack overflow in `and`/`or` spine flattening and iterative else-if parsing.
+- py2swpl.py: await in comprehensions, async generators, async context managers, property setters, decorator arguments.
+- Import filtering for Python-only modules (typing, asyncio, tkinter, etc.).
+
+### Removed
+- Third-party library probes (requests, flask, selenium) - moved to separate repos.
+- Ambiguous/broken examples in v07 folder.
+
+## [Unreleased]
 
 ### Added
 
@@ -36,6 +58,19 @@ Post-0.1.0 hardening pass (to be included in the next tagged release;
   Pinned byte-for-byte against CPython by
   `examples/v07/stdlib_base64_probe.swpl`, wired into
   `scripts/smoke.sh`, `scripts/check-all.sh`, and matrix Level 12.
+- **Canonical Python collection type spellings:** `list`/`dict` are accepted
+  beside legacy `List`/`Map` in bare and generic positions, bracket generics
+  work in type positions and declarations (`list[int]`, `dict[str, int]`,
+  `list[dict[str, int]]`, `class Box[T]`, `fn identity[T]`), and the
+  lowercase names can be imported from `collections` as type aliases
+  (`from collections import list as L`, `from collections import dict as D`).
+  Pinned by `examples/v07/python_type_alias_probe.swpl`, wired into
+  `scripts/check-all.sh` (check + build + run-binary).
+- **`datetime` tzinfo/time class surface:** `tzinfo` base methods raise
+  `NotImplementedError` like CPython when installed on `time`/`datetime`,
+  `timezone.fromutc` enforces the same-tzinfo rule, and `time`/`datetime`
+  repr/offset/dst/tzname behavior is pinned by
+  `examples/v07/stdlib_datetime_probe.swpl`.
 - **Small-to-large foundation matrix completed (TODO section B)**
   (`scripts/test-small-to-large.sh` Levels 5–12): lexer forms and
   rejects (hex/underscore/overflow literals, `//` comments, line:col
@@ -44,8 +79,8 @@ Post-0.1.0 hardening pass (to be included in the next tagged release;
   definite assignment), globals (initializer order, runtime
   `NameError` guards, imported aliases), expression values incl.
   identity list equality, classes (inheritance, statics, properties,
-  abstract, generic functions; generic-class specialization pinned as
-  a known gap), control-flow edges (nested break/continue, `finally`
+  abstract, generic functions; generic-class specialization has since
+  been completed — see Fixed below), control-flow edges (nested break/continue, `finally`
   on break/continue/return), and a stdlib smoke level that checks
   every `stdlib/*.swpl` and runs the permanent runtime probes.
 - **Performance gate**: `scripts/check-all.sh` now runs a
@@ -110,12 +145,139 @@ Post-0.1.0 hardening pass (to be included in the next tagged release;
 
 ### Fixed
 
+- **Assignment targets may traverse a call result:** `b.get()[0] = 9`,
+  `b.get()[0] += 9`, `make_holder().v = 1`, and tuple targets such as
+  `b.get()[0], x = 9, 5` now parse and lower instead of failing with
+  "cannot assign to a call result"; assigning directly to a call result
+  (`make() = 2`) is still rejected in all modes. This also repairs the
+  existing Typed-HIR unit expectation and matrix case 31l.
+- **Small-to-large matrix expectations aligned with supported forms:**
+  slices, chained comparisons (values), dynamic-`any` member/method access,
+  collections of functions, and calling a function stored in `any` are run
+  cases with run/build parity; scalar-`any` member access is a runtime
+  `TypeError` case. The chained-comparison middle-operand double-evaluation
+  limitation for side-effecting operands is documented in
+  `docs/LANGUAGE_SPEC.md` and tracked in `TODO.local.md`.
 - CI (`cargo test` on fresh clones): the Typed-HIR lowering inventory
   test now skips examples whose imports are companion libraries that
   are not checked out next to the tree (fresh clone / CI), while
   remaining strict wherever the libraries are present.
+- **Generic calls with `any` arguments no longer unbox with the wrong
+  tag.** Direct-call conversion kept the placeholder `T` signature after
+  rewriting to a specialization symbol, so `any` arguments were unboxed
+  as objects (tag 6) instead of `any`; the concrete specialization
+  signature is now substituted for both plain and generic-method calls.
+  Pinned by `examples/v07/closures.swpl` and `closure_call_regression_tests`.
+- **Windows interactive spawned processes implemented.**
+  `os_spawn_argv` plus `os_process_read_line`/`write`/`wait`/`kill` now
+  use `CreateProcess` with inheritable stdin/stdout pipes (stderr
+  inherited), mirroring the POSIX fork/execvp semantics, instead of
+  raising stubs. Cross-compile-checked with MinGW; a hosted Windows
+  runtime smoke is still outstanding.
+- **DEFLATE / `ZIP_DEFLATED` interop verified both ways against
+  CPython** (levels 0/1/6/9, zlib-wrapped and raw, empty through
+  >32 KiB-window and incompressible data), pinned permanently by
+  `scripts/test_zlib_zip_interop.py` in `check-all.sh`.
+- **Closure capture semantics documented honestly.** Captured scalars
+  and Lists/Maps are creation-time snapshots (outer rebinding/mutation
+  invisible inside, inner mutation invisible outside, siblings do not
+  share, loop closures bind early); captured objects alias both ways.
+  `docs/LANGUAGE_SPEC.md` ("Closures and capture") and
+  `examples/v07/closures.swpl` pin the actual behavior; full Python
+  cell semantics remain an open item, not a claim.
+- **Termux (`install.sh`): `swpl` installed as a plain PATH command.**
+  The v0.1.0 installer always targeted `~/.local/bin`, which is not on
+  Termux's `PATH` (and not a place Android reliably executes from), so
+  `swpl` reported "No command swpl found" while `python3` in
+  `$PREFIX/bin` worked. The installer now defaults to Termux's
+  `$PREFIX` — derived robustly even when `$PREFIX`/`TERMUX_VERSION`
+  are unset or `HOME` has a trailing slash — prints a final
+  `swpl is ready: …` proof from the inherited `PATH`, and removes the
+  verified stale `~/.local/bin/swpl` left by v0.1.0 installs so it
+  cannot shadow the new binary. `packaging/android/TERMUX_INSTALL.md`
+  manual steps now copy into `$PREFIX` as well. Regression-pinned in
+  `scripts/test-installer.py` (real-Termux `PATH`, HOME-only and
+  trailing-slash derivation, stale-upgrade cleanup).
 
 ### Fixed
+
+- **Production-hardening sweep (check/build/run parity audit, 67/67 cases):**
+  - *GC corruption on exception unwind:* temporary GC root frames pushed for
+    collection literals/call arguments were not popped when an exception
+    unwound through them, corrupting the GC root stack (abort) — e.g.
+    `[a, a % b]` with `b == 0` inside `try`. All temp frames (including
+    `for`-iterator frames, deduplicated) are now popped in unwind order on
+    both handler and return paths; regression-pinned in
+    `examples/v07/gc_root_regressions.swpl` and matrix `hir_*` cases.
+  - *Exception ordering:* a pending exception raised inside a call/binary/
+    index/member/await/list/map subexpression now unwinds before the outer
+    expression consumes its placeholder value, so side effects of the outer
+    form no longer run first (`print(1 % 0)` raises instead of printing `0`).
+  - *Parser generics vs `>=`:* `List<int> = value` (and nested/`>>=`
+    outermost-close forms) — the lexer-merged `>=` token is split back into
+    `>` + `=` inside generic type arguments.
+  - *Scalar optionals rejected consistently:* `int?`/`str?` (including
+    ternary-with-`None` inference) previously passed `check` and failed in
+    native lowering; they are now rejected in Typed-HIR lowering — the stage
+    all modes run — with a remedy (`any`, or `Class?`). `C?`, `List<T>?`,
+    and `any = None` are unaffected.
+  - *Builtin names reserved for user functions:* defining a top-level user
+    `fn len(...)`/`fn print(...)`/`fn abs(...)` previously passed `check`
+    against the user signature while `run` silently called the builtin.
+    The definition is now rejected identically in all modes with a rename
+    hint (stdlib implementation modules exempt; methods unaffected; a
+    variable holding a function value still shadows locally).
+  - *Negative indexing clarified:* Python semantics (`xs[-1]`, `s[-1]`,
+    `xs[-1] = v` all work; still-out-of-range raises `IndexError`) were
+    already implemented for lists/strings; the stale matrix expectation is
+    corrected and the rule is documented in `docs/LANGUAGE_SPEC.md`
+    (together with identity collection equality and the scalar-optional
+    restriction).
+  - *Diagnostics casing:* typed-HIR type names in errors now use the
+    user-facing lowercase spellings (`float`, not the `Debug` form `Float`).
+  - *Gate robustness:* stdlib probes are self-contained (own
+    `tempfile.mkdtemp()` directories instead of files created by other
+    probes under a shared temp path), and the bench gate in
+    `scripts/check-all.sh` uses best-of-5 runs so host timing noise cannot
+    flip a passing case below the 1.0x floor.
+  - *Generic instance methods return concrete types:* a generic method
+    call such as `Box().echo("hi")`/`echo(1.5)`/`echo(true)` previously
+    passed `check` with the result inferred as `any`, so the value came
+    back wrong (or the typed assignment was rejected) at run/build.
+    Generic methods are now registered for inference like generic
+    functions, the semantic checker substitutes the call's type
+    arguments into the result (`var r = box.echo(item); r.v()` types
+    `r` as `item`'s class), and discovery/codegen handle inherited
+    methods (`Sub().echo(x)` where `echo` is declared on a base class,
+    keyed by the receiver class `Sub::echo`), unbound calls
+    (`Box.echo(item, x)`), `self`-calls, generic methods returning
+    `List`/`Map`/class values, and generic methods on generic classes.
+    Calls whose type parameters cannot be inferred (`box.get()` with
+    no argument to infer from) are rejected identically in all modes.
+    Unannotated top-level `var s = Box()` globals now also infer their
+    type from the initializer, matching local inference. Regression-
+    pinned by unit tests (`generic_method_call_inference_*`,
+    `inherited_generic_method_*`, `unbound_generic_method_*`,
+    `generic_method_on_annotated_generic_class_*`,
+    `generic_method_result_substitutes_*`,
+    `unannotated_top_level_var_*`) and 18-case probe verification
+    across `check`/`run`/`build`. The same fix covers annotated
+    generic-class receivers (`var b: Box<int> = ...; b.echo(x)`) and
+    generic methods declared on generic classes, which previously
+    passed `check` with 0 discovered instances and failed at
+    run/build with "class 'Box' has no method 'echo'";
+    `examples/v07/generic_library_e2e.swpl` pins the library-style
+    combination end-to-end (check/run/build agree).
+- **Complex-program proof:** `examples/v07/production_e2e.swpl` exercises
+  generic classes, polymorphic dispatch, recursive data, per-line exception
+  recovery (including an exception raised inside a list literal), sorting/
+  grouping, and a file round-trip; verified via `check`, `run`, and
+  `build` + execution (`PRODUCTION_E2E_OK`). `bash scripts/check-all.sh`
+  is green end-to-end for this pass. Remaining pre-1.0 limitations (bound-
+  method values, dynamic `any` element access support, stdlib parity tails,
+  Windows spawned-process pipes, on-device Termux verification of the next
+  release artifact) stay tracked in `docs/ROADMAP.md`/`TODO.local.md` and
+  are not claimed as done.
 
 - **Silent-drop bug fixed at every layer.** Executable statements at
   top level (outside `fn main()`) used to be type-checked and then
@@ -138,6 +300,43 @@ Post-0.1.0 hardening pass (to be included in the next tagged release;
   runtime intrinsic from their own bodies — a general user-first rule
   made those wrappers recursive (stack-overflow segfault), which the
   namespace probe now guards against.
+- **Generic classes end-to-end.** `Box(42)` infers `Box<int>`, explicit
+  `Box<int>(42)`, annotated `var b: Box<int>`, multi-parameter classes,
+  and parameterized bases (`class Child(Base<int>)`, inherited
+  constructors included) all check, build, and run. Runtime uses one
+  erased implementation per class; type substitution is enforced by
+  the semantic checker, so misuse (constructor argument types, inferred
+  mismatch, member/parameter types, type-argument arity) is rejected
+  identically by `check`, `build`, and `run`. Matrix cases 31b–31d.
+- **Check/build/run parity restored for dynamic-typed forms.** Forms
+  that previously passed `check` but died generically in `build`
+  ("without direct native lowering") are now either supported or
+  rejected during Typed-HIR lowering — the stage all three modes run —
+  with bind-first remedies: indexing/iterating/members/calls on `any`
+  and erased generic payloads, `any` or non-`int`/`str` map keys
+  (including generic-template instantiations, validated at
+  specialization, which `check` also runs), raw function printing,
+  calls through indexes or `any` callees, and compound assignment on
+  statically-unknown targets. Supported instead: storing function
+  values in annotated `List<any>`/`Map<str, any>` (values widen at
+  store/assign/call boundaries), `while`/`if` conditions over `any`
+  (now lowered through the runtime tag dispatch — they previously
+  compared the boxed pointer, so `while` on `any` never terminated),
+  and `for` over binary-expression iterables such as `"ab" + "cd"`.
+  Caveats: payloads of generic `get()` calls must be bound to a typed
+  variable before indexing/iterating; an unannotated empty map
+  (`var m = {}`) is rejected — annotate `Map<str, ...>` etc.
+  Regression-pinned by unit tests and matrix cases 31e–31i plus the
+  `hir_*` reject cases.
+- **Inferred class-field initializers read back correctly.**
+  `var cached = f()` (or `var cached: any = f()`) recorded the inferred
+  type in the storage layout but kept `any` in the declared-field
+  snapshot used for member reads, so reading the field in a comparison
+  crashed with "expected a tagged dynamic value"
+  (`examples/v07/typed_field_init.swpl`; matrix 31i). The declared
+  snapshot is now refreshed after initializer inference. The
+  diagnostic span heuristic likewise prefers the compound-write site
+  for augmented-assignment errors instead of an earlier read.
 
 ### Changed
 

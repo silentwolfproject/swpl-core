@@ -67,13 +67,13 @@ class ShutDown(Exception) {
 # --- Queue (FIFO, int) ---
 
 class Queue {
-    var items: List<int>;
+    var items: list<int>;
     var maxsize: int;
     var unfinished: int;
     var done_count: int;
 
     fn __init__(self, maxsize: int = 0) {
-        var empty: List<int> = [];
+        var empty: list<int> = [];
         self.items = empty;
         self.maxsize = maxsize;
         self.unfinished = 0;
@@ -136,13 +136,13 @@ class Queue {
 }
 
 class StrQueue {
-    var items: List<str>;
+    var items: list<str>;
     var maxsize: int;
     var unfinished: int;
     var done_count: int;
 
     fn __init__(self, maxsize: int = 0) {
-        var empty: List<str> = [];
+        var empty: list<str> = [];
         self.items = empty;
         self.maxsize = maxsize;
         self.unfinished = 0;
@@ -205,13 +205,13 @@ class StrQueue {
 }
 
 class AnyQueue {
-    var items: List<any>;
+    var items: list<any>;
     var maxsize: int;
     var unfinished: int;
     var done_count: int;
 
     fn __init__(self, maxsize: int = 0) {
-        var empty: List<any> = [];
+        var empty: list<any> = [];
         self.items = empty;
         self.maxsize = maxsize;
         self.unfinished = 0;
@@ -276,10 +276,10 @@ class AnyQueue {
 # --- SimpleQueue (unbounded, no task tracking in CPython) ---
 
 class SimpleQueue {
-    var items: List<int>;
+    var items: list<int>;
 
     fn __init__(self) {
-        var empty: List<int> = [];
+        var empty: list<int> = [];
         self.items = empty;
     }
 
@@ -319,10 +319,10 @@ class SimpleQueue {
 }
 
 class StrSimpleQueue {
-    var items: List<str>;
+    var items: list<str>;
 
     fn __init__(self) {
-        var empty: List<str> = [];
+        var empty: list<str> = [];
         self.items = empty;
     }
 
@@ -364,12 +364,12 @@ class StrSimpleQueue {
 # --- LifoQueue (stack) ---
 
 class LifoQueue {
-    var items: List<int>;
+    var items: list<int>;
     var maxsize: int;
     var unfinished: int;
 
     fn __init__(self, maxsize: int = 0) {
-        var empty: List<int> = [];
+        var empty: list<int> = [];
         self.items = empty;
         self.maxsize = maxsize;
         self.unfinished = 0;
@@ -423,12 +423,12 @@ class LifoQueue {
 }
 
 class StrLifoQueue {
-    var items: List<str>;
+    var items: list<str>;
     var maxsize: int;
     var unfinished: int;
 
     fn __init__(self, maxsize: int = 0) {
-        var empty: List<str> = [];
+        var empty: list<str> = [];
         self.items = empty;
         self.maxsize = maxsize;
         self.unfinished = 0;
@@ -486,34 +486,34 @@ class StrLifoQueue {
 # mirroring CPython's (priority, count, task) heap entries.
 
 class PriorityQueue {
-    var rows: List<List<int> >;
+    var rows: list<list<int> >;
     var maxsize: int;
     var unfinished: int;
     var seq: int;
 
     fn __init__(self, maxsize: int = 0) {
-        var empty: List<List<int> > = [];
+        var empty: list<list<int> > = [];
         self.rows = empty;
         self.maxsize = maxsize;
         self.unfinished = 0;
         self.seq = 0;
     }
 
-    fn _less(self, a: List<int>, b: List<int>) -> bool {
+    fn _less(self, a: list<int>, b: list<int>) -> bool {
         if a[0] != b[0] {
             return a[0] < b[0];
         }
         return a[1] < b[1];
     }
 
-    fn _push_row(self, row: List<int>) {
+    fn _push_row(self, row: list<int>) {
         list_append(self.rows, row);
         var cur: int = len(self.rows) - 1;
         var moving: bool = true;
         while moving && cur > 0 {
             var parent: int = (cur - 1) // 2;
             if self._less(self.rows[cur], self.rows[parent]) {
-                var tmp: List<int> = self.rows[cur];
+                var tmp: list<int> = self.rows[cur];
                 self.rows[cur] = self.rows[parent];
                 self.rows[parent] = tmp;
                 cur = parent;
@@ -523,9 +523,9 @@ class PriorityQueue {
         }
     }
 
-    fn _pop_row(self) -> List<int> {
-        var top: List<int> = self.rows[0];
-        var last: List<int> = list_pop(self.rows);
+    fn _pop_row(self) -> list<int> {
+        var top: list<int> = self.rows[0];
+        var last: list<int> = list_pop(self.rows);
         if len(self.rows) > 0 {
             self.rows[0] = last;
             var cur: int = 0;
@@ -540,7 +540,7 @@ class PriorityQueue {
                         child = right;
                     }
                     if self._less(self.rows[child], self.rows[cur]) {
-                        var tmp: List<int> = self.rows[cur];
+                        var tmp: list<int> = self.rows[cur];
                         self.rows[cur] = self.rows[child];
                         self.rows[child] = tmp;
                         cur = child;
@@ -561,7 +561,7 @@ class PriorityQueue {
         if self.maxsize > 0 && len(self.rows) >= self.maxsize {
             raise Full();
         }
-        var row: List<int> = [priority, self.seq, value];
+        var row: list<int> = [priority, self.seq, value];
         self.seq += 1;
         self._push_row(row);
         self.unfinished += 1;
@@ -579,11 +579,11 @@ class PriorityQueue {
         if len(self.rows) == 0 {
             raise Empty();
         }
-        var row: List<int> = self._pop_row();
+        var row: list<int> = self._pop_row();
         return row[2];
     }
 
-    fn get_pair(self) -> List<int> {
+    fn get_pair(self) -> list<int> {
         if len(self.rows) == 0 {
             raise Empty();
         }

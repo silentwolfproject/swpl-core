@@ -106,19 +106,19 @@ class Decimal {
         }
     }
 
-    fn _aligned(self, other: Decimal) -> List<int> {
+    fn _aligned(self, other: Decimal) -> list<int> {
         var target: int = self.scale;
         if other.scale > target {
             target = other.scale;
         }
         var a: int = self.digits * _decimal_pow10(target - self.scale);
         var b: int = other.digits * _decimal_pow10(target - other.scale);
-        var pair: List<int> = [a, b];
+        var pair: list<int> = [a, b];
         return pair;
     }
 
     fn add(self, other: Decimal) -> Decimal {
-        var pair: List<int> = self._aligned(other);
+        var pair: list<int> = self._aligned(other);
         var target: int = self.scale;
         if other.scale > target {
             target = other.scale;
@@ -127,7 +127,7 @@ class Decimal {
     }
 
     fn sub(self, other: Decimal) -> Decimal {
-        var pair: List<int> = self._aligned(other);
+        var pair: list<int> = self._aligned(other);
         var target: int = self.scale;
         if other.scale > target {
             target = other.scale;
@@ -167,7 +167,7 @@ class Decimal {
     }
 
     fn compare(self, other: Decimal) -> int {
-        var pair: List<int> = self._aligned(other);
+        var pair: list<int> = self._aligned(other);
         if pair[0] < pair[1] {
             return -1;
         }

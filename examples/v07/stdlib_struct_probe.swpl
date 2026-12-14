@@ -1,6 +1,6 @@
 from struct import struct_pack_ints, struct_pack_floats, struct_pack_str, struct_unpack_ints, struct_unpack_floats, struct_calcsize
 
-fn bytes_eq(a: List<int>, b: List<int>) -> bool {
+fn bytes_eq(a: list<int>, b: list<int>) -> bool {
     if len(a) != len(b) {
         return false;
     }
@@ -14,11 +14,11 @@ fn bytes_eq(a: List<int>, b: List<int>) -> bool {
     return true;
 }
 
-fn ints_eq(a: List<int>, b: List<int>) -> bool {
+fn ints_eq(a: list<int>, b: list<int>) -> bool {
     return bytes_eq(a, b);
 }
 
-fn floats_close(a: List<float>, b: List<float>) -> bool {
+fn floats_close(a: list<float>, b: list<float>) -> bool {
     if len(a) != len(b) {
         return false;
     }
@@ -122,14 +122,14 @@ fn main() {
     # error cases
     var raised_value: bool = false;
     try {
-        var bad_range: List<int> = struct_pack_ints("<B", [-1]);
+        var bad_range: list<int> = struct_pack_ints("<B", [-1]);
     } except ValueError as err {
         raised_value = true;
     }
     assert(raised_value);
     raised_value = false;
     try {
-        var bad_count: List<int> = struct_pack_ints("<2i", [1]);
+        var bad_count: list<int> = struct_pack_ints("<2i", [1]);
     } except ValueError as err2 {
         raised_value = true;
     }
@@ -143,14 +143,14 @@ fn main() {
     assert(raised_value);
     raised_value = false;
     try {
-        var bad_len: List<int> = struct_unpack_ints("<i", [1, 2]);
+        var bad_len: list<int> = struct_unpack_ints("<i", [1, 2]);
     } except ValueError as err4 {
         raised_value = true;
     }
     assert(raised_value);
     var raised_overflow: bool = false;
     try {
-        var too_big: List<int> = struct_pack_floats("<f", [1e39]);
+        var too_big: list<int> = struct_pack_floats("<f", [1e39]);
     } except OverflowError as err5 {
         raised_overflow = true;
     }

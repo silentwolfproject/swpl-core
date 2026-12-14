@@ -45,13 +45,13 @@ class EnumValue {
 
 class Enum {
     var enum_name: str;
-    var member_names: List<str>;
-    var member_values: List<int>;
+    var member_names: list<str>;
+    var member_values: list<int>;
 
-    fn __init__(self, enum_name: str, names: List<str>, start: int = 1) {
+    fn __init__(self, enum_name: str, names: list<str>, start: int = 1) {
         self.enum_name = enum_name;
-        var copied_names: List<str> = [];
-        var copied_values: List<int> = [];
+        var copied_names: list<str> = [];
+        var copied_values: list<int> = [];
         var i: int = 0;
         while i < len(names) {
             list_append(copied_names, names[i]);
@@ -100,8 +100,8 @@ class Enum {
         return self._index_of(name) >= 0;
     }
 
-    fn names(self) -> List<str> {
-        var result: List<str> = [];
+    fn names(self) -> list<str> {
+        var result: list<str> = [];
         var i: int = 0;
         while i < len(self.member_names) {
             list_append(result, self.member_names[i]);
@@ -110,8 +110,8 @@ class Enum {
         return result;
     }
 
-    fn values(self) -> List<int> {
-        var result: List<int> = [];
+    fn values(self) -> list<int> {
+        var result: list<int> = [];
         var i: int = 0;
         while i < len(self.member_values) {
             list_append(result, self.member_values[i]);
@@ -120,8 +120,8 @@ class Enum {
         return result;
     }
 
-    fn members(self) -> List<EnumValue> {
-        var result: List<EnumValue> = [];
+    fn members(self) -> list<EnumValue> {
+        var result: list<EnumValue> = [];
         var i: int = 0;
         while i < len(self.member_names) {
             list_append(result, EnumValue(self.enum_name, self.member_names[i], self.member_values[i]));
@@ -149,7 +149,7 @@ fn this_enum_missing(enum_name: str, member_name: str) -> str {
 
 # make_enum resolves auto() (-1) values sequentially from `start`,
 # like enum.auto() in a class body.
-fn make_enum(enum_name: str, names: List<str>, values: List<int>, start: int = 1) -> Enum {
+fn make_enum(enum_name: str, names: list<str>, values: list<int>, start: int = 1) -> Enum {
     var result: Enum = Enum(enum_name, names, start);
     var next_value: int = start;
     var i: int = 0;
@@ -166,19 +166,19 @@ fn make_enum(enum_name: str, names: List<str>, values: List<int>, start: int = 1
     return result;
 }
 
-fn enum_from_names(enum_name: str, names: List<str>) -> Enum {
+fn enum_from_names(enum_name: str, names: list<str>) -> Enum {
     return Enum(enum_name, names);
 }
 
 class IntEnum {
     var enum_name: str;
-    var member_names: List<str>;
-    var member_values: List<int>;
+    var member_names: list<str>;
+    var member_values: list<int>;
 
-    fn __init__(self, enum_name: str, names: List<str>, start: int = 1) {
+    fn __init__(self, enum_name: str, names: list<str>, start: int = 1) {
         self.enum_name = enum_name;
-        var copied_names: List<str> = [];
-        var copied_values: List<int> = [];
+        var copied_names: list<str> = [];
+        var copied_values: list<int> = [];
         var i: int = 0;
         while i < len(names) {
             list_append(copied_names, names[i]);
@@ -227,8 +227,8 @@ class IntEnum {
         return self._index_of(name) >= 0;
     }
 
-    fn names(self) -> List<str> {
-        var result: List<str> = [];
+    fn names(self) -> list<str> {
+        var result: list<str> = [];
         var i: int = 0;
         while i < len(self.member_names) {
             list_append(result, self.member_names[i]);
@@ -237,8 +237,8 @@ class IntEnum {
         return result;
     }
 
-    fn values(self) -> List<int> {
-        var result: List<int> = [];
+    fn values(self) -> list<int> {
+        var result: list<int> = [];
         var i: int = 0;
         while i < len(self.member_values) {
             list_append(result, self.member_values[i]);
@@ -254,13 +254,13 @@ class IntEnum {
 
 class Flag {
     var enum_name: str;
-    var member_names: List<str>;
-    var member_values: List<int>;
+    var member_names: list<str>;
+    var member_values: list<int>;
 
-    fn __init__(self, enum_name: str, names: List<str>) {
+    fn __init__(self, enum_name: str, names: list<str>) {
         self.enum_name = enum_name;
-        var copied_names: List<str> = [];
-        var copied_values: List<int> = [];
+        var copied_names: list<str> = [];
+        var copied_values: list<int> = [];
         var bit: int = 1;
         var i: int = 0;
         while i < len(names) {
@@ -296,7 +296,7 @@ class Flag {
         return self.member(name).value;
     }
 
-    fn combine(self, names: List<str>) -> int {
+    fn combine(self, names: list<str>) -> int {
         var mask: int = 0;
         var i: int = 0;
         while i < len(names) {
@@ -306,8 +306,8 @@ class Flag {
         return mask;
     }
 
-    fn decompose(self, mask: int) -> List<str> {
-        var result: List<str> = [];
+    fn decompose(self, mask: int) -> list<str> {
+        var result: list<str> = [];
         var i: int = 0;
         while i < len(self.member_names) {
             var bit: int = self.member_values[i];
@@ -323,8 +323,8 @@ class Flag {
         return self._index_of(name) >= 0;
     }
 
-    fn names(self) -> List<str> {
-        var result: List<str> = [];
+    fn names(self) -> list<str> {
+        var result: list<str> = [];
         var i: int = 0;
         while i < len(self.member_names) {
             list_append(result, self.member_names[i]);

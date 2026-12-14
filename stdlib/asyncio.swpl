@@ -143,7 +143,7 @@ fn _asyncio_step_one(task: Task) -> bool {
     }
 }
 
-fn all_done(tasks: List<Task>) -> bool {
+fn all_done(tasks: list<Task>) -> bool {
     var i: int = 0;
     while i < len(tasks) {
         if !tasks[i].done {
@@ -154,7 +154,7 @@ fn all_done(tasks: List<Task>) -> bool {
     return true;
 }
 
-fn failed_count(tasks: List<Task>) -> int {
+fn failed_count(tasks: list<Task>) -> int {
     var count: int = 0;
     var i: int = 0;
     while i < len(tasks) {
@@ -166,7 +166,7 @@ fn failed_count(tasks: List<Task>) -> int {
     return count;
 }
 
-fn completed_count(tasks: List<Task>) -> int {
+fn completed_count(tasks: list<Task>) -> int {
     var count: int = 0;
     var i: int = 0;
     while i < len(tasks) {
@@ -180,7 +180,7 @@ fn completed_count(tasks: List<Task>) -> int {
 
 # Run one round-robin pass over the tasks that are not done yet.
 # Returns how many tasks are still unfinished after the pass.
-fn poll_once(tasks: List<Task>) -> int {
+fn poll_once(tasks: list<Task>) -> int {
     var remaining: int = 0;
     var i: int = 0;
     while i < len(tasks) {
@@ -199,7 +199,7 @@ fn poll_once(tasks: List<Task>) -> int {
 
 # Drive every task to completion, polling in round-robin. Returns the
 # number of tasks that failed (inspect `task.error` for the message).
-fn run_all(tasks: List<Task>) -> int {
+fn run_all(tasks: list<Task>) -> int {
     while !all_done(tasks) {
         poll_once(tasks);
     }

@@ -1,5 +1,5 @@
-# Probe for stdlib/glob.swpl. Creates a small fixture tree under
-# /tmp/opencode/swpl-globtest, asserts CPython-3.14-matching
+# Probe for stdlib/glob.swpl. Creates a small fixture tree under a
+# fresh tempfile.mkdtemp() directory, asserts CPython-3.14-matching
 # `glob.glob` results (sorted, dotfiles excluded unless the
 # pattern component starts with `.`), then cleans the tree up.
 # `glob_escape` is the prefixed spelling of CPython's
@@ -7,8 +7,9 @@
 # namespace). `os_mkdir`/`write_text`/`remove_file`/`os_rmdir`
 # are runtime builtins, used directly.
 from glob import glob, iglob, glob_escape
+from tempfile import mkdtemp
 
-fn list_str_eq(a: List<str>, b: List<str>) -> bool {
+fn list_str_eq(a: list<str>, b: list<str>) -> bool {
     if len(a) != len(b) {
         return false;
     }
@@ -33,7 +34,7 @@ fn cleanup(root: str) -> void {
 }
 
 fn main() {
-    var root: str = "/tmp/opencode/swpl-globtest";
+    var root: str = mkdtemp("swplglob") + "/swpl-globtest";
     cleanup(root);
     os_mkdir(root);
     os_mkdir(root + "/sub");

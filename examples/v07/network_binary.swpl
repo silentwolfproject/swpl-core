@@ -8,7 +8,7 @@ fn main() -> int {
     assert(client.set_timeout(1000, 1000));
     assert(accepted.set_timeout(1000, 1000));
     assert(client.send_bytes(payload) == 4);
-    let received: List<int> = accepted.recv_bytes(16);
+    let received: list<int> = accepted.recv_bytes(16);
     assert(len(received) == 4);
     assert(received[0] == 0 && received[1] == 255 && received[2] == 128 && received[3] == 42);
     assert(accepted.close());
@@ -18,13 +18,13 @@ fn main() -> int {
     let udp_server = bind_udp("127.0.0.1", 0);
     let udp_client = bind_udp("127.0.0.1", 0);
     assert(udp_client.send_to("127.0.0.1", udp_server.local_port(), payload) == 4);
-    let datagram: List<int> = udp_server.recv_from(32);
+    let datagram: list<int> = udp_server.recv_from(32);
     assert(len(datagram) == 4);
     assert(datagram[0] == 0 && datagram[1] == 255 && datagram[2] == 128 && datagram[3] == 42);
     assert(udp_server.peer_host() == "127.0.0.1");
     assert(udp_server.peer_port() == udp_client.local_port());
     assert(udp_server.send_to(udp_server.peer_host(), udp_server.peer_port(), datagram) == 4);
-    let response: List<int> = udp_client.recv_from(32);
+    let response: list<int> = udp_client.recv_from(32);
     assert(len(response) == 4);
     assert(response[0] == 0 && response[1] == 255 && response[2] == 128 && response[3] == 42);
     assert(udp_server.close());

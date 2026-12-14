@@ -4,7 +4,7 @@
 #
 # Adaptation rules (the stdlib-wide convention):
 # - `kwlist()` mirrors Python's `keyword.kwlist`: a fresh
-#   `List<str>` on every call, sorted the way CPython sorts its
+#   `list<str>` on every call, sorted the way CPython sorts its
 #   list (capitalised words first, then alphabetical).
 # - `is_keyword(word)` mirrors `keyword.iskeyword`.
 # - `soft_kwlist()` mirrors `keyword.softkwlist`. SWPL's lexer
@@ -26,8 +26,8 @@
 # - The `f`/`r` string prefixes are lexer-contextual, not
 #   keywords, so they are not listed.
 
-fn kwlist() -> List<str> {
-    var result: List<str> = [
+fn kwlist() -> list<str> {
+    var result: list<str> = [
         "False", "None", "True",
         "and", "as", "async", "await", "break", "class", "continue",
         "else", "except", "extern", "false", "finally", "fn", "for",
@@ -39,7 +39,7 @@ fn kwlist() -> List<str> {
 }
 
 fn is_keyword(word: str) -> bool {
-    var words: List<str> = kwlist();
+    var words: list<str> = kwlist();
     var i: int = 0;
     while i < len(words) {
         if words[i] == word {
@@ -51,16 +51,16 @@ fn is_keyword(word: str) -> bool {
 }
 
 # Python-soft-keyword analog: SWPL has none (see header).
-fn soft_kwlist() -> List<str> {
-    var result: List<str> = [];
+fn soft_kwlist() -> list<str> {
+    var result: list<str> = [];
     return result;
 }
 
 # Exact CPython spellings (aliases of the SWPL-spelled forms above).
 fn iskeyword(word: str) -> bool { return is_keyword(word); }
-fn softkwlist() -> List<str> { return soft_kwlist(); }
+fn softkwlist() -> list<str> { return soft_kwlist(); }
 fn issoftkeyword(word: str) -> bool {
-    var words: List<str> = soft_kwlist();
+    var words: list<str> = soft_kwlist();
     var i: int = 0;
     while i < len(words) {
         if words[i] == word { return true; }

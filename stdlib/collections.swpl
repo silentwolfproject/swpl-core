@@ -1,54 +1,54 @@
-# Generic SWPL collection helpers over native List<T>, integer maps, and string maps.
-fn list_length<T>(values: List<T>) -> int {
+# Generic SWPL collection helpers over native list<T>, integer maps, and string maps.
+fn list_length<T>(values: list<T>) -> int {
     return len(values);
 }
 
-fn map_length<V>(values: Map<int, V>) -> int {
+fn map_length<V>(values: dict<int, V>) -> int {
     return len(values);
 }
 
-fn append<T>(values: List<T>, value: T) {
+fn append<T>(values: list<T>, value: T) {
     list_append(values, value);
 }
 
-fn pop<T>(values: List<T>) -> T {
+fn pop<T>(values: list<T>) -> T {
     return list_pop(values);
 }
 
-fn set<V>(values: Map<int, V>, key: int, value: V) {
+fn set<V>(values: dict<int, V>, key: int, value: V) {
     map_set(values, key, value);
 }
 
-fn map_str_length<V>(values: Map<str, V>) -> int {
+fn map_str_length<V>(values: dict<str, V>) -> int {
     return len(values);
 }
 
-fn set_str<V>(values: Map<str, V>, key: str, value: V) {
+fn set_str<V>(values: dict<str, V>, key: str, value: V) {
     map_set_str(values, key, value);
 }
 
-fn contains_key<K, V>(values: Map<K, V>, key: K) -> bool {
+fn contains_key<K, V>(values: dict<K, V>, key: K) -> bool {
     return map_contains(values, key);
 }
 
-fn remove_int<V>(values: Map<int, V>, key: int) -> bool {
+fn remove_int<V>(values: dict<int, V>, key: int) -> bool {
     return map_remove(values, key);
 }
 
-fn contains_str<V>(values: Map<str, V>, key: str) -> bool {
+fn contains_str<V>(values: dict<str, V>, key: str) -> bool {
     return map_contains(values, key);
 }
 
-fn remove_str<V>(values: Map<str, V>, key: str) -> bool {
+fn remove_str<V>(values: dict<str, V>, key: str) -> bool {
     return map_remove(values, key);
 }
 
-fn reversed_list<T>(values: List<T>) -> List<T> {
+fn reversed_list<T>(values: list<T>) -> list<T> {
     return reversed(values);
 }
 
-fn list_copy<T>(values: List<T>) -> List<T> {
-    var result: List<T> = [];
+fn list_copy<T>(values: list<T>) -> list<T> {
+    var result: list<T> = [];
     var i: int = 0;
     while i < len(values) {
         list_append(result, values[i]);
@@ -57,7 +57,7 @@ fn list_copy<T>(values: List<T>) -> List<T> {
     return result;
 }
 
-fn contains_value<T>(values: List<T>, value: T) -> bool {
+fn contains_value<T>(values: list<T>, value: T) -> bool {
     var i: int = 0;
     while i < len(values) {
         if values[i] == value {
@@ -68,7 +68,7 @@ fn contains_value<T>(values: List<T>, value: T) -> bool {
     return false;
 }
 
-fn index_of<T>(values: List<T>, value: T) -> int {
+fn index_of<T>(values: list<T>, value: T) -> int {
     var i: int = 0;
     while i < len(values) {
         if values[i] == value {
@@ -79,7 +79,7 @@ fn index_of<T>(values: List<T>, value: T) -> int {
     return -1;
 }
 
-fn count_value<T>(values: List<T>, value: T) -> int {
+fn count_value<T>(values: list<T>, value: T) -> int {
     var total: int = 0;
     var i: int = 0;
     while i < len(values) {
@@ -91,60 +91,60 @@ fn count_value<T>(values: List<T>, value: T) -> int {
     return total;
 }
 
-fn first_or<T>(values: List<T>, fallback: T) -> T {
+fn first_or<T>(values: list<T>, fallback: T) -> T {
     if len(values) > 0 {
         return values[0];
     }
     return fallback;
 }
 
-fn last_or<T>(values: List<T>, fallback: T) -> T {
+fn last_or<T>(values: list<T>, fallback: T) -> T {
     if len(values) > 0 {
         return values[len(values) - 1];
     }
     return fallback;
 }
 
-fn get_or_str<V>(values: Map<str, V>, key: str, fallback: V) -> V {
+fn get_or_str<V>(values: dict<str, V>, key: str, fallback: V) -> V {
     if map_contains(values, key) {
         return values[key];
     }
     return fallback;
 }
 
-fn get_or_int<V>(values: Map<int, V>, key: int, fallback: V) -> V {
+fn get_or_int<V>(values: dict<int, V>, key: int, fallback: V) -> V {
     if map_contains(values, key) {
         return values[key];
     }
     return fallback;
 }
 
-fn keys_str<V>(values: Map<str, V>) -> List<str> {
-    var result: List<str> = [];
+fn keys_str<V>(values: dict<str, V>) -> list<str> {
+    var result: list<str> = [];
     for key in values {
         list_append(result, key);
     }
     return result;
 }
 
-fn keys_int<V>(values: Map<int, V>) -> List<int> {
-    var result: List<int> = [];
+fn keys_int<V>(values: dict<int, V>) -> list<int> {
+    var result: list<int> = [];
     for key in values {
         list_append(result, key);
     }
     return result;
 }
 
-fn values_str<V>(values: Map<str, V>) -> List<V> {
-    var result: List<V> = [];
+fn values_str<V>(values: dict<str, V>) -> list<V> {
+    var result: list<V> = [];
     for key in values {
         list_append(result, values[key]);
     }
     return result;
 }
 
-fn values_int<V>(values: Map<int, V>) -> List<V> {
-    var result: List<V> = [];
+fn values_int<V>(values: dict<int, V>) -> list<V> {
+    var result: list<V> = [];
     for key in values {
         list_append(result, values[key]);
     }
@@ -165,7 +165,7 @@ fn values_int<V>(values: Map<int, V>) -> List<V> {
 # into one unit, so two top-level functions with the same name cannot
 # coexist even when imported under aliases.
 
-fn extend<T>(values: List<T>, others: List<T>) {
+fn extend<T>(values: list<T>, others: list<T>) {
     var i: int = 0;
     while i < len(others) {
         list_append(values, others[i]);
@@ -173,7 +173,7 @@ fn extend<T>(values: List<T>, others: List<T>) {
     }
 }
 
-fn insert<T>(values: List<T>, index: int, value: T) {
+fn insert<T>(values: list<T>, index: int, value: T) {
     var at: int = index;
     if at < 0 {
         at += len(values);
@@ -193,7 +193,7 @@ fn insert<T>(values: List<T>, index: int, value: T) {
     values[at] = value;
 }
 
-fn list_remove<T>(values: List<T>, value: T) -> bool {
+fn list_remove<T>(values: list<T>, value: T) -> bool {
     var at: int = index_of(values, value);
     if at < 0 {
         return false;
@@ -207,13 +207,13 @@ fn list_remove<T>(values: List<T>, value: T) -> bool {
     return true;
 }
 
-fn clear<T>(values: List<T>) {
+fn clear<T>(values: list<T>) {
     while len(values) > 0 {
         var discarded: T = list_pop(values);
     }
 }
 
-fn pop_at<T>(values: List<T>, index: int) -> T {
+fn pop_at<T>(values: list<T>, index: int) -> T {
     var at: int = index;
     if at < 0 {
         at += len(values);
@@ -228,27 +228,27 @@ fn pop_at<T>(values: List<T>, index: int) -> T {
     return result;
 }
 
-fn update_str<V>(values: Map<str, V>, other: Map<str, V>) {
+fn update_str<V>(values: dict<str, V>, other: dict<str, V>) {
     for key in other {
         values[key] = other[key];
     }
 }
 
-fn update_int<V>(values: Map<int, V>, other: Map<int, V>) {
+fn update_int<V>(values: dict<int, V>, other: dict<int, V>) {
     for key in other {
         values[key] = other[key];
     }
 }
 
-fn map_get_str<V>(values: Map<str, V>, key: str, fallback: V) -> V {
+fn map_get_str<V>(values: dict<str, V>, key: str, fallback: V) -> V {
     return get_or_str(values, key, fallback);
 }
 
-fn map_get_int<V>(values: Map<int, V>, key: int, fallback: V) -> V {
+fn map_get_int<V>(values: dict<int, V>, key: int, fallback: V) -> V {
     return get_or_int(values, key, fallback);
 }
 
-fn setdefault_str<V>(values: Map<str, V>, key: str, fallback: V) -> V {
+fn setdefault_str<V>(values: dict<str, V>, key: str, fallback: V) -> V {
     if map_contains(values, key) {
         return values[key];
     }
@@ -256,7 +256,7 @@ fn setdefault_str<V>(values: Map<str, V>, key: str, fallback: V) -> V {
     return fallback;
 }
 
-fn setdefault_int<V>(values: Map<int, V>, key: int, fallback: V) -> V {
+fn setdefault_int<V>(values: dict<int, V>, key: int, fallback: V) -> V {
     if map_contains(values, key) {
         return values[key];
     }
@@ -264,7 +264,7 @@ fn setdefault_int<V>(values: Map<int, V>, key: int, fallback: V) -> V {
     return fallback;
 }
 
-fn pop_key_str<V>(values: Map<str, V>, key: str, fallback: V) -> V {
+fn pop_key_str<V>(values: dict<str, V>, key: str, fallback: V) -> V {
     if map_contains(values, key) {
         var result: V = values[key];
         remove_str(values, key);
@@ -273,7 +273,7 @@ fn pop_key_str<V>(values: Map<str, V>, key: str, fallback: V) -> V {
     return fallback;
 }
 
-fn pop_key_int<V>(values: Map<int, V>, key: int, fallback: V) -> V {
+fn pop_key_int<V>(values: dict<int, V>, key: int, fallback: V) -> V {
     if map_contains(values, key) {
         var result: V = values[key];
         remove_int(values, key);
@@ -289,10 +289,10 @@ fn pop_key_int<V>(values: Map<int, V>, key: int, fallback: V) -> V {
 # for determinism (Python keeps first-seen order on ties).
 
 class Counter {
-    var counts: Map<str, int>;
+    var counts: dict<str, int>;
 
     fn __init__(self) {
-        var empty: Map<str, int> = {};
+        var empty: dict<str, int> = {};
         self.counts = empty;
     }
 
@@ -323,8 +323,8 @@ class Counter {
         return sum;
     }
 
-    fn elements(self) -> List<str> {
-        var result: List<str> = [];
+    fn elements(self) -> list<str> {
+        var result: list<str> = [];
         for key in self.counts {
             var i: int = 0;
             while i < self.counts[key] {
@@ -335,8 +335,8 @@ class Counter {
         return result;
     }
 
-    fn most_common_keys(self, limit: int = -1) -> List<str> {
-        var keys: List<str> = keys_str(self.counts);
+    fn most_common_keys(self, limit: int = -1) -> list<str> {
+        var keys: list<str> = keys_str(self.counts);
         var i: int = 0;
         while i < len(keys) {
             var j: int = 0;
@@ -361,7 +361,7 @@ class Counter {
             i += 1;
         }
         if limit >= 0 && limit < len(keys) {
-            var trimmed: List<str> = [];
+            var trimmed: list<str> = [];
             var k: int = 0;
             while k < limit {
                 list_append(trimmed, keys[k]);
@@ -381,7 +381,7 @@ class Counter {
     }
 }
 
-fn counter_from_list(items: List<str>) -> Counter {
+fn counter_from_list(items: list<str>) -> Counter {
     var counter: Counter = Counter();
     var i: int = 0;
     while i < len(items) {
@@ -395,10 +395,10 @@ fn counter_from_list(items: List<str>) -> Counter {
 # StrDeque), mirroring the typed list helpers above.
 
 class IntDeque {
-    var items: List<int>;
+    var items: list<int>;
 
     fn __init__(self) {
-        var empty: List<int> = [];
+        var empty: list<int> = [];
         self.items = empty;
     }
 
@@ -453,16 +453,16 @@ class IntDeque {
         return len(self.items);
     }
 
-    fn to_list(self) -> List<int> {
+    fn to_list(self) -> list<int> {
         return list_copy(self.items);
     }
 }
 
 class StrDeque {
-    var items: List<str>;
+    var items: list<str>;
 
     fn __init__(self) {
-        var empty: List<str> = [];
+        var empty: list<str> = [];
         self.items = empty;
     }
 
@@ -517,12 +517,12 @@ class StrDeque {
         return len(self.items);
     }
 
-    fn to_list(self) -> List<str> {
+    fn to_list(self) -> list<str> {
         return list_copy(self.items);
     }
 }
 
-fn deque_from_ints(items: List<int>) -> IntDeque {
+fn deque_from_ints(items: list<int>) -> IntDeque {
     var deque: IntDeque = IntDeque();
     var i: int = 0;
     while i < len(items) {
@@ -532,7 +532,7 @@ fn deque_from_ints(items: List<int>) -> IntDeque {
     return deque;
 }
 
-fn deque_from_strs(items: List<str>) -> StrDeque {
+fn deque_from_strs(items: list<str>) -> StrDeque {
     var deque: StrDeque = StrDeque();
     var i: int = 0;
     while i < len(items) {

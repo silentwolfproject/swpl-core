@@ -1,0 +1,71 @@
+# Built-in decorator matrix (Sec. U audit): @staticmethod, @classmethod,
+# @property (+ @name.setter / @name.getter), @abstractmethod.
+# User-defined decorators are NOT applied by the compiler (no first-class
+# function rebinding): semantic validation rejects them at check time with
+# built-in help — pinned by the Rust test
+# `rejects_user_decorators_with_builtin_help`. Custom wrapping in SWPL is
+# spelled as an explicit call-site helper or a functools operation object
+# (FuncIntOp/LruCache; see stdlib_foundations_probe.swpl).
+# Known divergence (TODO Sec. U): @abstractmethod is a marker only —
+# instantiating the abstract class is not yet rejected (typed_hir already
+# computes abstract_classes/abstract_methods; enforcement is pending).
+# Prints DECORATOR_BUILTINS_OK.
+
+class Util {
+    var n: int = 3;
+
+    @staticmethod
+    fn twice(x: int) -> int { return x * 2; }
+
+    @classmethod
+    fn who(cls) -> str { return "Util"; }
+
+    @property
+    fn doubled(self) -> int { return self.n * 2; }
+
+    @doubled.setter
+    fn doubled(self, v: int) { self.n = v // 2; }
+
+    @property
+    fn label(self) -> str { return "label"; }
+
+    @label.getter
+    fn label(self) -> str { return "label"; }
+}
+
+@abstractmethod
+class Animal {
+    @abstractmethod
+    fn sound(self) -> str { return ""; }
+}
+
+class Dog(Animal) {
+    fn sound(self) -> str { return "woof"; }
+}
+
+fn main() {
+    var u = Util();
+
+    # @staticmethod: callable through the class and through an instance.
+    assert(Util.twice(21) == 42);
+    assert(u.twice(21) == 42);
+
+    # @classmethod: callable through the class and through an instance.
+    assert(Util.who() == "Util");
+    assert(u.who() == "Util");
+
+    # @property getter + @name.setter write-back.
+    assert(u.doubled == 6);
+    u.doubled = 10;
+    assert(u.n == 5);
+    assert(u.doubled == 10);
+
+    # @property with an explicit @name.getter re-declaration.
+    assert(u.label == "label");
+
+    # @abstractmethod: subclass override dispatch works.
+    var d = Dog();
+    assert(d.sound() == "woof");
+
+    print("DECORATOR_BUILTINS_OK");
+}

@@ -10,15 +10,15 @@
 # same object is returned) -- this is the documented adaptation.
 # Immutable scalars (int/str/float/bool) also return themselves,
 # like CPython. Lists and maps get a genuine shallow copy; the
-# typed *_int_list / *_str_map helpers give exact List<T>/Map<str,V>
+# typed *_int_list / *_str_map helpers give exact list<T>/dict<str,V>
 # copies, and deepcopy goes one level deeper into nested lists and
 # maps of lists.
 
 fn copy(value: any) -> any {
     var kind: str = type_of(value);
     if kind == "list" {
-        var source_list: List<any> = value;
-        var copied_list: List<any> = [];
+        var source_list: list<any> = value;
+        var copied_list: list<any> = [];
         var li: int = 0;
         while li < len(source_list) {
             list_append(copied_list, source_list[li]);
@@ -27,7 +27,7 @@ fn copy(value: any) -> any {
         return copied_list;
     }
     if kind == "dict" {
-        # Typed-HIR has no direct lowering for Map<any, any> iteration;
+        # Typed-HIR has no direct lowering for dict<any, any> iteration;
         # generic maps copy through JSON semantics (str keys), while
         # copy_map_str_* below give true shallow typed copies.
         return json_parse(json_dump(value));
@@ -38,8 +38,8 @@ fn copy(value: any) -> any {
 fn deepcopy(value: any) -> any {
     var kind: str = type_of(value);
     if kind == "list" {
-        var source: List<any> = value;
-        var result: List<any> = [];
+        var source: list<any> = value;
+        var result: list<any> = [];
         var i: int = 0;
         while i < len(source) {
             list_append(result, deepcopy(source[i]));
@@ -65,8 +65,8 @@ fn copy_float(value: float) -> float {
     return value;
 }
 
-fn copy_int_list(values: List<int>) -> List<int> {
-    var result: List<int> = [];
+fn copy_int_list(values: list<int>) -> list<int> {
+    var result: list<int> = [];
     var i: int = 0;
     while i < len(values) {
         list_append(result, values[i]);
@@ -75,8 +75,8 @@ fn copy_int_list(values: List<int>) -> List<int> {
     return result;
 }
 
-fn copy_str_list(values: List<str>) -> List<str> {
-    var result: List<str> = [];
+fn copy_str_list(values: list<str>) -> list<str> {
+    var result: list<str> = [];
     var i: int = 0;
     while i < len(values) {
         list_append(result, values[i]);
@@ -85,8 +85,8 @@ fn copy_str_list(values: List<str>) -> List<str> {
     return result;
 }
 
-fn deepcopy_int_list(values: List<List<int> >) -> List<List<int> > {
-    var result: List<List<int> > = [];
+fn deepcopy_int_list(values: list<list<int> >) -> list<list<int> > {
+    var result: list<list<int> > = [];
     var i: int = 0;
     while i < len(values) {
         list_append(result, copy_int_list(values[i]));
@@ -95,24 +95,24 @@ fn deepcopy_int_list(values: List<List<int> >) -> List<List<int> > {
     return result;
 }
 
-fn copy_map_str_int(values: Map<str, int>) -> Map<str, int> {
-    var result: Map<str, int> = {};
+fn copy_map_str_int(values: dict<str, int>) -> dict<str, int> {
+    var result: dict<str, int> = {};
     for key in values {
         result[key] = values[key];
     }
     return result;
 }
 
-fn copy_map_str_str(values: Map<str, str>) -> Map<str, str> {
-    var result: Map<str, str> = {};
+fn copy_map_str_str(values: dict<str, str>) -> dict<str, str> {
+    var result: dict<str, str> = {};
     for key in values {
         result[key] = values[key];
     }
     return result;
 }
 
-fn deepcopy_map_str_int_list(values: Map<str, List<int> >) -> Map<str, List<int> > {
-    var result: Map<str, List<int> > = {};
+fn deepcopy_map_str_int_list(values: dict<str, list<int> >) -> dict<str, list<int> > {
+    var result: dict<str, list<int> > = {};
     for key in values {
         result[key] = copy_int_list(values[key]);
     }

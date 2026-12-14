@@ -40,12 +40,12 @@ fn main() {
     assert(path.name() == "archive.tar.gz");
     assert(path.parent() == "/tmp/demo");
     assert(path.suffix() == ".gz");
-    var suffixes: List<str> = path.suffixes();
+    var suffixes: list<str> = path.suffixes();
     assert(len(suffixes) == 2 and suffixes[0] == ".tar" and suffixes[1] == ".gz");
     assert(path.stem() == "archive.tar");
     assert(path.anchor() == "/");
     assert(path.is_absolute());
-    var parts: List<str> = path.parts();
+    var parts: list<str> = path.parts();
     assert(len(parts) == 4 and parts[0] == "/" and parts[3] == "archive.tar.gz");
     assert(path.as_posix() == "/tmp/demo/archive.tar.gz");
     assert(path.with_suffix(".zip").name() == "archive.tar.zip");
@@ -70,7 +70,7 @@ fn main() {
     assert(file_path.read_text() == "exact");
     assert(file_path.is_file());
     assert(file_path.size() == 5);
-    var found: List<Path> = dir_path.glob("*.txt");
+    var found: list<Path> = dir_path.glob("*.txt");
     assert(len(found) == 1);
     assert(file_path.unlink());
     assert(!file_path.exists());
@@ -82,13 +82,13 @@ fn main() {
     assert(process_time_ns() > 0);
     assert(thread_time() >= 0.0);
     assert(thread_time_ns() > 0);
-    var epoch0: List<int> = gmtime_parts(0);
+    var epoch0: list<int> = gmtime_parts(0);
     assert(epoch0[0] == 1970 and epoch0[1] == 1 and epoch0[2] == 1);
     assert(asctime(epoch0) == "Thu Jan  1 00:00:00 1970");
     assert(strftime("%Y-%m-%d %H:%M:%S", epoch0) == "1970-01-01 00:00:00");
     assert(strftime("%a %b %e", epoch0) == "Thu Jan  1");
     assert(timegm(gmtime_parts(1700000000)) == 1700000000);
-    var parsed: List<int> = strptime_iso("2024-02-29 12:34:56");
+    var parsed: list<int> = strptime_iso("2024-02-29 12:34:56");
     assert(parsed[0] == 2024 and parsed[1] == 2 and parsed[2] == 29);
     assert(strftime("%Y-%m-%d %H:%M:%S", parsed) == "2024-02-29 12:34:56");
 
@@ -96,11 +96,11 @@ fn main() {
     seed(42);
     var bits: int = getrandbits(8);
     assert(bits >= 0 and bits <= 255);
-    var raw: List<int> = randbytes(4);
+    var raw: list<int> = randbytes(4);
     assert(len(raw) == 4);
-    var picks: List<int> = choices_int([10, 20, 30], 3);
+    var picks: list<int> = choices_int([10, 20, 30], 3);
     assert(len(picks) == 3);
-    var draw: List<int> = sample_int([1, 2, 3, 4, 5], 3);
+    var draw: list<int> = sample_int([1, 2, 3, 4, 5], 3);
     assert(len(draw) == 3);
     assert(draw[0] != draw[1] and draw[1] != draw[2] and draw[0] != draw[2]);
     var g: float = gauss();
@@ -120,7 +120,7 @@ fn main() {
     assert(counter.count("a") == 3);
     assert(counter.count("missing") == 0);
     assert(counter.total() == 7);
-    var common: List<str> = counter.most_common_keys(2);
+    var common: list<str> = counter.most_common_keys(2);
     assert(len(common) == 2 and common[0] == "a" and common[1] == "c");
     counter.subtract("a", 1);
     assert(counter.count("a") == 2);
@@ -129,7 +129,7 @@ fn main() {
     ints.appendleft(0);
     assert(ints.popleft() == 0);
     ints.rotate(1);
-    var int_list: List<int> = ints.to_list();
+    var int_list: list<int> = ints.to_list();
     assert(int_list[0] == 3 and int_list[1] == 1 and int_list[2] == 2);
     assert(ints.pop() == 2);
     var strs: StrDeque = deque_from_strs(["x", "y"]);
@@ -172,15 +172,15 @@ fn main() {
     assert(urljoin("https://example.com/a/b?x=1", "?z=3") == "https://example.com/a/b?z=3");
     assert(urljoin("https://example.com/a/b?x=1", "#s") == "https://example.com/a/b?x=1#s");
     assert(urljoin("https://example.com/a/b", "https://other.com/x") == "https://other.com/x");
-    var qs: Map<str, List<str> > = parse_qs("a=1&a=2&b=&c=hello+world");
+    var qs: dict<str, list<str> > = parse_qs("a=1&a=2&b=&c=hello+world");
     assert(len(qs["a"]) == 2 and qs["a"][0] == "1" and qs["a"][1] == "2");
     assert(!map_contains(qs, "b"));
     assert(qs["c"][0] == "hello world");
-    var qs_blank: Map<str, List<str> > = parse_qs("a=1&b=", true);
+    var qs_blank: dict<str, list<str> > = parse_qs("a=1&b=", true);
     assert(map_contains(qs_blank, "b") and qs_blank["b"][0] == "");
-    var pairs: List<List<str> > = parse_qsl("a=1&b=2");
+    var pairs: list<list<str> > = parse_qsl("a=1&b=2");
     assert(len(pairs) == 2 and pairs[1][0] == "b" and pairs[1][1] == "2");
-    var enc_map: Map<str, str> = {"q": "a b"};
+    var enc_map: dict<str, str> = {"q": "a b"};
     assert(urlencode(enc_map) == "q=a+b");
 
     print("STDLIB_EXACT_OK");

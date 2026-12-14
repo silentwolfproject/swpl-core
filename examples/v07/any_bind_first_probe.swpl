@@ -1,0 +1,79 @@
+# `any` <-> collection access is bind-first (Sec. U audit, 2026-12-13):
+# indexing/iterating an `any` directly is rejected at check time with a
+# bind-first diagnostic (list payloads inside `any` are stored unboxed,
+# so no static element type exists). After binding to a typed variable
+# everything works, and GC tracing follows list/dict payloads nested
+# inside `any`, list<any> and dict<_, any> -- including class fields.
+# Prints ANY_BIND_OK.
+from json import kind
+
+class Node {
+    var value: int;
+
+    fn __init__(self, v: int) {
+        self.value = v;
+    }
+
+    fn get(self) -> int {
+        return self.value;
+    }
+}
+
+class Bag {
+    var held: any;
+    var items: list<any>;
+    var named: dict<str, any>;
+
+    fn __init__(self) {
+        self.held = [Node(41)];
+        self.items = [Node(42), [Node(43)]];
+        self.named = {"k": Node(44)};
+    }
+}
+
+fn churn(n: int) {
+    var i: int = 0;
+    while i < n {
+        let t: Node = Node(i);
+        i += t.get() * 0;
+        i += 1;
+    }
+}
+
+fn main() {
+    # bind-first over any holding nodes
+    var a: any = [Node(1), Node(2)];
+    var xs: list<any> = a;
+    var total: int = 0;
+    for item in xs {
+        total += 1;
+        gc_collect();
+    }
+    assert(total == 2);
+    assert(kind(xs[0]) == "object");
+
+    # bind-first with concrete element types
+    var b: any = [10, 20, 30];
+    var ys: list<int> = b;
+    assert(ys[1] == 20);
+    var c: any = {"k": 7};
+    var m: dict<str, int> = c;
+    assert(m.get("k") == 7);
+
+    # collections nested inside any survive churn + collect
+    var deep: any = [[[{"k": Node(30)}]]];
+    gc_collect();
+    churn(20000);
+    assert(kind(deep) == "list");
+
+    # any-typed class fields trace their payloads
+    var bag: Bag = Bag();
+    gc_collect();
+    churn(20000);
+    gc_collect();
+    assert(kind(bag.held) == "list");
+    assert(kind(bag.named.get("k")) == "object");
+    assert(len(bag.items) == 2);
+
+    print("ANY_BIND_OK");
+}

@@ -131,8 +131,8 @@ fn default_timer() -> float {
     return ns * 1.0 / 1000000000.0;
 }
 fn timeit(seconds: float, number: int = 1) -> str { return format_timeit(seconds, number); }
-fn repeat(seconds: float, number: int = 1, repeat_count: int = 1) -> List<str> {
-    var out: List<str> = [];
+fn repeat(seconds: float, number: int = 1, repeat_count: int = 1) -> list<str> {
+    var out: list<str> = [];
     var i: int = 0;
     while i < repeat_count { list_append(out, format_timeit(seconds, number)); i += 1; }
     return out;
@@ -143,5 +143,5 @@ class Timer {
     var _start: int;
     fn __init__(self) { self._start = time_monotonic_ns(); }
     fn timeit(self, number: int = 1) -> str { return format_timeit(elapsed_since_ns(self._start), number); }
-    fn repeat(self, number: int = 1, repeat_count: int = 1) -> List<str> { return repeat(elapsed_since_ns(self._start), number, repeat_count); }
+    fn repeat(self, number: int = 1, repeat_count: int = 1) -> list<str> { return repeat(elapsed_since_ns(self._start), number, repeat_count); }
 }

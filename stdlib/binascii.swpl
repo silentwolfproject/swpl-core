@@ -33,7 +33,7 @@ fn _binascii_hex_value(ch: str) -> int {
     return 0;
 }
 
-fn b2a_hex(data: List<int>) -> str {
+fn b2a_hex(data: list<int>) -> str {
     var out: str = "";
     var i: int = 0;
     while i < len(data) {
@@ -45,11 +45,11 @@ fn b2a_hex(data: List<int>) -> str {
     return out;
 }
 
-fn hexlify(data: List<int>) -> str { return b2a_hex(data); }
+fn hexlify(data: list<int>) -> str { return b2a_hex(data); }
 
-fn a2b_hex(text: str) -> List<int> {
+fn a2b_hex(text: str) -> list<int> {
     if len(text) % 2 != 0 { raise Error("Odd-length string"); }
-    var out: List<int> = [];
+    var out: list<int> = [];
     var i: int = 0;
     while i < len(text) {
         var hi: int = _binascii_hex_value(text[i]);
@@ -60,7 +60,7 @@ fn a2b_hex(text: str) -> List<int> {
     return out;
 }
 
-fn unhexlify(text: str) -> List<int> { return a2b_hex(text); }
+fn unhexlify(text: str) -> list<int> { return a2b_hex(text); }
 
 var _B64_ALPHABET: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
@@ -74,7 +74,7 @@ fn _binascii_b64_value(ch: str) -> int {
     return 0;
 }
 
-fn b2a_base64(data: List<int>, newline: bool = true) -> str {
+fn b2a_base64(data: list<int>, newline: bool = true) -> str {
     var out: str = "";
     var i: int = 0;
     while i < len(data) {
@@ -102,8 +102,8 @@ fn b2a_base64(data: List<int>, newline: bool = true) -> str {
     return out;
 }
 
-fn a2b_base64(text: str) -> List<int> {
-    var vals: List<int> = [];
+fn a2b_base64(text: str) -> list<int> {
+    var vals: list<int> = [];
     var pad: int = 0;
     var i: int = 0;
     while i < len(text) {
@@ -115,7 +115,7 @@ fn a2b_base64(text: str) -> List<int> {
         }
         i += 1;
     }
-    var out: List<int> = [];
+    var out: list<int> = [];
     var j: int = 0;
     while j + 4 <= len(vals) {
         var n: int = (vals[j] << 18) | (vals[j + 1] << 12) | (vals[j + 2] << 6) | vals[j + 3];
@@ -139,7 +139,7 @@ fn a2b_base64(text: str) -> List<int> {
     if rem == 0 and pad == 1 { drop = 1; }
     if rem == 0 and pad == 2 { drop = 2; }
     if drop > 0 {
-        var trimmed: List<int> = [];
+        var trimmed: list<int> = [];
         var k: int = 0;
         while k < len(out) - drop { list_append(trimmed, out[k]); k += 1; }
         return trimmed;
@@ -147,7 +147,7 @@ fn a2b_base64(text: str) -> List<int> {
     return out;
 }
 
-fn crc32(data: List<int>, value: int = 0) -> int {
+fn crc32(data: list<int>, value: int = 0) -> int {
     var crc: int = (value ^ 4294967295) & 4294967295;
     var i: int = 0;
     while i < len(data) {
@@ -162,7 +162,7 @@ fn crc32(data: List<int>, value: int = 0) -> int {
     return (crc ^ 4294967295) & 4294967295;
 }
 
-fn crc_hqx(data: List<int>, value: int = 0) -> int {
+fn crc_hqx(data: list<int>, value: int = 0) -> int {
     var crc: int = value & 65535;
     var i: int = 0;
     while i < len(data) {
@@ -182,7 +182,7 @@ fn _binascii_uu_char(v: int) -> str {
     return chr(v + 32);
 }
 
-fn b2a_uu(data: List<int>) -> str {
+fn b2a_uu(data: list<int>) -> str {
     var out: str = "";
     var i: int = 0;
     while i < len(data) {
@@ -229,11 +229,11 @@ fn _binascii_qp_hexbyte(b: int) -> str {
 
 # CPython `binascii.b2a_qp(data, quotetabs=False, istext=True,
 # header=False)`: quoted-printable encoding. SWPL adaptation: bytes in
-# as List<int>, text out as str (module-wide convention). No soft line
+# as list<int>, text out as str (module-wide convention). No soft line
 # wrapping is performed here (documented divergence; note that
 # `quopri.b2a_qp`, which returns bytes, does wrap at 76 columns like
 # CPython, while this text-returning form and `quopri.encode` do not).
-fn b2a_qp(data: List<int>, quotetabs: bool = false, istext: bool = true, header: bool = false) -> str {
+fn b2a_qp(data: list<int>, quotetabs: bool = false, istext: bool = true, header: bool = false) -> str {
     var out: str = "";
     var i: int = 0;
     while i < len(data) {
@@ -265,9 +265,9 @@ fn b2a_qp(data: List<int>, quotetabs: bool = false, istext: bool = true, header:
 # decoding. SWPL adaptation: `=` soft line breaks (`=\n`, `=\r\n`) are
 # removed, `=XX` hex escapes decode, `_` means space only with
 # header=True. Truncated escapes follow CPython 3.14 (see header).
-fn a2b_qp(text: str, header: bool = false) -> List<int> {
-    var data: List<int> = str_to_bytes(text);
-    var out: List<int> = [];
+fn a2b_qp(text: str, header: bool = false) -> list<int> {
+    var data: list<int> = str_to_bytes(text);
+    var out: list<int> = [];
     var i: int = 0;
     while i < len(data) {
         var b: int = data[i] & 255;
@@ -304,8 +304,8 @@ fn a2b_qp(text: str, header: bool = false) -> List<int> {
     return out;
 }
 
-fn a2b_uu(line: str) -> List<int> {
-    var out: List<int> = [];
+fn a2b_uu(line: str) -> list<int> {
+    var out: list<int> = [];
     if len(line) == 0 { return out; }
     var count: int = ord(line[0]) - 32;
     if count < 0 or count > 45 { raise Error("bad uuencode length"); }

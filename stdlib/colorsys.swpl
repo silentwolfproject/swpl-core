@@ -2,7 +2,7 @@
 # implemented entirely in SWPL source.
 #
 # Adaptation rules (the stdlib-wide convention):
-# - Python tuple returns become SWPL `List<float>` in the documented
+# - Python tuple returns become SWPL `list<float>` in the documented
 #   order: rgb_to_hsv -> [h, s, v]; hsv_to_rgb -> [r, g, b];
 #   rgb_to_hls -> [h, l, s]; hls_to_rgb -> [r, g, b];
 #   rgb_to_yiq -> [y, i, q]; yiq_to_rgb -> [r, g, b].
@@ -67,7 +67,7 @@ fn _colorsys_hue(r: float, g: float, b: float, maxc: float, rangec: float) -> fl
     return _colorsys_frac(h / 6.0);
 }
 
-fn rgb_to_hsv(r: float, g: float, b: float) -> List<float> {
+fn rgb_to_hsv(r: float, g: float, b: float) -> list<float> {
     var maxc: float = _colorsys_max3(r, g, b);
     var minc: float = _colorsys_min3(r, g, b);
     var rangec: float = maxc - minc;
@@ -79,7 +79,7 @@ fn rgb_to_hsv(r: float, g: float, b: float) -> List<float> {
     return [h, s, maxc];
 }
 
-fn hsv_to_rgb(h: float, s: float, v: float) -> List<float> {
+fn hsv_to_rgb(h: float, s: float, v: float) -> list<float> {
     if s == 0.0 {
         return [v, v, v];
     }
@@ -108,7 +108,7 @@ fn hsv_to_rgb(h: float, s: float, v: float) -> List<float> {
     return [v, p, q];
 }
 
-fn rgb_to_hls(r: float, g: float, b: float) -> List<float> {
+fn rgb_to_hls(r: float, g: float, b: float) -> list<float> {
     var maxc: float = _colorsys_max3(r, g, b);
     var minc: float = _colorsys_min3(r, g, b);
     var sumc: float = maxc + minc;
@@ -141,7 +141,7 @@ fn _colorsys_v(m1: float, m2: float, hue: float) -> float {
     return m1;
 }
 
-fn hls_to_rgb(h: float, lightness: float, s: float) -> List<float> {
+fn hls_to_rgb(h: float, lightness: float, s: float) -> list<float> {
     if s == 0.0 {
         return [lightness, lightness, lightness];
     }
@@ -156,14 +156,14 @@ fn hls_to_rgb(h: float, lightness: float, s: float) -> List<float> {
     return [_colorsys_v(m1, m2, h + third), _colorsys_v(m1, m2, h), _colorsys_v(m1, m2, h - third)];
 }
 
-fn rgb_to_yiq(r: float, g: float, b: float) -> List<float> {
+fn rgb_to_yiq(r: float, g: float, b: float) -> list<float> {
     var y: float = 0.30 * r + 0.59 * g + 0.11 * b;
     var i: float = 0.74 * (r - y) - 0.27 * (b - y);
     var q: float = 0.48 * (r - y) + 0.41 * (b - y);
     return [y, i, q];
 }
 
-fn yiq_to_rgb(y: float, i: float, q: float) -> List<float> {
+fn yiq_to_rgb(y: float, i: float, q: float) -> list<float> {
     var r: float = y + 0.9468822170900693 * i + 0.6235565819861433 * q;
     var g: float = y - 0.27478764629897834 * i - 0.6356910791873801 * q;
     var b: float = y - 1.1085450346420322 * i + 1.7090069284064666 * q;

@@ -6,7 +6,7 @@
 # HTTPS is exercised by the same builtin (status line reads HTTP/2 / HTTP/3).
 from http import get_hv, post_hv
 
-fn check_status(resp: List<int>) {
+fn check_status(resp: list<int>) {
     assert(len(resp) > 20);
     assert(resp[0] == 72 && resp[1] == 84 && resp[2] == 84 && resp[3] == 80);
     assert(resp[len(resp) - 4] == 83 && resp[len(resp) - 3] == 87);
@@ -14,11 +14,11 @@ fn check_status(resp: List<int>) {
 }
 
 fn main() -> int {
-    let auto_resp: List<int> = get_hv("http://127.0.0.1:18992/check", 3000, "", 0);
+    let auto_resp: list<int> = get_hv("http://127.0.0.1:18992/check", 3000, "", 0);
     check_status(auto_resp);
-    let v1_resp: List<int> = get_hv("http://127.0.0.1:18992/check", 3000, "", 1);
+    let v1_resp: list<int> = get_hv("http://127.0.0.1:18992/check", 3000, "", 1);
     check_status(v1_resp);
-    let post_resp: List<int> = post_hv("http://127.0.0.1:18992/submit", [104, 105], 3000, "", "X-Probe: hv\r\n", 3);
+    let post_resp: list<int> = post_hv("http://127.0.0.1:18992/submit", [104, 105], 3000, "", "X-Probe: hv\r\n", 3);
     check_status(post_resp);
     print("HTTP_HV_OK");
     return 0;

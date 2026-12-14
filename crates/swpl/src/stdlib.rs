@@ -26,6 +26,8 @@ pub const EXCEPTION_TYPES: &[&str] = &[
     "OSError",
     "AssertionError",
     "InvalidToken",
+    "NotImplementedError",
+    "UnicodeError",
 ];
 
 pub fn is_exception_type(name: &str) -> bool {
@@ -57,6 +59,8 @@ pub const BUILTIN_EXCEPTION_BASES: &[(&str, Option<&str>)] = &[
     ("OSError", Some("Exception")),
     ("AssertionError", Some("Exception")),
     ("InvalidToken", Some("Exception")),
+    ("NotImplementedError", Some("RuntimeError")),
+    ("UnicodeError", Some("ValueError")),
 ];
 
 pub fn builtin_exception_base(name: &str) -> Option<Option<&'static str>> {
@@ -288,6 +292,12 @@ pub const BUILTINS: &[Builtin] = &[
     Builtin{name:"time_local_parts",signature:"fn time_local_parts(epoch_seconds: int) -> List<int>",module:"time",description:"Local broken-down time [year, month, day, hour, minute, second, weekday(Mon=0), yearday]"},
     Builtin{name:"time_gmtime_parts",signature:"fn time_gmtime_parts(epoch_seconds: int) -> List<int>",module:"time",description:"UTC broken-down time [year, month, day, hour, minute, second, weekday(Mon=0), yearday]"},
     Builtin{name:"time_mktime",signature:"fn time_mktime(year: int, month: int, day: int, hour: int, minute: int, second: int) -> int",module:"time",description:"Epoch seconds for local broken-down time (month is 1-12)"},
+    Builtin{name:"time_local_zone_name",signature:"fn time_local_zone_name(epoch_seconds: int) -> str",module:"time",description:"Local time zone abbreviation (struct_time tm_zone)"},
+    Builtin{name:"time_local_gmtoff",signature:"fn time_local_gmtoff(epoch_seconds: int) -> int",module:"time",description:"Local UTC offset in seconds east of UTC (struct_time tm_gmtoff)"},
+    Builtin{name:"time_local_isdst",signature:"fn time_local_isdst(epoch_seconds: int) -> int",module:"time",description:"Local daylight-saving flag for an epoch (struct_time tm_isdst)"},
+    Builtin{name:"time_tz_names",signature:"fn time_tz_names() -> List<str>",module:"time",description:"[standard, daylight] local time zone abbreviations (time.tzname)"},
+    Builtin{name:"time_clock_settime_ns",signature:"fn time_clock_settime_ns(clock_id: int, nanoseconds: int) -> bool",module:"time",description:"Set a clock from nanoseconds since the epoch (CLOCK_REALTIME); failures raise OSError"},
+    Builtin{name:"time_pthread_getcpuclockid",signature:"fn time_pthread_getcpuclockid(thread_id: int) -> int",module:"time",description:"CPU clock id for a pthread thread id; failures raise OSError"},
     Builtin{name:"os_listdir",signature:"fn os_listdir(path: str) -> List<str>",module:"os",description:"List directory entry names sorted by name, excluding . and ..; failures raise OSError"},
     Builtin{name:"random_seed",signature:"fn random_seed(seed: int) -> void",module:"random",description:"Seed the native pseudo-random generator"},
     Builtin{name:"random_int_range",signature:"fn random_int_range(low: int, high: int) -> int",module:"random",description:"Random integer with low <= result <= high"},

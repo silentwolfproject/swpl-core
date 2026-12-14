@@ -5,11 +5,11 @@ fn identity<T>(value: T) -> T {
     return value;
 }
 
-fn first_item<T>(values: List<T>) -> T {
+fn first_item<T>(values: list<T>) -> T {
     return values[0];
 }
 
-fn pop_last<T>(values: List<T>) -> T {
+fn pop_last<T>(values: list<T>) -> T {
     return list_pop(values);
 }
 
@@ -58,8 +58,8 @@ fn maybe_cell(present: bool) -> DirectCell? {
 fn optional_values() -> bool {
     let present: DirectCell? = maybe_cell(true);
     let absent: DirectCell? = None;
-    let values: List<DirectCell?> = [None, present];
-    let mapped: Map<int, DirectCell?> = {1: absent, 2: values[1]};
+    let values: list<DirectCell?> = [None, present];
+    let mapped: dict<int, DirectCell?> = {1: absent, 2: values[1]};
     return present != None
         and absent == None
         and values[0] == None
@@ -68,7 +68,7 @@ fn optional_values() -> bool {
 }
 
 fn list_pop_class() -> int {
-    let values: List<DirectCell> = [DirectCell(42)];
+    let values: list<DirectCell> = [DirectCell(42)];
     let cell: DirectCell = pop_last(values);
     return cell.value;
 }
@@ -98,19 +98,19 @@ fn compound_global_assignment() -> int {
 }
 
 fn compound_collection_assignments() -> int {
-    let values: List<int> = [2];
-    let counters: Map<str, int> = {"hits": 3};
+    let values: list<int> = [2];
+    let counters: dict<str, int> = {"hits": 3};
     values[0] += 5;
     counters["hits"] *= 2;
     return values[0] + counters["hits"];
 }
 
 fn nested_collection_values() -> int {
-    let rows: List<List<int> > = [[10, 32]];
-    let indexed: Map<int, List<int> > = {1: [42]};
-    let appended: List<List<int> > = [];
+    let rows: list<list<int> > = [[10, 32]];
+    let indexed: dict<int, list<int> > = {1: [42]};
+    let appended: list<list<int> > = [];
     list_append(appended, [8]);
-    let empty_lookup: Map<str, List<int> > = {};
+    let empty_lookup: dict<str, list<int> > = {};
     empty_lookup["value"] = [1];
     return rows[0][1] + indexed[1][0] + appended[0][0] + empty_lookup["value"][0];
 }
@@ -179,7 +179,7 @@ fn range_sum() -> int {
 }
 
 fn list_operations() -> int {
-    let values: List<int> = [2, 4, 6];
+    let values: list<int> = [2, 4, 6];
     list_append(values, 8);
     values[1] = 5;
     let last: int = pop_last(values);
@@ -187,7 +187,7 @@ fn list_operations() -> int {
 }
 
 fn list_iteration() -> int {
-    let values: List<int> = [2, 4, 6];
+    let values: list<int> = [2, 4, 6];
     var total: int = 0;
     for value in values {
         total = total + value;
@@ -195,7 +195,7 @@ fn list_iteration() -> int {
     return total;
 }
 
-fn sum_list(values: List<int>) -> int {
+fn sum_list(values: list<int>) -> int {
     var total: int = 0;
     for value in values {
         total = total + value;
@@ -203,28 +203,28 @@ fn sum_list(values: List<int>) -> int {
     return total;
 }
 
-fn first_list_value(values: List<int>) -> int {
+fn first_list_value(values: list<int>) -> int {
     for value in values {
         return value;
     }
     return 0;
 }
 
-fn lookup_label(values: Map<str, int>, key: str) -> int {
+fn lookup_label(values: dict<str, int>, key: str) -> int {
     return values[key];
 }
 
-fn make_labels() -> Map<str, int> {
+fn make_labels() -> dict<str, int> {
     return {"answer": 42};
 }
 
-fn increment_map_value(values: Map<int, int>) -> int {
+fn increment_map_value(values: dict<int, int>) -> int {
     values[1] = values[1] + 1;
     return values[1];
 }
 
 fn map_iteration() -> int {
-    let values: Map<int, int> = {2: 3, 5: 7};
+    let values: dict<int, int> = {2: 3, 5: 7};
     var total: int = 0;
     for key in values {
         total = total + key;
@@ -232,7 +232,7 @@ fn map_iteration() -> int {
     return total;
 }
 
-fn first_map_key(values: Map<int, int>) -> int {
+fn first_map_key(values: dict<int, int>) -> int {
     for key in values {
         return key;
     }
@@ -240,7 +240,7 @@ fn first_map_key(values: Map<int, int>) -> int {
 }
 
 fn string_map_iteration() -> int {
-    let values: Map<str, int> = {"x": 1, "y": 2};
+    let values: dict<str, int> = {"x": 1, "y": 2};
     var found: bool = false;
     for key in values {
         if key == "y" {
@@ -254,8 +254,8 @@ fn string_map_iteration() -> int {
 }
 
 fn map_operations() -> int {
-    let values: Map<int, int> = {1: 3};
-    let labels: Map<str, int> = {"x": 4};
+    let values: dict<int, int> = {1: 3};
+    let labels: dict<str, int> = {"x": 4};
     values[1] = 5;
     map_set(values, 2, 7);
     map_set_str(labels, "y", 8);

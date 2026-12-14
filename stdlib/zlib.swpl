@@ -5,10 +5,10 @@
 # is what unlocks `zipfile` DEFLATE entries and PDF FlateDecode.
 #
 #     import zlib
-#     var raw: List<int> = zlib_decompress(zlib_compress(data));
+#     var raw: list<int> = zlib_decompress(zlib_compress(data));
 #
 # Adaptation rules (stdlib-wide convention):
-# - Python `bytes` is SWPL `List<int>` (0..255); all inputs validated.
+# - Python `bytes` is SWPL `list<int>` (0..255); all inputs validated.
 # - Because SWPL stdlib modules share one flat namespace (`compress`
 #   already belongs to itertools), the Python names are exposed with
 #   the module prefix: `zlib_compress`, `zlib_decompress`,
@@ -17,22 +17,22 @@
 # - `zlib_decompress` verifies the zlib header check bits and the
 #   Adler-32 trailer; `zlib_inflate` is the raw RFC 1951 form used by
 #   ZIP (method 8) and PDF (FlateDecode).
-# - Compression emits *stored* (uncompressed) DEFLATE blocks: valid
-#   zlib/gzip/zip output that every inflater accepts, but no size
-#   reduction. A `level` parameter is accepted for API shape and
-#   ignored (documented divergence); output is deterministic.
+# - Compression emits one fixed-Huffman DEFLATE block with LZ77
+#   hash-chain matching (real size reduction; deterministic output,
+#   accepted by CPython's zlib). The fixed table trades a little
+#   ratio for simplicity; no dynamic-block or level tuning.
 # - Errors raise ValueError with CPython-zlib-style wording.
 # - `crc32` is NOT defined here: `zipfile.crc32` owns that name in
 #   the flat stdlib namespace (identical algorithm); import zipfile
 #   for CRC-32. `adler32` lives here.
 
-var _ZLIB_LEN_BASE: List<int> = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
-var _ZLIB_LEN_EXTRA: List<int> = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
-var _ZLIB_DIST_BASE: List<int> = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577];
-var _ZLIB_DIST_EXTRA: List<int> = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
-var _ZLIB_CLEN_ORDER: List<int> = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+var _ZLIB_LEN_BASE: list<int> = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
+var _ZLIB_LEN_EXTRA: list<int> = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
+var _ZLIB_DIST_BASE: list<int> = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577];
+var _ZLIB_DIST_EXTRA: list<int> = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
+var _ZLIB_CLEN_ORDER: list<int> = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
 
-fn _zlib_validate(data: List<int>) -> void {
+fn _zlib_validate(data: list<int>) -> void {
     var i: int = 0;
     while i < len(data) {
         if data[i] < 0 or data[i] > 255 {
@@ -44,12 +44,12 @@ fn _zlib_validate(data: List<int>) -> void {
 
 # Bit reader: bits are consumed LSB-first from the byte stream.
 class _ZlibBits {
-    var data: List<int>;
+    var data: list<int>;
     var pos: int;
     var bitbuf: int;
     var bitcnt: int;
 
-    fn __init__(self, data: List<int>) {
+    fn __init__(self, data: list<int>) {
         self.data = data;
         self.pos = 0;
         self.bitbuf = 0;
@@ -79,10 +79,10 @@ class _ZlibBits {
 }
 
 class _ZlibHuff {
-    var counts: List<int>;
-    var symbols: List<int>;
+    var counts: list<int>;
+    var symbols: list<int>;
 
-    fn __init__(self, lengths: List<int>, total: int) {
+    fn __init__(self, lengths: list<int>, total: int) {
         self.counts = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
         var i: int = 0;
         while i < total {
@@ -93,7 +93,7 @@ class _ZlibHuff {
             i += 1;
         }
         # Single-code edge case (one distance code of length 1) is fine.
-        var offs: List<int> = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        var offs: list<int> = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
         var ln: int = 1;
         while ln < 15 {
             offs[ln + 1] = offs[ln] + self.counts[ln];
@@ -105,7 +105,7 @@ class _ZlibHuff {
             list_append(self.symbols, 0);
             s += 1;
         }
-        var put: List<int> = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        var put: list<int> = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
         var place: int = 0;
         while place < 15 {
             put[place] = offs[place];
@@ -142,7 +142,7 @@ fn _zlib_decode(reader: _ZlibBits, huff: _ZlibHuff) -> int {
 }
 
 fn _zlib_fixed_lit() -> _ZlibHuff {
-    var lengths: List<int> = [];
+    var lengths: list<int> = [];
     var i: int = 0;
     while i < 288 {
         var l: int = 8;
@@ -159,7 +159,7 @@ fn _zlib_fixed_lit() -> _ZlibHuff {
 }
 
 fn _zlib_fixed_dist() -> _ZlibHuff {
-    var lengths: List<int> = [];
+    var lengths: list<int> = [];
     var i: int = 0;
     while i < 32 {
         list_append(lengths, 5);
@@ -168,11 +168,11 @@ fn _zlib_fixed_dist() -> _ZlibHuff {
     return _ZlibHuff(lengths, 32);
 }
 
-fn _zlib_dynamic(reader: _ZlibBits) -> List<_ZlibHuff> {
+fn _zlib_dynamic(reader: _ZlibBits) -> list<_ZlibHuff> {
     var hlit: int = reader.need(5) + 257;
     var hdist: int = reader.need(5) + 1;
     var hclen: int = reader.need(4) + 4;
-    var clen: List<int> = [];
+    var clen: list<int> = [];
     var i: int = 0;
     while i < 19 {
         list_append(clen, 0);
@@ -184,7 +184,7 @@ fn _zlib_dynamic(reader: _ZlibBits) -> List<_ZlibHuff> {
         i += 1;
     }
     var cl_huff: _ZlibHuff = _ZlibHuff(clen, 19);
-    var lengths: List<int> = [];
+    var lengths: list<int> = [];
     var total: int = hlit + hdist;
     i = 0;
     while i < total {
@@ -238,25 +238,25 @@ fn _zlib_dynamic(reader: _ZlibBits) -> List<_ZlibHuff> {
             raise ValueError("invalid code length code");
         }
     }
-    var lit_lengths: List<int> = [];
+    var lit_lengths: list<int> = [];
     var j: int = 0;
     while j < hlit {
         list_append(lit_lengths, lengths[j]);
         j += 1;
     }
-    var dist_lengths: List<int> = [];
+    var dist_lengths: list<int> = [];
     var d: int = 0;
     while d < hdist {
         list_append(dist_lengths, lengths[hlit + d]);
         d += 1;
     }
-    var pair: List<_ZlibHuff> = [];
+    var pair: list<_ZlibHuff> = [];
     list_append(pair, _ZlibHuff(lit_lengths, hlit));
     list_append(pair, _ZlibHuff(dist_lengths, hdist));
     return pair;
 }
 
-fn _zlib_block(reader: _ZlibBits, out: List<int>, lit: _ZlibHuff, dist_huff: _ZlibHuff) -> void {
+fn _zlib_block(reader: _ZlibBits, out: list<int>, lit: _ZlibHuff, dist_huff: _ZlibHuff) -> void {
     while true {
         var sym: int = _zlib_decode(reader, lit);
         if sym < 256 {
@@ -287,10 +287,10 @@ fn _zlib_block(reader: _ZlibBits, out: List<int>, lit: _ZlibHuff, dist_huff: _Zl
 }
 
 # Raw RFC 1951 DEFLATE decompression (no zlib wrapper/header).
-fn zlib_inflate(data: List<int>) -> List<int> {
+fn zlib_inflate(data: list<int>) -> list<int> {
     _zlib_validate(data);
     var reader: _ZlibBits = _ZlibBits(data);
-    var out: List<int> = [];
+    var out: list<int> = [];
     var done: bool = false;
     while !done {
         var bfinal: int = reader.need(1);
@@ -310,7 +310,7 @@ fn zlib_inflate(data: List<int>) -> List<int> {
         } else if btype == 1 {
             _zlib_block(reader, out, _zlib_fixed_lit(), _zlib_fixed_dist());
         } else if btype == 2 {
-            var pair: List<_ZlibHuff> = _zlib_dynamic(reader);
+            var pair: list<_ZlibHuff> = _zlib_dynamic(reader);
             _zlib_block(reader, out, pair[0], pair[1]);
         } else {
             raise ValueError("invalid block type");
@@ -322,7 +322,7 @@ fn zlib_inflate(data: List<int>) -> List<int> {
     return out;
 }
 
-fn adler32_value(data: List<int>, value: int = 1) -> int {
+fn adler32_value(data: list<int>, value: int = 1) -> int {
     _zlib_validate(data);
     var a: int = value & 65535;
     var b: int = (value >> 16) & 65535;
@@ -335,12 +335,12 @@ fn adler32_value(data: List<int>, value: int = 1) -> int {
     return (b << 16) | a;
 }
 
-fn adler32(data: List<int>) -> int {
+fn adler32(data: list<int>) -> int {
     return adler32_value(data, 1);
 }
 
 # zlib-wrapper (RFC 1950) decompression with Adler-32 verification.
-fn zlib_decompress(data: List<int>) -> List<int> {
+fn zlib_decompress(data: list<int>) -> list<int> {
     _zlib_validate(data);
     if len(data) < 2 {
         raise ValueError("incomplete or truncated stream");
@@ -362,13 +362,13 @@ fn zlib_decompress(data: List<int>) -> List<int> {
     if len(data) < 6 {
         raise ValueError("incomplete or truncated stream");
     }
-    var body: List<int> = [];
+    var body: list<int> = [];
     var i: int = 2;
     while i < len(data) - 4 {
         list_append(body, data[i]);
         i += 1;
     }
-    var out: List<int> = zlib_inflate(body);
+    var out: list<int> = zlib_inflate(body);
     var want: int = (data[len(data) - 4] << 24) | (data[len(data) - 3] << 16) | (data[len(data) - 2] << 8) | data[len(data) - 1];
     if adler32(out) != want {
         raise ValueError("incorrect data check");
@@ -376,51 +376,237 @@ fn zlib_decompress(data: List<int>) -> List<int> {
     return out;
 }
 
-# Raw DEFLATE compression as stored blocks (see header note).
-fn zlib_deflate(data: List<int>) -> List<int> {
-    _zlib_validate(data);
-    var out: List<int> = [];
-    if len(data) == 0 {
-        list_append(out, 1);
-        list_append(out, 0);
-        list_append(out, 0);
-        list_append(out, 255);
-        list_append(out, 255);
-        return out;
+# Bit writer: bits packed LSB-first; Huffman codes are emitted
+# MSB-first (bit-reversed) via put_code.
+class _ZlibBitWriter {
+    var out: list<int>;
+    var bitbuf: int;
+    var bitcnt: int;
+
+    fn __init__(self) {
+        self.out = [];
+        self.bitbuf = 0;
+        self.bitcnt = 0;
     }
-    var pos: int = 0;
-    while pos < len(data) {
-        var remaining: int = len(data) - pos;
-        var chunk: int = remaining;
-        if chunk > 65535 {
-            chunk = 65535;
+
+    fn put(self, value: int, count: int) -> void {
+        self.bitbuf = self.bitbuf | (value << self.bitcnt);
+        self.bitcnt = self.bitcnt + count;
+        while self.bitcnt >= 8 {
+            list_append(self.out, self.bitbuf & 255);
+            self.bitbuf = self.bitbuf >> 8;
+            self.bitcnt = self.bitcnt - 8;
         }
-        var last: int = 0;
-        if pos + chunk >= len(data) {
-            last = 1;
-        }
-        list_append(out, last);
-        list_append(out, chunk & 255);
-        list_append(out, (chunk >> 8) & 255);
-        var nlen: int = chunk ^ 65535;
-        list_append(out, nlen & 255);
-        list_append(out, (nlen >> 8) & 255);
-        var k: int = 0;
-        while k < chunk {
-            list_append(out, data[pos + k]);
-            k += 1;
-        }
-        pos += chunk;
     }
-    return out;
+
+    fn put_code(self, code: int, length: int) -> void {
+        var rev: int = 0;
+        var bits: int = code;
+        var i: int = 0;
+        while i < length {
+            rev = (rev << 1) | (bits & 1);
+            bits = bits >> 1;
+            i += 1;
+        }
+        self.put(rev, length);
+    }
+
+    fn finish(self) -> list<int> {
+        if self.bitcnt > 0 {
+            list_append(self.out, self.bitbuf & 255);
+            self.bitbuf = 0;
+            self.bitcnt = 0;
+        }
+        return self.out;
+    }
 }
 
-# zlib-wrapper compression (header 0x78 0x01 suits stored blocks).
-fn zlib_compress(data: List<int>) -> List<int> {
-    var out: List<int> = [];
+# Canonical Huffman codes for a code-length table (RFC 1951 3.2.2).
+fn _zlib_codes(lengths: list<int>, total: int) -> list<int> {
+    var counts: list<int> = [];
+    var i: int = 0;
+    while i < 16 {
+        list_append(counts, 0);
+        i += 1;
+    }
+    i = 0;
+    while i < total {
+        counts[lengths[i]] = counts[lengths[i]] + 1;
+        i += 1;
+    }
+    counts[0] = 0;
+    var nxt: list<int> = [];
+    i = 0;
+    while i < 16 {
+        list_append(nxt, 0);
+        i += 1;
+    }
+    var code: int = 0;
+    var ln: int = 1;
+    while ln < 16 {
+        code = (code + counts[ln - 1]) << 1;
+        nxt[ln] = code;
+        ln += 1;
+    }
+    var codes: list<int> = [];
+    i = 0;
+    while i < total {
+        list_append(codes, 0);
+        i += 1;
+    }
+    i = 0;
+    while i < total {
+        if lengths[i] != 0 {
+            codes[i] = nxt[lengths[i]];
+            nxt[lengths[i]] = nxt[lengths[i]] + 1;
+        }
+        i += 1;
+    }
+    return codes;
+}
+
+fn _zlib_len_symbol(length: int) -> int {
+    var idx: int = 0;
+    var i: int = 0;
+    while i < 29 {
+        if _ZLIB_LEN_BASE[i] <= length {
+            idx = i;
+        }
+        i += 1;
+    }
+    return idx;
+}
+
+fn _zlib_dist_symbol(dist: int) -> int {
+    var idx: int = 0;
+    var i: int = 0;
+    while i < 30 {
+        if _ZLIB_DIST_BASE[i] <= dist {
+            idx = i;
+        }
+        i += 1;
+    }
+    return idx;
+}
+
+fn _zlib_hash(data: list<int>, pos: int) -> int {
+    return (((data[pos] << 8) ^ (data[pos + 1] << 4) ^ data[pos + 2]) & 16383);
+}
+
+# Raw RFC 1951 DEFLATE compression: one fixed-Huffman block with
+# greedy LZ77 matching over 3-byte hash chains (window 32768, max
+# match 258). Real size reduction on repetitive input; output is
+# deterministic and accepted by every RFC 1951 inflater (CPython
+# zlib, browsers, Excel).
+fn zlib_deflate(data: list<int>) -> list<int> {
+    _zlib_validate(data);
+    var n: int = len(data);
+    var writer: _ZlibBitWriter = _ZlibBitWriter();
+    writer.put(1, 1);
+    writer.put(1, 2);
+    var lit_lengths: list<int> = [];
+    var i: int = 0;
+    while i < 288 {
+        var l: int = 8;
+        if i >= 144 and i <= 255 {
+            l = 9;
+        }
+        if i >= 256 and i <= 279 {
+            l = 7;
+        }
+        list_append(lit_lengths, l);
+        i += 1;
+    }
+    var lit_codes: list<int> = _zlib_codes(lit_lengths, 288);
+    var dist_lengths: list<int> = [];
+    i = 0;
+    while i < 32 {
+        list_append(dist_lengths, 5);
+        i += 1;
+    }
+    var dist_codes: list<int> = _zlib_codes(dist_lengths, 32);
+    var head: list<int> = [];
+    i = 0;
+    while i < 16384 {
+        list_append(head, -1);
+        i += 1;
+    }
+    var prev: list<int> = [];
+    i = 0;
+    while i < n {
+        list_append(prev, -1);
+        i += 1;
+    }
+    var pos: int = 0;
+    while pos < n {
+        var best_len: int = 0;
+        var best_dist: int = 0;
+        if pos + 3 <= n {
+            var max_len: int = n - pos;
+            if max_len > 258 {
+                max_len = 258;
+            }
+            var cand: int = head[_zlib_hash(data, pos)];
+            var tries: int = 0;
+            while cand >= 0 and tries < 256 {
+                var dist: int = pos - cand;
+                if dist > 32768 {
+                    cand = -1;
+                } else {
+                    var mlen: int = 0;
+                    while mlen < max_len and data[cand + mlen] == data[pos + mlen] {
+                        mlen += 1;
+                    }
+                    if mlen > best_len {
+                        best_len = mlen;
+                        best_dist = dist;
+                        if mlen >= max_len {
+                            tries = 256;
+                        }
+                    }
+                    cand = prev[cand];
+                    tries += 1;
+                }
+            }
+        }
+        if best_len >= 3 {
+            var li: int = _zlib_len_symbol(best_len);
+            writer.put_code(lit_codes[257 + li], lit_lengths[257 + li]);
+            writer.put(best_len - _ZLIB_LEN_BASE[li], _ZLIB_LEN_EXTRA[li]);
+            var di: int = _zlib_dist_symbol(best_dist);
+            writer.put_code(dist_codes[di], 5);
+            writer.put(best_dist - _ZLIB_DIST_BASE[di], _ZLIB_DIST_EXTRA[di]);
+            var endp: int = pos + best_len;
+            var k: int = pos;
+            while k < endp {
+                if k + 3 <= n {
+                    var h: int = _zlib_hash(data, k);
+                    prev[k] = head[h];
+                    head[h] = k;
+                }
+                k += 1;
+            }
+            pos += best_len;
+        } else {
+            writer.put_code(lit_codes[data[pos]], lit_lengths[data[pos]]);
+            if pos + 3 <= n {
+                var h2: int = _zlib_hash(data, pos);
+                prev[pos] = head[h2];
+                head[h2] = pos;
+            }
+            pos += 1;
+        }
+    }
+    writer.put_code(lit_codes[256], lit_lengths[256]);
+    return writer.finish();
+}
+
+# zlib-wrapper compression (RFC 1950 header + Adler-32 trailer).
+fn zlib_compress(data: list<int>) -> list<int> {
+    var out: list<int> = [];
     list_append(out, 120);
     list_append(out, 1);
-    var raw: List<int> = zlib_deflate(data);
+    var raw: list<int> = zlib_deflate(data);
     var i: int = 0;
     while i < len(raw) {
         list_append(out, raw[i]);
@@ -458,12 +644,12 @@ var Z_BLOCK: int = 5;
 var Z_TREES: int = 6;
 var DEFLATED: int = 8;
 
-fn compress(data: List<int>) -> List<int> { return zlib_compress(data); }
-fn decompress(data: List<int>) -> List<int> { return zlib_decompress(data); }
-fn deflate(data: List<int>) -> List<int> { return zlib_deflate(data); }
-fn inflate(data: List<int>) -> List<int> { return zlib_inflate(data); }
+fn compress(data: list<int>) -> list<int> { return zlib_compress(data); }
+fn decompress(data: list<int>) -> list<int> { return zlib_decompress(data); }
+fn deflate(data: list<int>) -> list<int> { return zlib_deflate(data); }
+fn inflate(data: list<int>) -> list<int> { return zlib_inflate(data); }
 
-fn crc32(data: List<int>, value: int = 0) -> int {
+fn crc32(data: list<int>, value: int = 0) -> int {
     _zlib_validate(data);
     var crc: int = value ^ 4294967295;
     var i: int = 0;
@@ -480,19 +666,19 @@ fn crc32(data: List<int>, value: int = 0) -> int {
 }
 
 class CompressObj {
-    var _data: List<int>;
+    var _data: list<int>;
     fn __init__(self) { self._data = []; }
-    fn compress(self, data: List<int>) -> List<int> {
+    fn compress(self, data: list<int>) -> list<int> {
         var i: int = 0;
         while i < len(data) { list_append(self._data, data[i]); i += 1; }
         return [];
     }
-    fn flush(self) -> List<int> { var out: List<int> = zlib_compress(self._data); self._data = []; return out; }
+    fn flush(self) -> list<int> { var out: list<int> = zlib_compress(self._data); self._data = []; return out; }
 }
 class DecompressObj {
     fn __init__(self) {}
-    fn decompress(self, data: List<int>) -> List<int> { return zlib_decompress(data); }
-    fn flush(self) -> List<int> { return []; }
+    fn decompress(self, data: list<int>) -> list<int> { return zlib_decompress(data); }
+    fn flush(self) -> list<int> { return []; }
 }
 fn compressobj() -> CompressObj { return CompressObj(); }
 fn decompressobj() -> DecompressObj { return DecompressObj(); }

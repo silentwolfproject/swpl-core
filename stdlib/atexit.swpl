@@ -5,7 +5,7 @@
 # names were registered and clears the registry without invoking them --
 # there is no SWPL function-value mechanism to invoke by name.
 
-var _registry: List<str> = [];
+var _registry: list<str> = [];
 
 fn register(name: str) -> str {
     list_append(_registry, name);
@@ -13,7 +13,7 @@ fn register(name: str) -> str {
 }
 
 fn unregister(name: str) -> bool {
-    var kept: List<str> = [];
+    var kept: list<str> = [];
     var found: bool = false;
     var i: int = 0;
     while i < len(_registry) {

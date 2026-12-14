@@ -2,10 +2,10 @@
 # entirely in SWPL source (no native builtin dependency beyond chr/ord).
 #
 # Adaptation rules (the stdlib-wide convention):
-# - Python `bytes` is SWPL `List<int>` with values 0..255. Every encode
+# - Python `bytes` is SWPL `list<int>` with values 0..255. Every encode
 #   validates that range and raises ValueError otherwise, like CPython.
 # - Encoders return `str` (the encoded ASCII text). Decoders take `str`
-#   and return the reconstructed `List<int>`.
+#   and return the reconstructed `list<int>`.
 # - Python-named functions (`b64encode`, `b32decode`, ...) operate on
 #   bytes. `*_text` variants convert through UTF-8 text first, mirroring
 #   the common Python idiom `base64.b64encode(s.encode()).decode()`.
@@ -33,7 +33,7 @@ var max_line_size: int = 76;
 
 # --- shared helpers ---------------------------------------------------
 
-fn _b64_validate_bytes(data: List<int>) {
+fn _b64_validate_bytes(data: list<int>) {
     var i: int = 0;
     while i < len(data) {
         if data[i] < 0 or data[i] > 255 {
@@ -43,7 +43,7 @@ fn _b64_validate_bytes(data: List<int>) {
     }
 }
 
-fn _b64_byte_at(data: List<int>, index: int) -> int {
+fn _b64_byte_at(data: list<int>, index: int) -> int {
     if index >= len(data) {
         return 0;
     }
@@ -126,7 +126,7 @@ fn _b64_wrap_lines(text: str, width: int) -> str {
 
 # --- base64 (RFC 4648 sec. 4), standard and URL-safe -------------------
 
-fn _b64_encode_with(data: List<int>, alphabet: str) -> str {
+fn _b64_encode_with(data: list<int>, alphabet: str) -> str {
     _b64_validate_bytes(data);
     var out: str = "";
     var i: int = 0;
@@ -152,9 +152,9 @@ fn _b64_encode_with(data: List<int>, alphabet: str) -> str {
     return out;
 }
 
-fn _b64_decode_with(text: str, alphabet: str) -> List<int> {
+fn _b64_decode_with(text: str, alphabet: str) -> list<int> {
     var clean: str = _b64_strip_ws(text);
-    var out: List<int> = [];
+    var out: list<int> = [];
     if len(clean) == 0 {
         return out;
     }
@@ -205,11 +205,11 @@ fn _b64_decode_with(text: str, alphabet: str) -> List<int> {
     return out;
 }
 
-fn encode_bytes(data: List<int>) -> str {
+fn encode_bytes(data: list<int>) -> str {
     return b64encode(data);
 }
 
-fn decode_bytes(text: str) -> List<int> {
+fn decode_bytes(text: str) -> list<int> {
     return b64decode(text);
 }
 
@@ -221,19 +221,19 @@ fn decode_text(text: str) -> str {
     return bytes_to_str(b64decode(text));
 }
 
-fn b64encode(data: List<int>) -> str {
+fn b64encode(data: list<int>) -> str {
     return _b64_encode_with(data, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/");
 }
 
-fn b64decode(text: str) -> List<int> {
+fn b64decode(text: str) -> list<int> {
     return _b64_decode_with(text, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/");
 }
 
-fn standard_b64encode(data: List<int>) -> str {
+fn standard_b64encode(data: list<int>) -> str {
     return b64encode(data);
 }
 
-fn standard_b64decode(text: str) -> List<int> {
+fn standard_b64decode(text: str) -> list<int> {
     return b64decode(text);
 }
 
@@ -245,11 +245,11 @@ fn b64decode_text(text: str) -> str {
     return bytes_to_str(b64decode(text));
 }
 
-fn urlsafe_b64encode(data: List<int>) -> str {
+fn urlsafe_b64encode(data: list<int>) -> str {
     return _b64_encode_with(data, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_");
 }
 
-fn urlsafe_b64decode(text: str) -> List<int> {
+fn urlsafe_b64decode(text: str) -> list<int> {
     return _b64_decode_with(text, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_");
 }
 
@@ -286,7 +286,7 @@ fn urlsafe_decode_text(text: str) -> str {
     return bytes_to_str(urlsafe_b64decode(cleaned));
 }
 
-fn urlsafe_encode_bytes(data: List<int>) -> str {
+fn urlsafe_encode_bytes(data: list<int>) -> str {
     var encoded: str = urlsafe_b64encode(data);
     var out: str = "";
     var i: int = 0;
@@ -299,7 +299,7 @@ fn urlsafe_encode_bytes(data: List<int>) -> str {
     return out;
 }
 
-fn urlsafe_decode_bytes(text: str) -> List<int> {
+fn urlsafe_decode_bytes(text: str) -> list<int> {
     var cleaned: str = text;
     while len(cleaned) % 4 != 0 {
         cleaned += "=";
@@ -307,7 +307,7 @@ fn urlsafe_decode_bytes(text: str) -> List<int> {
     return urlsafe_b64decode(cleaned);
 }
 
-fn encodebytes(data: List<int>) -> str {
+fn encodebytes(data: list<int>) -> str {
     var encoded: str = b64encode(data);
     if len(encoded) == 0 {
         return "";
@@ -315,7 +315,7 @@ fn encodebytes(data: List<int>) -> str {
     return _b64_wrap_lines(encoded, 76) + "\n";
 }
 
-fn decodebytes(text: str) -> List<int> {
+fn decodebytes(text: str) -> list<int> {
     return b64decode(_b64_strip_ws(text));
 }
 
@@ -329,7 +329,7 @@ fn decodebytes_text(text: str) -> str {
 
 # --- base32 (RFC 4648 sec. 6) and base32hex (sec. 7) -------------------
 
-fn _b32_encode_with(data: List<int>, alphabet: str) -> str {
+fn _b32_encode_with(data: list<int>, alphabet: str) -> str {
     _b64_validate_bytes(data);
     var out: str = "";
     var i: int = 0;
@@ -363,7 +363,7 @@ fn _b32_encode_with(data: List<int>, alphabet: str) -> str {
     return out;
 }
 
-fn _b32_decode_with(text: str, alphabet: str, casefold: bool, map01: str) -> List<int> {
+fn _b32_decode_with(text: str, alphabet: str, casefold: bool, map01: str) -> list<int> {
     var clean: str = _b64_strip_ws(text);
     if len(map01) > 0 {
         if len(map01) != 1 {
@@ -387,7 +387,7 @@ fn _b32_decode_with(text: str, alphabet: str, casefold: bool, map01: str) -> Lis
     if casefold {
         clean = _b64_upper_ascii(clean);
     }
-    var out: List<int> = [];
+    var out: list<int> = [];
     if len(clean) == 0 {
         return out;
     }
@@ -431,19 +431,19 @@ fn _b32_decode_with(text: str, alphabet: str, casefold: bool, map01: str) -> Lis
     return out;
 }
 
-fn b32encode(data: List<int>) -> str {
+fn b32encode(data: list<int>) -> str {
     return _b32_encode_with(data, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567");
 }
 
-fn b32decode(text: str) -> List<int> {
+fn b32decode(text: str) -> list<int> {
     return _b32_decode_with(text, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567", false, "");
 }
 
-fn b32decode_casefold(text: str, casefold: bool) -> List<int> {
+fn b32decode_casefold(text: str, casefold: bool) -> list<int> {
     return _b32_decode_with(text, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567", casefold, "");
 }
 
-fn b32decode_map01(text: str, map01: str) -> List<int> {
+fn b32decode_map01(text: str, map01: str) -> list<int> {
     return _b32_decode_with(text, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567", false, map01);
 }
 
@@ -455,15 +455,15 @@ fn b32decode_text(text: str) -> str {
     return bytes_to_str(b32decode(text));
 }
 
-fn b32hexencode(data: List<int>) -> str {
+fn b32hexencode(data: list<int>) -> str {
     return _b32_encode_with(data, "0123456789ABCDEFGHIJKLMNOPQRSTUV");
 }
 
-fn b32hexdecode(text: str) -> List<int> {
+fn b32hexdecode(text: str) -> list<int> {
     return _b32_decode_with(text, "0123456789ABCDEFGHIJKLMNOPQRSTUV", false, "");
 }
 
-fn b32hexdecode_casefold(text: str, casefold: bool) -> List<int> {
+fn b32hexdecode_casefold(text: str, casefold: bool) -> list<int> {
     return _b32_decode_with(text, "0123456789ABCDEFGHIJKLMNOPQRSTUV", casefold, "");
 }
 
@@ -491,7 +491,7 @@ fn _b16_value(ch: str, casefold: bool) -> int {
     return -1;
 }
 
-fn b16encode(data: List<int>) -> str {
+fn b16encode(data: list<int>) -> str {
     _b64_validate_bytes(data);
     var digits: str = "0123456789ABCDEF";
     var out: str = "";
@@ -504,11 +504,11 @@ fn b16encode(data: List<int>) -> str {
     return out;
 }
 
-fn _b16_decode_with(text: str, casefold: bool) -> List<int> {
+fn _b16_decode_with(text: str, casefold: bool) -> list<int> {
     if len(text) % 2 != 0 {
         raise ValueError("Odd-length string");
     }
-    var out: List<int> = [];
+    var out: list<int> = [];
     var i: int = 0;
     while i < len(text) {
         var hi: int = _b16_value(text[i], casefold);
@@ -522,11 +522,11 @@ fn _b16_decode_with(text: str, casefold: bool) -> List<int> {
     return out;
 }
 
-fn b16decode(text: str) -> List<int> {
+fn b16decode(text: str) -> list<int> {
     return _b16_decode_with(text, false);
 }
 
-fn b16decode_casefold(text: str, casefold: bool) -> List<int> {
+fn b16decode_casefold(text: str, casefold: bool) -> list<int> {
     return _b16_decode_with(text, casefold);
 }
 
@@ -540,7 +540,7 @@ fn b16decode_text(text: str) -> str {
 
 # --- ascii85 / base85 / z85 (85-digit groups) --------------------------
 
-fn _85_group_value(data: List<int>, index: int) -> int {
+fn _85_group_value(data: list<int>, index: int) -> int {
     var value: int = 0;
     var j: int = 0;
     while j < 4 {
@@ -550,9 +550,9 @@ fn _85_group_value(data: List<int>, index: int) -> int {
     return value;
 }
 
-fn _85_digits_of(value: int) -> List<int> {
-    var powers: List<int> = [52200625, 614125, 7225, 85, 1];
-    var digits: List<int> = [];
+fn _85_digits_of(value: int) -> list<int> {
+    var powers: list<int> = [52200625, 614125, 7225, 85, 1];
+    var digits: list<int> = [];
     var rest: int = value;
     var j: int = 0;
     while j < 5 {
@@ -567,7 +567,7 @@ fn _85_digits_of(value: int) -> List<int> {
     return digits;
 }
 
-fn _85_value_of(digits: List<int>) -> int {
+fn _85_value_of(digits: list<int>) -> int {
     var value: int = 0;
     var j: int = 0;
     while j < len(digits) {
@@ -577,7 +577,7 @@ fn _85_value_of(digits: List<int>) -> int {
     return value;
 }
 
-fn _85_append_bytes(out: List<int>, value: int, count: int) {
+fn _85_append_bytes(out: list<int>, value: int, count: int) {
     if count > 0 {
         list_append(out, (value >> 24) & 255);
     }
@@ -592,11 +592,11 @@ fn _85_append_bytes(out: List<int>, value: int, count: int) {
     }
 }
 
-fn a85encode(data: List<int>) -> str {
+fn a85encode(data: list<int>) -> str {
     return a85encode_opts(data, false, 0, false, false);
 }
 
-fn _a85_encode_opts_impl(data: List<int>, foldspaces: bool, wrapcol: int, pad: bool, adobe: bool) -> str {
+fn _a85_encode_opts_impl(data: list<int>, foldspaces: bool, wrapcol: int, pad: bool, adobe: bool) -> str {
     _b64_validate_bytes(data);
     var body: str = "";
     var i: int = 0;
@@ -614,7 +614,7 @@ fn _a85_encode_opts_impl(data: List<int>, foldspaces: bool, wrapcol: int, pad: b
         } else if pad && rem < 4 && value == 0 {
             body += "z";
         } else {
-            var digits: List<int> = _85_digits_of(value);
+            var digits: list<int> = _85_digits_of(value);
             var keep: int = rem + 1;
             if pad {
                 keep = 5;
@@ -638,15 +638,15 @@ fn _a85_encode_opts_impl(data: List<int>, foldspaces: bool, wrapcol: int, pad: b
     return result;
 }
 
-fn a85encode_opts(data: List<int>, foldspaces: bool, wrapcol: int, pad: bool, adobe: bool) -> str {
+fn a85encode_opts(data: list<int>, foldspaces: bool, wrapcol: int, pad: bool, adobe: bool) -> str {
     return _a85_encode_opts_impl(data, foldspaces, wrapcol, pad, adobe);
 }
 
-fn a85decode(text: str) -> List<int> {
+fn a85decode(text: str) -> list<int> {
     return _a85_decode_opts(text, false, false);
 }
 
-fn _a85_decode_opts(text: str, foldspaces: bool, adobe: bool) -> List<int> {
+fn _a85_decode_opts(text: str, foldspaces: bool, adobe: bool) -> list<int> {
     var clean: str = text;
     if adobe {
         var start: int = 0;
@@ -684,8 +684,8 @@ fn _a85_decode_opts(text: str, foldspaces: bool, adobe: bool) -> List<int> {
         }
     }
     var stripped: str = _b64_strip_ws(clean);
-    var out: List<int> = [];
-    var group: List<int> = [];
+    var out: list<int> = [];
+    var group: list<int> = [];
     var i: int = 0;
     while i < len(stripped) {
         var ch: str = stripped[i];
@@ -742,7 +742,7 @@ fn _a85_decode_opts(text: str, foldspaces: bool, adobe: bool) -> List<int> {
     return out;
 }
 
-fn a85decode_opts(text: str, foldspaces: bool, adobe: bool) -> List<int> {
+fn a85decode_opts(text: str, foldspaces: bool, adobe: bool) -> list<int> {
     return _a85_decode_opts(text, foldspaces, adobe);
 }
 
@@ -758,11 +758,11 @@ fn _b85_alphabet() -> str {
     return "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%&()*+-;<=>?@^_`{|}~";
 }
 
-fn b85encode(data: List<int>) -> str {
+fn b85encode(data: list<int>) -> str {
     return _b85_encode_opts(data, false);
 }
 
-fn _b85_encode_opts(data: List<int>, pad: bool) -> str {
+fn _b85_encode_opts(data: list<int>, pad: bool) -> str {
     _b64_validate_bytes(data);
     var alphabet: str = _b85_alphabet();
     var out: str = "";
@@ -773,7 +773,7 @@ fn _b85_encode_opts(data: List<int>, pad: bool) -> str {
             rem = 4;
         }
         var value: int = _85_group_value(data, i);
-        var digits: List<int> = _85_digits_of(value);
+        var digits: list<int> = _85_digits_of(value);
         var keep: int = rem + 1;
         if pad {
             keep = 5;
@@ -788,14 +788,14 @@ fn _b85_encode_opts(data: List<int>, pad: bool) -> str {
     return out;
 }
 
-fn b85encode_pad(data: List<int>, pad: bool) -> str {
+fn b85encode_pad(data: list<int>, pad: bool) -> str {
     return _b85_encode_opts(data, pad);
 }
 
-fn b85decode(text: str) -> List<int> {
+fn b85decode(text: str) -> list<int> {
     var alphabet: str = _b85_alphabet();
-    var out: List<int> = [];
-    var group: List<int> = [];
+    var out: list<int> = [];
+    var group: list<int> = [];
     var i: int = 0;
     while i < len(text) {
         var digit: int = _b64_alpha_index(alphabet, text[i]);
@@ -842,7 +842,7 @@ fn _z85_alphabet() -> str {
     return "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-:+=^!/*?&<>()[]{}@%$#";
 }
 
-fn z85encode(data: List<int>) -> str {
+fn z85encode(data: list<int>) -> str {
     _b64_validate_bytes(data);
     if len(data) % 4 != 0 {
         raise ValueError("Z85 input length must be a multiple of 4");
@@ -852,7 +852,7 @@ fn z85encode(data: List<int>) -> str {
     var i: int = 0;
     while i < len(data) {
         var value: int = _85_group_value(data, i);
-        var digits: List<int> = _85_digits_of(value);
+        var digits: list<int> = _85_digits_of(value);
         var j: int = 0;
         while j < 5 {
             out += alphabet[digits[j]];
@@ -863,15 +863,15 @@ fn z85encode(data: List<int>) -> str {
     return out;
 }
 
-fn z85decode(text: str) -> List<int> {
+fn z85decode(text: str) -> list<int> {
     if len(text) % 5 != 0 {
         raise ValueError("Z85 input length must be a multiple of 5");
     }
     var alphabet: str = _z85_alphabet();
-    var out: List<int> = [];
+    var out: list<int> = [];
     var i: int = 0;
     while i < len(text) {
-        var group: List<int> = [];
+        var group: list<int> = [];
         var j: int = 0;
         while j < 5 {
             var digit: int = _b64_alpha_index(alphabet, text[i + j]);

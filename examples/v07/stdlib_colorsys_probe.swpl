@@ -1,6 +1,6 @@
 from colorsys import rgb_to_hsv, hsv_to_rgb, rgb_to_hls, hls_to_rgb, rgb_to_yiq, yiq_to_rgb
 
-fn close_list(a: List<float>, b: List<float>) -> bool {
+fn close_list(a: list<float>, b: list<float>) -> bool {
     if len(a) != len(b) {
         return false;
     }
@@ -69,9 +69,9 @@ fn main() {
     assert(close_list(yiq_to_rgb(0.181, -0.09207, 0.00991), [0.1, 0.2, 0.3]));
     assert(close_list(yiq_to_rgb(0.0, 1.0, 0.0), [0.9468822170900693, 0.0, 0.0]));
     assert(close_list(yiq_to_rgb(0.0, 0.0, 1.0), [0.6235565819861433, 0.0, 1.0]));
-    var roundtrip: List<float> = rgb_to_yiq(0.2, 0.4, 0.6);
+    var roundtrip: list<float> = rgb_to_yiq(0.2, 0.4, 0.6);
     assert(close_list(yiq_to_rgb(roundtrip[0], roundtrip[1], roundtrip[2]), [0.2, 0.4, 0.6]));
-    var hsv: List<float> = rgb_to_hsv(0.1, 0.2, 0.3);
+    var hsv: list<float> = rgb_to_hsv(0.1, 0.2, 0.3);
     assert(close_list(hsv_to_rgb(hsv[0], hsv[1], hsv[2]), [0.1, 0.2, 0.3]));
 
     print("COLORSYS_OK");

@@ -64,13 +64,26 @@ impl ClassModel {
                             }
                             field_types.insert(
                                 v.name.clone(),
-                                v.ty.clone().unwrap_or(TypeExpr::Named("any".into())),
+                                erase_generic_type_expr(
+                                    &v.ty.clone().unwrap_or(TypeExpr::Named("any".into())),
+                                    &c.type_params,
+                                ),
                             );
                             field_order.push(v.name.clone());
                         }
                         ClassMember::Method(f) => {
                             if f.is_static || f.is_classmethod {
                                 // Lifted to direct functions; no vtable slot.
+                                continue;
+                            }
+                            if !f.type_params.is_empty() {
+                                // Generic instance methods have no single
+                                // native implementation symbol (only their
+                                // concrete specializations exist, reached
+                                // via the specialized call rewrite in
+                                // codegen). No vtable slot: a vtable slot
+                                // would emit a thunk that references the
+                                // template symbol, which is never emitted.
                                 continue;
                             }
                             let effective_name = if f.is_property_setter {
@@ -98,10 +111,12 @@ impl ClassModel {
                 let base = match c.base.as_ref() {
                     None => None,
                     Some(TypeExpr::Named(n)) => Some(n.clone()),
-                    Some(TypeExpr::Generic(n, _)) => {
-                        errors.push(Diagnostic::error(format!("class '{}' uses parameterized base '{}'; generic base-class specialization is not implemented",c.name,n)));
-                        None
-                    }
+                    // Parameterized bases share the base's single erased
+                    // (dynamic) implementation: layout and vtable are
+                    // inherited unchanged, and type precision (which
+                    // concrete argument was supplied) is enforced by the
+                    // semantic checker, not by layout specialization.
+                    Some(TypeExpr::Generic(n, _)) => Some(n.clone()),
                     Some(TypeExpr::Optional(_)) => {
                         errors.push(Diagnostic::error(format!(
                             "class '{}' has an invalid optional base type",
@@ -375,7 +390,7 @@ impl ClassModel {
                         name, field.name
                     ));
                 }
-                let ty = type_expr(&field.ty);
+                let ty = erase_generic_type_expr(&type_expr(&field.ty), &class.generic_params);
                 if is_pointer_type(&ty) {
                     info.pointer_offsets.push(offset);
                 }
@@ -535,6 +550,24 @@ fn compatible_override_type(a: &Option<TypeExpr>, b: &Option<TypeExpr>) -> bool 
         (None, _) | (_, None) => true,
         (Some(TypeExpr::Named(a)), Some(TypeExpr::Named(b))) if a == "any" || b == "any" => true,
         _ => same_type(a, b),
+    }
+}
+/// Erase a class's generic parameters to `any` in a field type: the
+/// native layout stores boxed dynamic values in those slots, and
+/// `any` (like the placeholder name) is a pointer slot for GC tracing.
+fn erase_generic_type_expr(t: &TypeExpr, params: &[String]) -> TypeExpr {
+    match t {
+        TypeExpr::Named(n) if params.iter().any(|p| p == n) => TypeExpr::Named("any".into()),
+        TypeExpr::Named(_) => t.clone(),
+        TypeExpr::Generic(n, args) => TypeExpr::Generic(
+            n.clone(),
+            args.iter()
+                .map(|a| erase_generic_type_expr(a, params))
+                .collect(),
+        ),
+        TypeExpr::Optional(inner) => {
+            TypeExpr::Optional(Box::new(erase_generic_type_expr(inner, params)))
+        }
     }
 }
 fn is_pointer_type(t: &TypeExpr) -> bool {

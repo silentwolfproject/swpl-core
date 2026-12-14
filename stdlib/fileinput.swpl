@@ -8,8 +8,8 @@
 # - `input()` returns a FileInput object (not a module-level iterator
 #   over a global instance, as in CPython's `fileinput.input`).
 
-fn _fi_lines(path: str) -> List<str> {
-    var out: List<str> = [];
+fn _fi_lines(path: str) -> list<str> {
+    var out: list<str> = [];
     if path == "-" {
         while true {
             var line: str = input_prompt("");
@@ -20,7 +20,7 @@ fn _fi_lines(path: str) -> List<str> {
     }
     if not file_exists(path) { return out; }
     var text: str = read_text(path);
-    var parts: List<str> = str_split(text, "\n");
+    var parts: list<str> = str_split(text, "\n");
     var i: int = 0;
     while i < len(parts) {
         if i < len(parts) - 1 {
@@ -34,15 +34,15 @@ fn _fi_lines(path: str) -> List<str> {
 }
 
 class FileInput {
-    var _files: List<str>;
-    var _lines: List<str>;
+    var _files: list<str>;
+    var _lines: list<str>;
     var _index: int;
     var _file_index: int;
     var _line_no: int;
     var _file_line_no: int;
     var _closed: bool;
 
-    fn __init__(self, files: List<str>, inplace: bool = false) {
+    fn __init__(self, files: list<str>, inplace: bool = false) {
         if inplace { raise ValueError("fileinput: in-place editing is not supported"); }
         self._files = files;
         self._lines = [];
@@ -53,7 +53,7 @@ class FileInput {
         self._closed = false;
         var i: int = 0;
         while i < len(files) {
-            var lines: List<str> = _fi_lines(files[i]);
+            var lines: list<str> = _fi_lines(files[i]);
             var j: int = 0;
             while j < len(lines) {
                 list_append(self._lines, lines[j]);
@@ -85,8 +85,8 @@ class FileInput {
         return line;
     }
 
-    fn read_all(self) -> List<str> {
-        var out: List<str> = [];
+    fn read_all(self) -> list<str> {
+        var out: list<str> = [];
         while true {
             var line: str = self.readline();
             if len(line) == 0 { break; }
@@ -132,6 +132,6 @@ class FileInput {
     }
 }
 
-fn input(files: List<str>) -> FileInput {
+fn input(files: list<str>) -> FileInput {
     return FileInput(files);
 }

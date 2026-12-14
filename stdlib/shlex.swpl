@@ -63,8 +63,8 @@ fn _shlex_is_space(ch: str) -> bool {
     return ch == "\v";
 }
 
-fn shlex_split(text: str) -> List<str> {
-    var out: List<str> = [];
+fn shlex_split(text: str) -> list<str> {
+    var out: list<str> = [];
     var token: str = "";
     var in_token: bool = false;
     var i: int = 0;
@@ -218,7 +218,7 @@ fn shlex_quote(text: str) -> str {
     return out;
 }
 
-fn shlex_join(parts: List<str>) -> str {
+fn shlex_join(parts: list<str>) -> str {
     var out: str = "";
     var i: int = 0;
     while i < len(parts) {
@@ -232,6 +232,6 @@ fn shlex_join(parts: List<str>) -> str {
 }
 
 # --- CPython-exact primary names (shlex_* kept as aliases) ---
-fn split(text: str) -> List<str> { return shlex_split(text); }
+fn split(text: str) -> list<str> { return shlex_split(text); }
 fn quote(text: str) -> str { return shlex_quote(text); }
-fn join(parts: List<str>) -> str { return shlex_join(parts); }
+fn join(parts: list<str>) -> str { return shlex_join(parts); }

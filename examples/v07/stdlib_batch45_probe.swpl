@@ -25,6 +25,7 @@ import dbm
 import sched
 import getpass
 import ntpath
+import tempfile
 
 fn _close(x: float, y: float) -> bool {
     var d: float = x - y;
@@ -33,6 +34,7 @@ fn _close(x: float, y: float) -> bool {
 }
 
 fn main() {
+    var TD: str = tempfile.mkdtemp("swplbatch45") + "/";
     # abc: registry round-trips; descriptors keep their name.
     var a = abc.ABC();
     assert(a.register("Sub"));
@@ -112,7 +114,7 @@ fn main() {
     assert(z.dst() == 0);
     assert(zoneinfo.ZoneInfo("Europe/Paris").utcoffset() == 0);
     assert(zoneinfo.utc().key == "UTC");
-    var zones: List<str> = zoneinfo.available_timezones();
+    var zones: list<str> = zoneinfo.available_timezones();
     assert(len(zones) == 1 and zones[0] == "UTC");
     assert(zoneinfo.reset_tzpath());
 
@@ -123,7 +125,7 @@ fn main() {
     # for CODESET) is "" in SWPL.
     assert(locale.setlocale(locale.LC_CTYPE, "C") == "C");
     assert(locale.getlocale()[0] == "C");
-    var conv: Map<str, str> = locale.localeconv();
+    var conv: dict<str, str> = locale.localeconv();
     assert(conv["decimal_point"] == ".");
     assert(locale.atoi("42") == 42);
     assert(_close(locale.atof("1.5"), 1.5));
@@ -163,15 +165,16 @@ fn main() {
 
     # dbm: in-memory store (documented divergence: whichdb "" always,
     # missing keys "" instead of KeyError).
-    var store = dbm.open("/tmp/opencode/batch45_dbm");
+    var dbm_path: str = TD + "batch45_dbm";
+    var store = dbm.open(dbm_path);
     assert(store.set("k", "v"));
     assert(store.get("k") == "v");
     assert(store.get("missing") == "");
     assert(store.contains("k") and not store.contains("z"));
     assert(len(store.keys()) == 1);
-    assert(store.path() == "/tmp/opencode/batch45_dbm");
+    assert(store.path() == dbm_path);
     assert(store.close());
-    assert(dbm.whichdb("/tmp/opencode/batch45_dbm") == "");
+    assert(dbm.whichdb(dbm_path) == "");
 
     # sched: synthetic clock, run() returns names by (delay, priority)
     # and clears the queue (documented divergence, see header note).
@@ -182,7 +185,7 @@ fn main() {
     assert(id_b >= 1 and id_a2 >= 1 and id_a1 >= 1);
     assert(sc.pending() == 3);
     assert(_close(sc.time(), 0.0));
-    var order: List<str> = sc.run();
+    var order: list<str> = sc.run();
     assert(order[0] == "a1" and order[1] == "a2" and order[2] == "b");
     assert(sc.pending() == 0);
     var sc2 = sched.scheduler();
@@ -208,11 +211,11 @@ fn main() {
     # ntpath: pure Windows-path strings match CPython ntpath exactly
     # for these cases (getmtime etc. are 0.0 -- documented divergence).
     assert(ntpath.join("C:\\a", "b.txt") == "C:\\a\\b.txt");
-    var sp: List<str> = ntpath.split("C:\\a\\b.txt");
+    var sp: list<str> = ntpath.split("C:\\a\\b.txt");
     assert(sp[0] == "C:\\a" and sp[1] == "b.txt");
-    var se: List<str> = ntpath.splitext("C:\\a\\b.txt");
+    var se: list<str> = ntpath.splitext("C:\\a\\b.txt");
     assert(se[0] == "C:\\a\\b" and se[1] == ".txt");
-    var sd: List<str> = ntpath.splitdrive("C:\\a\\b");
+    var sd: list<str> = ntpath.splitdrive("C:\\a\\b");
     assert(sd[0] == "C:" and sd[1] == "\\a\\b");
     assert(ntpath.normcase("C:\\A\\B.TXT") == "c:\\a\\b.txt");
     assert(ntpath.isabs("C:\\a"));

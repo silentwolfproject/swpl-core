@@ -10,10 +10,10 @@ class NetrcParseError(Exception) {
 }
 
 class netrc {
-    var _machines: List<str>;
-    var _logins: List<str>;
-    var _passwords: List<str>;
-    var _accounts: List<str>;
+    var _machines: list<str>;
+    var _logins: list<str>;
+    var _passwords: list<str>;
+    var _accounts: list<str>;
 
     fn __init__(self, file: str = "") {
         self._machines = [];
@@ -26,9 +26,9 @@ class netrc {
         }
     }
 
-    fn _tokens(self, text: str) -> List<str> {
-        var out: List<str> = [];
-        var lines: List<str> = str_split(text, "\n");
+    fn _tokens(self, text: str) -> list<str> {
+        var out: list<str> = [];
+        var lines: list<str> = str_split(text, "\n");
         var i: int = 0;
         while i < len(lines) {
             var line: str = lines[i];
@@ -39,7 +39,7 @@ class netrc {
             var clean: str = "";
             var k: int = 0;
             while k < j { clean += line[k]; k += 1; }
-            var parts: List<str> = str_split(clean, " ");
+            var parts: list<str> = str_split(clean, " ");
             var p: int = 0;
             while p < len(parts) {
                 if len(parts[p]) > 0 { list_append(out, parts[p]); }
@@ -51,7 +51,7 @@ class netrc {
     }
 
     fn _parse(self, text: str) {
-        var tokens: List<str> = self._tokens(text);
+        var tokens: list<str> = self._tokens(text);
         var current: int = -1;
         var i: int = 0;
         while i < len(tokens) {
@@ -92,8 +92,8 @@ class netrc {
         }
     }
 
-    fn hosts(self) -> List<str> {
-        var out: List<str> = [];
+    fn hosts(self) -> list<str> {
+        var out: list<str> = [];
         var i: int = 0;
         while i < len(self._machines) {
             if len(self._machines[i]) > 0 { list_append(out, self._machines[i]); }
@@ -102,7 +102,7 @@ class netrc {
         return out;
     }
 
-    fn authenticators(self, machine: str) -> List<str> {
+    fn authenticators(self, machine: str) -> list<str> {
         var i: int = 0;
         while i < len(self._machines) {
             if self._machines[i] == machine {

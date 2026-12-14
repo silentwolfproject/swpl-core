@@ -16,11 +16,11 @@ fn find_bytes(text: str, fragment: str) -> int {
     return str_find_bytes(text, fragment);
 }
 
-fn split(text: str, separator: str) -> List<str> {
+fn split(text: str, separator: str) -> list<str> {
     return str_split(text, separator);
 }
 
-fn join(separator: str, parts: List<str>) -> str {
+fn join(separator: str, parts: list<str>) -> str {
     return str_join(separator, parts);
 }
 

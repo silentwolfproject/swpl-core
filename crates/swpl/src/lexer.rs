@@ -97,8 +97,68 @@ impl Lexer {
             && self.chars.get(self.pos + 2).copied() == Some(quote)
     }
 
+    /// Diagnostic for a string that never closed. Carries the exact
+    /// closing quote(s) as an insertion suggestion so the rendered error
+    /// shows the repair in place (green in color mode): for single-line
+    /// strings the quote belongs at the end of the opening line (the
+    /// typical forgotten-quote typo); for triple-quoted strings it
+    /// belongs at end of file, where the diagnostic is anchored instead.
+    fn unterminated_diag(
+        &self,
+        message: &str,
+        quote: char,
+        triple: bool,
+        start_line: usize,
+        start_col: usize,
+        start_pos: usize,
+    ) -> Diagnostic {
+        let closing = if triple {
+            quote.to_string().repeat(3)
+        } else {
+            quote.to_string()
+        };
+        if triple {
+            let mut d = Diagnostic::at(message, self.line, self.col.max(1))
+                .with_help(format!(
+                    "add a closing `{}` at the end of the file (the inserted quotes are shown in the line above)",
+                    closing
+                ))
+                .with_insertion(closing, self.col.max(1));
+            d.span_len = 1;
+            if self.line != start_line {
+                d.notes.push(format!(
+                    "string started on line {} at column {}",
+                    start_line, start_col
+                ));
+            }
+            d
+        } else {
+            // End of the line the string opened on (excluding a CR of a
+            // CRLF pair): the column just past its last character.
+            let mut line_start = start_pos;
+            while line_start > 0 && self.chars[line_start - 1] != '\n' {
+                line_start -= 1;
+            }
+            let mut line_end = start_pos;
+            while line_end < self.chars.len() && self.chars[line_end] != '\n' {
+                line_end += 1;
+            }
+            if line_end > line_start && self.chars[line_end - 1] == '\r' {
+                line_end -= 1;
+            }
+            let insert_col = line_end - line_start + 1;
+            Diagnostic::at(message, start_line, start_col)
+                .with_help(format!(
+                    "add a closing `{}` at the end of this line (the inserted quote is shown in the line above); for a string that spans lines, close it on its last line or use triple quotes {0}{0}{0}...{0}{0}{0}",
+                    quote
+                ))
+                .with_insertion(closing, insert_col)
+        }
+    }
+
     /// Scan a raw (r-prefix) string body; the opening quote is current.
     fn scan_raw_string(&mut self, errors: &mut Vec<Diagnostic>, line: usize, col: usize) -> String {
+        let start_pos = self.pos;
         let quote = self.peek();
         let triple = self.at_triple_quote(quote);
         for _ in 0..if triple { 3 } else { 1 } {
@@ -123,7 +183,14 @@ impl Lexer {
             value.push(self.advance());
         }
         if !closed {
-            errors.push(Diagnostic::at("unterminated string literal", line, col));
+            errors.push(self.unterminated_diag(
+                "unterminated string literal",
+                quote,
+                triple,
+                line,
+                col,
+                start_pos,
+            ));
         }
         value
     }
@@ -137,6 +204,7 @@ impl Lexer {
         line: usize,
         col: usize,
     ) -> Vec<FStrPart> {
+        let start_pos = self.pos;
         let quote = self.peek();
         let triple = self.at_triple_quote(quote);
         for _ in 0..if triple { 3 } else { 1 } {
@@ -241,7 +309,14 @@ impl Lexer {
             parts.push(FStrPart::Text(text));
         }
         if !closed {
-            errors.push(Diagnostic::at("unterminated f-string literal", line, col));
+            errors.push(self.unterminated_diag(
+                "unterminated f-string literal",
+                quote,
+                triple,
+                line,
+                col,
+                start_pos,
+            ));
         }
         parts
     }
@@ -287,6 +362,7 @@ impl Lexer {
                 }
                 let kind = match word.as_str() {
                     "fn" => K::Fn,
+                    "lambda" => K::Lambda,
                     "class" => K::Class,
                     "let" => K::Let,
                     "var" => K::Var,
@@ -388,6 +464,7 @@ impl Lexer {
                 continue;
             }
             if c == '"' || c == '\'' {
+                let start_pos = self.pos;
                 let quote = self.advance();
                 let mut value = String::new();
                 let mut closed = false;
@@ -442,7 +519,14 @@ impl Lexer {
                     }
                 }
                 if !closed {
-                    errors.push(Diagnostic::at("unterminated string literal", line, col));
+                    errors.push(self.unterminated_diag(
+                        "unterminated string literal",
+                        quote,
+                        false,
+                        line,
+                        col,
+                        start_pos,
+                    ));
                 } else {
                     out.push(self.token(K::Str(value), line, col));
                 }
@@ -454,6 +538,7 @@ impl Lexer {
                 ('.', '.') => (K::DotDot, 2),
                 ('-', '>') => (K::Arrow, 2),
                 ('=', '=') => (K::EqEq, 2),
+                ('=', '>') => (K::FatArrow, 2),
                 ('!', '=') => (K::NotEq, 2),
                 ('<', '=') => (K::Lte, 2),
                 ('>', '=') => (K::Gte, 2),
@@ -469,6 +554,7 @@ impl Lexer {
                 ('>', '>') => (K::Shr, 2),
                 ('&', '&') => (K::AmpAmp, 2),
                 ('|', '|') => (K::PipePipe, 2),
+                (':', '=') => (K::ColonEq, 2),
                 ('(', _) => (K::LParen, 1),
                 (')', _) => (K::RParen, 1),
                 ('{', _) => (K::LBrace, 1),

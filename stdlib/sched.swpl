@@ -22,20 +22,20 @@ class Event {
 }
 
 class Scheduler {
-    var _ids: List<int>;
-    var _delays: List<float>;
-    var _priorities: List<int>;
-    var _names: List<str>;
-    var _args: List<str>;
+    var _ids: list<int>;
+    var _delays: list<float>;
+    var _priorities: list<int>;
+    var _names: list<str>;
+    var _args: list<str>;
     var _counter: int;
     var _clock: float;
 
     fn __init__(self) {
-        var ids: List<int> = [];
-        var delays: List<float> = [];
-        var prios: List<int> = [];
-        var names: List<str> = [];
-        var args: List<str> = [];
+        var ids: list<int> = [];
+        var delays: list<float> = [];
+        var prios: list<int> = [];
+        var names: list<str> = [];
+        var args: list<str> = [];
         self._ids = ids;
         self._delays = delays;
         self._priorities = prios;
@@ -62,11 +62,11 @@ class Scheduler {
     }
 
     fn cancel(self, event_id: int) -> bool {
-        var kept_ids: List<int> = [];
-        var kept_delays: List<float> = [];
-        var kept_prios: List<int> = [];
-        var kept_names: List<str> = [];
-        var kept_args: List<str> = [];
+        var kept_ids: list<int> = [];
+        var kept_delays: list<float> = [];
+        var kept_prios: list<int> = [];
+        var kept_names: list<str> = [];
+        var kept_args: list<str> = [];
         var found: bool = false;
         var i: int = 0;
         while i < len(self._ids) {
@@ -92,9 +92,9 @@ class Scheduler {
 
     fn pending(self) -> int { return len(self._ids); }
 
-    fn run(self) -> List<str> {
-        var out: List<str> = [];
-        var used: List<bool> = [];
+    fn run(self) -> list<str> {
+        var out: list<str> = [];
+        var used: list<bool> = [];
         var u: int = 0;
         while u < len(self._ids) { list_append(used, false); u += 1; }
         var step: int = 0;
@@ -114,11 +114,11 @@ class Scheduler {
             list_append(out, self._names[best]);
             step += 1;
         }
-        var empty_ids: List<int> = [];
-        var empty_f: List<float> = [];
-        var empty_i: List<int> = [];
-        var empty_s: List<str> = [];
-        var empty_s2: List<str> = [];
+        var empty_ids: list<int> = [];
+        var empty_f: list<float> = [];
+        var empty_i: list<int> = [];
+        var empty_s: list<str> = [];
+        var empty_s2: list<str> = [];
         self._ids = empty_ids;
         self._delays = empty_f;
         self._priorities = empty_i;

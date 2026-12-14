@@ -1,5 +1,5 @@
 # Command-line option parsing, modeled on Python's `getopt`.
-# Documented divergences (SWPL typing): results are a flat List<str>
+# Documented divergences (SWPL typing): results are a flat list<str>
 # [name1, value1, name2, value2, ..., "", remaining...] where "" is the
 # separator between parsed options and leftover arguments (CPython
 # returns ((opts...), args) tuples). Long options requiring an argument
@@ -26,7 +26,7 @@ fn _go_short_mode(ch: str, shortopts: str) -> int {
     return 0;
 }
 
-fn _go_long_mode(name: str, longopts: List<str>) -> int {
+fn _go_long_mode(name: str, longopts: list<str>) -> int {
     var i: int = 0;
     while i < len(longopts) {
         if longopts[i] == name { return 1; }
@@ -43,9 +43,9 @@ fn _go_slice(text: str, start: int, stop: int) -> str {
     return out;
 }
 
-fn _go_parse(args: List<str>, shortopts: str, longopts: List<str>, gnu: bool) -> List<str> {
-    var out: List<str> = [];
-    var rest: List<str> = [];
+fn _go_parse(args: list<str>, shortopts: str, longopts: list<str>, gnu: bool) -> list<str> {
+    var out: list<str> = [];
+    var rest: list<str> = [];
     var i: int = 0;
     var stopped: bool = false;
     while i < len(args) {
@@ -122,11 +122,11 @@ fn _go_parse(args: List<str>, shortopts: str, longopts: List<str>, gnu: bool) ->
     return out;
 }
 
-fn getopt(args: List<str>, shortopts: str, longopts: List<str>) -> List<str> {
+fn getopt(args: list<str>, shortopts: str, longopts: list<str>) -> list<str> {
     return _go_parse(args, shortopts, longopts, false);
 }
 
-fn gnu_getopt(args: List<str>, shortopts: str, longopts: List<str>) -> List<str> {
+fn gnu_getopt(args: list<str>, shortopts: str, longopts: list<str>) -> list<str> {
     return _go_parse(args, shortopts, longopts, true);
 }
 
@@ -134,6 +134,6 @@ fn short_has_arg(ch: str, shortopts: str) -> bool {
     return _go_short_mode(ch, shortopts) == 2;
 }
 
-fn long_has_args(name: str, longopts: List<str>) -> bool {
+fn long_has_args(name: str, longopts: list<str>) -> bool {
     return _go_long_mode(name, longopts) == 2;
 }

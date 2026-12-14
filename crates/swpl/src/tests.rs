@@ -214,6 +214,54 @@ mod type_system_tests {
         assert!(errors.iter().any(|e| e.message.contains("if condition")));
         assert!(errors.iter().any(|e| e.message.contains("not iterable")));
     }
+
+    #[test]
+    fn walrus_declares_and_assigns_in_conditions() {
+        check("fn main() { var i: int = 0; while (i := i + 1) <= 3 { print(i); } print(i); }")
+            .unwrap();
+        check("fn main() { if (y := 5) > 3 { print(y); } }").unwrap();
+        check("fn main() { let x = 1; if (x := 2) > 0 { } }").unwrap_err();
+        check("fn main() { if (y := len([1, 2])) > 0 { print(y); } }").unwrap();
+    }
+
+    #[test]
+    fn chained_comparisons_desugar_to_conjunction() {
+        check("fn main() { var b: int = 2; if 1 < b < 3 { print(1); } }").unwrap();
+        check("fn main() { if 1 <= 2 <= 2 < 3 { print(1); } }").unwrap();
+        check("fn main() { var x: int = 2; if x == 2 == 2 { print(1); } }").unwrap();
+        check("fn main() { var b: int = 5; if 1 < b < 3 { print(1); } }").unwrap();
+    }
+
+    #[test]
+    fn slices_on_str_list_and_any() {
+        check("fn main() { var a: List<int> = [0, 1, 2]; print(a[1:]); print(a[-1:]); print(a[::-1]); print(a[:2]); }").unwrap();
+        check("fn main() { var s: str = \"hello\"; print(s[1:3]); print(s[::-1]); }").unwrap();
+        check(
+            "fn main() { var a: any = [1, 2, 3]; print(a[1:]); var n: any = None; print(a[n:2]); }",
+        )
+        .unwrap();
+        check("fn main() { var a: List<int> = [1]; print(a[\"x\":2]); }").unwrap_err();
+        check("fn main() { var x: int = 5; print(x[1:2]); }").unwrap_err();
+    }
+
+    #[test]
+    fn do_while_runs_body_once_before_testing() {
+        check("fn main() { var i: int = 0; do { print(i); i = i + 1; } while (i < 3); }").unwrap();
+        check("fn main() { var j: int = 10; do { print(j); j = j + 1; } while (j < 3); }").unwrap();
+        check("fn main() { var c: int = 0; do { c = c + 1; if c == 2 { continue; } print(c); } while (c < 3); }").unwrap();
+    }
+
+    #[test]
+    fn for_else_and_while_else_run_without_break() {
+        check("fn main() { for y in [5, 6] { print(y); } else { print(9); } }").unwrap();
+        check("fn main() { for y in [5, 6] { if y == 6 { break; } } else { print(9); } }").unwrap();
+        check("fn main() { var m: int = 0; while m < 2 { m = m + 1; } else { print(m); } }")
+            .unwrap();
+        check("fn main() { var m: int = 0; while m < 9 { m = m + 1; if m == 3 { break; } } else { print(9); } }").unwrap();
+        // A break in a nested loop must not suppress the outer else.
+        check("fn main() { for a in [1, 2] { for b in [3] { break; } } else { print(9); } }")
+            .unwrap();
+    }
 }
 
 #[cfg(test)]
@@ -355,15 +403,27 @@ mod class_layout_tests {
             .any(|e| e.message.contains("duplicate class declaration 'Box'")));
     }
     #[test]
-    fn rejects_parameterized_base_until_specialization_is_supported() {
-        let src = r#"class Base<T> {} class Child(Base<int>) {} fn main() {}"#;
+    fn accepts_parameterized_base_with_erased_layout() {
+        // Generic bases share the base class's single erased runtime
+        // implementation: `Child(Base<int>)` lays out exactly like
+        // `Child(Base)`, with the base field slot erased to `any`
+        // (precision lives in the semantic checker, not the layout).
+        let src = r#"class Base<T> { var v: T; } class Child(Base<int>) {} fn main() {}"#;
         let module = Parser::new(Lexer::new(src).tokenize().unwrap())
             .parse_module()
             .unwrap();
-        let errors = ClassModel::build(&module).unwrap_err();
-        assert!(errors.iter().any(|e| e
-            .message
-            .contains("generic base-class specialization is not implemented")));
+        let model = ClassModel::build(&module).unwrap();
+        let child = &model.classes["Child"];
+        assert_eq!(child.base.as_deref(), Some("Base"));
+        assert!(child.fields.contains_key("v"), "inherited field missing");
+        assert!(
+            matches!(
+                child.field_types.get("v"),
+                Some(crate::ast::TypeExpr::Named(n)) if n == "any"
+            ),
+            "generic field must be erased to any in the native layout, got {:?}",
+            child.field_types.get("v")
+        );
     }
     #[test]
     fn rejects_override_with_incompatible_parameter_or_return_type() {
@@ -576,6 +636,79 @@ mod native_collection_semantics_tests {
 mod generic_native_collection_tests {
     use crate::{lexer::Lexer, parser::Parser, semantic};
 
+    fn parse_and_validate(source: &str) -> Result<crate::ast::Module, Vec<String>> {
+        let module = Parser::new(
+            Lexer::new(source)
+                .tokenize()
+                .map_err(|e| e.iter().map(|d| d.message.clone()).collect::<Vec<_>>())?,
+        )
+        .parse_module()
+        .map_err(|e| e.iter().map(|d| d.message.clone()).collect::<Vec<_>>())?;
+        semantic::validate(&module)
+            .map_err(|e| e.iter().map(|d| d.message.clone()).collect::<Vec<_>>())?;
+        Ok(module)
+    }
+
+    #[test]
+    fn accepts_lowercase_and_bracket_collection_type_aliases() {
+        // Canonical Python spellings (`list[int]`, `dict[str, int]`),
+        // lowercase angle spellings, bare dynamic spellings, legacy
+        // `List`/`Map`, nested collections, and bracket generic
+        // declarations all lower to the same native collection types.
+        let source = r#"
+            class Box[T] {
+                var value: T;
+                fn __init__(self, value: T) { self.value = value; }
+                fn get(self) -> T { return self.value; }
+            }
+            fn identity[T](value: T) -> T { return value; }
+            fn total(values: list[int]) -> int {
+                var sum: int = 0;
+                for value in values { sum += value; }
+                return sum;
+            }
+            fn lookup(values: dict[str, int]) -> int { return values["answer"]; }
+            fn main() {
+                var bracket_list: list[int] = [1, 2, 3];
+                var bracket_dict: dict[str, any] = {"answer": 42};
+                var angle_list: list<int> = [4, 5];
+                var angle_dict: dict<str, int> = {"answer": 42};
+                var legacy_list: List<int> = [6];
+                var legacy_map: Map<str, int> = {"answer": 42};
+                var bare_list: list = [1, "two"];
+                var bare_dict: dict = {"answer": 42};
+                var nested: list[dict[str, int]] = [{"answer": 42}];
+                var box: Box[int] = Box(42);
+                print(total(bracket_list));
+                print(lookup(angle_dict));
+                print(total(legacy_list));
+                print(lookup(legacy_map));
+                print(len(bare_list));
+                print(len(bare_dict));
+                print(nested[0]["answer"]);
+                print(box.get());
+                print(identity(42));
+            }
+        "#;
+        let module = parse_and_validate(source).unwrap();
+        let hir = crate::typed_hir::lower(&module);
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+    }
+
+    #[test]
+    fn rejects_wrong_bracket_dict_value_and_key_types() {
+        for source in [
+            r#"fn main() { var values: dict[str, int] = {"answer": "42"}; }"#,
+            r#"fn main() { var values: dict[str, int] = {42: 42}; }"#,
+            r#"fn main() { var values: dict<str, int> = {"answer": "42"}; }"#,
+        ] {
+            assert!(
+                parse_and_validate(source).is_err(),
+                "source should be rejected: {source}"
+            );
+        }
+    }
+
     #[test]
     fn accepts_string_list_and_integer_key_string_map_mutation() {
         let source = r#"fn main() {
@@ -650,6 +783,218 @@ mod v07_syntax_foundation_tests {
             _ => None,
         });
         assert_eq!(alias.as_deref(), Some("http"));
+    }
+
+    #[test]
+    fn rejects_class_named_any_as_reserved() {
+        // `Any` is the reserved alias of the dynamic type `any`; a user
+        // class with that name would make the spelling ambiguous.
+        let err = Parser::new(
+            Lexer::new("class Any { var x: int = 0; }\nfn main() {}")
+                .tokenize()
+                .unwrap(),
+        )
+        .parse_module()
+        .unwrap_err();
+        assert_eq!(err.len(), 1);
+        assert!(err[0].message.contains("reserved"), "{:?}", err[0].message);
+        assert_eq!(err[0].line, 1);
+    }
+
+    #[test]
+    fn rejects_generic_parameter_named_any_as_reserved() {
+        for src in [
+            "fn id<Any>(x: Any) -> Any { return x; }\nfn main() {}",
+            "fn id<T, Any>(x: Any) -> Any { return x; }\nfn main() {}",
+            "class Box<Any> { var v: Any; }\nfn main() {}",
+        ] {
+            let err = Parser::new(Lexer::new(src).tokenize().unwrap())
+                .parse_module()
+                .unwrap_err();
+            assert!(
+                err[0]
+                    .message
+                    .contains("generic parameter 'Any' is reserved"),
+                "{:?}",
+                err[0].message
+            );
+        }
+    }
+
+    #[test]
+    fn missing_initializer_anchors_at_equals_not_next_line() {
+        // Maintainer case: `let test =` on line 3 with the closing brace
+        // on line 5 must error at line 3 (the `=`), naming the variable,
+        // with the offending token demoted to a note.
+        let src = "fn main() {\n    print(1);\n    let test =\n    \n}\n";
+        let err = Parser::new(Lexer::new(src).tokenize().unwrap())
+            .parse_module()
+            .unwrap_err();
+        assert_eq!(err.len(), 1);
+        assert_eq!(err[0].line, 3, "{:?}", err[0].message);
+        assert!(
+            err[0]
+                .message
+                .contains("missing initializer for variable 'test'"),
+            "{:?}",
+            err[0].message
+        );
+        assert!(
+            err[0].notes.iter().any(|n| n.contains("line 5")),
+            "{:?}",
+            err[0].notes
+        );
+    }
+
+    #[test]
+    fn missing_operands_anchor_at_operator_and_keyword() {
+        let cases: [(&str, &str, usize); 5] = [
+            (
+                "fn main() { var x: int = 1 + ; }",
+                "missing operand after '+'",
+                1,
+            ),
+            ("fn main() { if ; {} }", "missing condition after 'if'", 1),
+            (
+                "fn main() { while ; {} }",
+                "missing condition after 'while'",
+                1,
+            ),
+            (
+                "fn main() { for x in ; {} }",
+                "missing iterable after 'in'",
+                1,
+            ),
+            (
+                "fn f() { return ); } fn main() {}",
+                "missing return value after 'return'",
+                1,
+            ),
+        ];
+        for (src, needle, line) in cases {
+            let err = Parser::new(Lexer::new(src).tokenize().unwrap())
+                .parse_module()
+                .unwrap_err();
+            assert_eq!(err.len(), 1, "{src}");
+            assert_eq!(err[0].line, line, "{src}: {:?}", err[0].message);
+            assert!(
+                err[0].message.contains(needle),
+                "{src}: {:?}",
+                err[0].message
+            );
+            assert!(!err[0].message.contains("got RBrace"), "{src}");
+        }
+    }
+
+    #[test]
+    fn for_over_literal_and_unpack_targets_parse() {
+        // `for x in [1, 2]` binds the literal via a hidden temporary;
+        // multi-target `for a, b in …` declares its targets per iteration.
+        for src in [
+            "fn main() { for x in [1, 2] { print(x); } }",
+            "fn main() { for k in {\"a\": 1} { print(k); } }",
+            "fn main() { for a, b in [[1, 2]] { print(a + b); } }",
+        ] {
+            Parser::new(Lexer::new(src).tokenize().unwrap())
+                .parse_module()
+                .unwrap();
+        }
+    }
+
+    #[test]
+    fn allows_index_and_for_over_any_dynamically() {
+        // Direct Index/For over `any` dispatch on runtime tags (len,
+        // subscript, set-item, iteration); the result/element type is
+        // `any`. Bind-first remains valid and narrows statically.
+        // Indexing a *typed* container with an `any` key and indexing
+        // an `any` with a non-int/str key stay fail-closed.
+        use crate::semantic;
+        for src in [
+            "fn main() { var a: any = [1, 2]; print(a[0]); }",
+            "fn main() { var a: any = [1, 2]; for x in a { print(x); } }",
+            "fn main() { var a: any = [1, 2]; var xs: List<any> = a; for x in xs { print(x); } print(xs[0]); }",
+            "fn main() { var a: any = [1, 2]; a[1] = 9; a[0] += 3; print(a); }",
+            "fn main() { var a: any = [1, 2]; print(len(a)); }",
+        ] {
+            let module = Parser::new(Lexer::new(src).tokenize().unwrap())
+                .parse_module()
+                .unwrap();
+            assert!(
+                semantic::validate(&module).is_ok(),
+                "{src}: {:?}",
+                semantic::validate(&module).err().map(|errs| errs
+                    .iter()
+                    .map(|d| d.message.clone())
+                    .collect::<Vec<_>>())
+            );
+        }
+        for (src, needle) in [(
+            "fn main() { var a: any = [1, 2]; print(a[1.5]); }",
+            "cannot index a value of type any with a float index",
+        )] {
+            let module = Parser::new(Lexer::new(src).tokenize().unwrap())
+                .parse_module()
+                .unwrap();
+            let err = semantic::validate(&module).unwrap_err();
+            assert!(
+                err.iter().any(|d| d.message.contains(needle)),
+                "{src}: {:?}",
+                err.iter().map(|d| &d.message).collect::<Vec<_>>()
+            );
+        }
+    }
+
+    #[test]
+    fn user_decorators_are_accepted_at_check_time() {
+        // User decorators are now accepted at check time (parsed and stored).
+        // They will be applied at runtime during module initialization.
+        // Built-in decorators @property/@staticmethod/@classmethod/
+        // @abstractmethod (folded by the parser) stay valid.
+        use crate::semantic;
+        for src in [
+            "@trace\nfn inc(x: int) -> int { return x + 1; }\nfn main() { print(inc(1)); }",
+            "@trace(3)\nfn inc(x: int) -> int { return x + 1; }\nfn main() {}",
+            "class C { @trace fn m(self) -> int { return 1; } }\nfn main() {}",
+            "@register\nclass Foo { var x: int = 0; }\nfn main() {}",
+        ] {
+            let module = Parser::new(Lexer::new(src).tokenize().unwrap())
+                .parse_module()
+                .unwrap();
+            // Should pass semantic validation (no error for user decorators)
+            assert!(
+                semantic::validate(&module).is_ok(),
+                "{src} should pass check"
+            );
+        }
+        // Built-in forms stay valid, including @abstractmethod on a class.
+        let ok = "class C { var n: int = 0; @staticmethod fn make() -> int { return 41; } @classmethod fn kind(cls) -> str { return \"c\"; } @property fn doubled(self) -> int { return self.n * 2; } @doubled.setter fn doubled(self, v: int) { self.n = v; } @abstractmethod fn area(self) -> int { return 0; } }\n@abstractmethod\nclass Shape { @abstractmethod fn area(self) -> int { return 0; } }\nfn main() {}";
+        let module = Parser::new(Lexer::new(ok).tokenize().unwrap())
+            .parse_module()
+            .unwrap();
+        assert!(semantic::validate(&module).is_ok());
+    }
+
+    #[test]
+    fn except_handler_variable_is_declared_as_message_string() {
+        // The handler variable binds the exception message (Str), not the
+        // exception object; declaring it Any let `e.field` pass check and
+        // fail at build. It must now fail at check, while string use works.
+        use crate::semantic;
+        let bad = r#"class MyError(ValueError) { var held: int = 0; } fn work() { try { raise MyError("x"); } except MyError as e { print(e.held); } } fn main() {}"#;
+        let module = Parser::new(Lexer::new(bad).tokenize().unwrap())
+            .parse_module()
+            .unwrap();
+        let err = semantic::validate(&module).unwrap_err();
+        assert!(
+            err.iter().any(|d| d.message.contains("no member 'held'")),
+            "{:?}",
+            err.iter().map(|d| &d.message).collect::<Vec<_>>()
+        );
+        let ok = r#"fn work() { try { raise ValueError("bad"); } except ValueError as e { print(e); } } fn main() {}"#;
+        let module = Parser::new(Lexer::new(ok).tokenize().unwrap())
+            .parse_module()
+            .unwrap();
+        assert!(semantic::validate(&module).is_ok());
     }
 
     #[test]
@@ -896,6 +1241,212 @@ mod typed_class_hir_tests {
     }
 
     #[test]
+    fn generic_method_result_substitutes_arguments_for_member_access() {
+        // `var r = box.echo(item)` must infer r: Item (the substituted
+        // type argument), not the abstract T, so `r.v()` checks.
+        let source = r#"
+            class Item { fn v(self) -> int { return 9; } }
+            class Box { fn echo<T>(self, value: T) -> T { return value; } }
+            fn main() { var it = Item(); var r = Box().echo(it); print(r.v()); }
+        "#;
+        let parsed = Parser::new(Lexer::new(source).tokenize().unwrap())
+            .parse_module()
+            .unwrap();
+        assert!(crate::semantic::validate(&parsed).is_ok());
+        let hir = typed_hir::lower(&parsed);
+        assert!(hir.diagnostics.is_empty(), "{:?}", hir.diagnostics);
+    }
+
+    #[test]
+    fn unannotated_top_level_var_infers_global_type_from_initializer() {
+        // `var s = Box()` at top level must give s the concrete class
+        // type (mirroring local inference), so member calls in main
+        // check exactly like the annotated spelling.
+        let source = r#"
+            class Box { fn echo(self, value: int) -> int { return value; } }
+            var s = Box();
+            fn main() { print(s.echo(1)); }
+        "#;
+        let parsed = Parser::new(Lexer::new(source).tokenize().unwrap())
+            .parse_module()
+            .unwrap();
+        assert!(crate::semantic::validate(&parsed).is_ok());
+    }
+
+    fn lower_diagnostics(source: &str) -> Vec<String> {
+        let parsed = Parser::new(Lexer::new(source).tokenize().unwrap())
+            .parse_module()
+            .unwrap();
+        typed_hir::lower(&parsed).diagnostics
+    }
+
+    #[test]
+    fn indexing_an_erased_generic_payload_lowers_dynamically() {
+        // `get() -> T` erases to `Any` in Typed-HIR. Indexing (and
+        // index-assigning) it directly dispatches on runtime tags at
+        // codegen, so check == build == run; bind-first remains the
+        // statically-typed spelling.
+        let cls = r#"
+            class Box<T> { var v: T; fn __init__(self, v: T) { self.v = v; } fn get(self) -> T { return self.v; } }
+        "#;
+        for body in [
+            "fn main() { var b = Box<List<int>>([1]); print(b.get()[0]); }",
+            "fn main() { var b = Box<List<int>>([1]); print(b.v[0]); }",
+            "fn main() { var b = Box<List<int>>([1]); b.get()[0] = 9; }",
+            "fn main() { var b = Box<List<int>>([1]); b.get()[0] += 9; }",
+            "fn main() { var b = Box<List<int>>([1]); var xs: List<int> = b.get(); print(xs[0]); }",
+        ] {
+            let diags = lower_diagnostics(&format!("{cls}{body}"));
+            assert!(diags.is_empty(), "body={body} diags={diags:?}");
+        }
+    }
+
+    #[test]
+    fn iterating_an_erased_generic_payload_lowers_dynamically() {
+        let source = r#"
+            class Box<T> { var v: T; fn __init__(self, v: T) { self.v = v; } fn get(self) -> T { return self.v; } }
+            fn main() {
+                var b = Box<List<int>>([1]);
+                for x in b.get() { print(x); }
+            }
+        "#;
+        let diags = lower_diagnostics(source);
+        assert!(diags.is_empty(), "diags={diags:?}");
+    }
+
+    #[test]
+    fn any_typed_forms_are_rejected_at_lowering() {
+        // Sweep regressions: forms whose types are only known
+        // dynamically (`any`, erased generic payloads, raw function
+        // values) must fail at HIR lowering so that check, build and
+        // run all reject identically, instead of passing `check`
+        // and dying in codegen with a generic lowering error.
+        // Member access on `any`, calling an `any`/indexed callee and
+        // inferred collections of functions are SUPPORTED now (see
+        // `dynamic_any_forms_lower_cleanly` below); the remaining
+        // fail-closed forms still reject here with bind-first help.
+        let cases: &[(&str, &str)] = &[
+            (
+                "index_any_index",
+                "fn main() { var a: any = 0; var xs = [1, 2]; print(xs[a]); }",
+            ),
+            (
+                "range_any_bound",
+                "fn main() { var a: any = 1; for i in a..3 { print(i); } }",
+            ),
+            (
+                "range_builtin_any_bound",
+                "fn main() { var a: any = 1; var r = range(a, 3); print(r[0]); }",
+            ),
+            (
+                "print_function",
+                "fn one(x: int) -> int { return x + 1; } fn main() { print(one); }",
+            ),
+            (
+                "map_float_key",
+                "fn main() { var m: Map<float, int> = {1.5: 2}; print(m[1.5]); }",
+            ),
+            (
+                "map_bool_key",
+                "fn main() { var m: Map<bool, int> = {true: 1}; print(m[true]); }",
+            ),
+            (
+                "map_any_key",
+                "fn main() { var m: Map<any, int> = {1: 2}; print(m[1]); }",
+            ),
+        ];
+        let expectations: &[&str] = &[
+            "cannot index with a value of type any",
+            "range bounds of type any",
+            "range() bounds of type any",
+            "print() cannot print a function value directly",
+            "map keys must be int or str",
+            "map keys must be int or str",
+            "map keys of type any are not supported",
+        ];
+        assert_eq!(cases.len(), expectations.len());
+        for ((name, source), expect) in cases.iter().zip(expectations) {
+            let diags = lower_diagnostics(source);
+            assert!(
+                diags.iter().any(|d| d.contains(expect)),
+                "case={name} expect={expect:?} diags={diags:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn dynamic_any_forms_lower_cleanly() {
+        // Dynamic `any` is supported end-to-end (member read/write,
+        // method call, calling a stored/indexed fn, inferred
+        // collections of functions): these forms must lower without
+        // diagnostics instead of failing closed at HIR lowering.
+        for source in [
+            "fn main() { var a: any = 1; print(a.value); }",
+            "fn one(x: int) -> int { return x + 1; } fn main() { var fns: List<any> = [one]; print(fns[0](21)); }",
+            "fn one(x: int) -> int { return x + 1; } fn main() { var g: any = one; print(g(21)); }",
+            "fn one(x: int) -> int { return x + 1; } fn two(x: int) -> int { return x + 2; } fn main() { var fns = [one, two]; print(len(fns)); }",
+            "class K { var v: int = 0; fn im(self, x: int) -> int { return self.v + x; } } fn main() { var a: any = K(); print(a.im(1)); }",
+            // Regression: plain assignment to an `any` slot must not
+            // narrow the env type to the RHS — the slot stays boxed,
+            // so a later call must dispatch dynamically (calling the
+            // boxed pointer as a raw Function address segfaulted).
+            "fn inc(x: int) -> int { return x + 1; } fn main() { var g: any = None; g = inc; print(g(41)); }",
+            "var g: any = None; fn inc(x: int) -> int { return x + 1; } fn main() { g = inc; print(g(41)); }",
+            "fn inc(x: int) -> int { return x + 1; } fn main() { var g: any = None; if true { g = inc; } print(g(41)); }",
+        ] {
+            let diags = lower_diagnostics(source);
+            assert!(diags.is_empty(), "source={source} diags={diags:?}");
+        }
+    }
+
+    #[test]
+    fn any_compound_assignment_lowers_cleanly() {
+        // Compound assignment on `any` slots (local, field, indexed
+        // element, erased generic field, declared-`any` global) lowers
+        // dynamically through the runtime binary op instead of being
+        // rejected; matrix 31j verifies run == build output.
+        for source in [
+            "fn main() { var a: any = 1; a += 2; print(a); }",
+            "fn main() { var a: any = \"x\"; a += \"y\"; a = 1; a *= 3; print(a); }",
+            "class C { var v: any; fn __init__(self) { self.v = 1; } } fn main() { var c = C(); c.v += 2; print(c.v); }",
+            "fn main() { var xs: List<any> = [1, 2]; xs[0] += 10; print(xs); }",
+            "class Box<T> { var v: T; fn __init__(self, v: T) { self.v = v; } fn get(self) -> T { return self.v; } } fn main() { var b: Box<int> = Box(1); b.v += 2; print(b.get()); }",
+            "var g: any = 1; fn main() { g = \"x\"; g += \"y\"; print(g); }",
+        ] {
+            let diags = lower_diagnostics(source);
+            assert!(diags.is_empty(), "source={source} diags={diags:?}");
+        }
+    }
+
+    #[test]
+    fn widened_collections_and_generic_map_templates_lower_cleanly() {
+        // Annotated `List<any>` storage and call arguments widen
+        // `List<Function>` values instead of rejecting them, and a
+        // generic map template (`Map<K, ...>`) defers its key check
+        // to specialization.
+        for source in [
+            "fn dbl(x: int) -> int { return x * 2; } fn main() { var fns: List<any> = [dbl]; print(len(fns)); }",
+            "fn dbl(x: int) -> int { return x * 2; } fn take(fs: List<any>) { print(len(fs)); } fn main() { take([dbl]); }",
+            "fn dbl(x: int) -> int { return x * 2; } fn main() { var fns: List<any> = []; fns = [dbl]; print(len(fns)); }",
+            "fn build<K>(k: K) -> int { var m = {k: 7}; return m[k]; } fn main() { print(build(\"x\")); }",
+            "fn build<K>(k: K) -> int { var m = {k: 7}; return m[k]; } fn main() { print(build(3)); }",
+        ] {
+            let diags = lower_diagnostics(source);
+            assert!(diags.is_empty(), "source={source} diags={diags:?}");
+        }
+        // A float instantiation of the same template is rejected by
+        // specialization validation (which `check` also runs), not
+        // by template lowering.
+        let diags = lower_diagnostics(
+            "fn build<K>(k: K) -> int { var m = {k: 7}; return m[k]; } fn main() { print(build(1.5)); }",
+        );
+        assert!(
+            diags.is_empty(),
+            "template must lower; specialization rejects later: {diags:?}"
+        );
+    }
+
+    #[test]
     fn class_gc_layout_traces_native_collections_and_class_references() {
         let source = r#"
             class Child { var value: int; }
@@ -1052,5 +1603,125 @@ mod typed_class_hir_tests {
         ] {
             assert!(crate::stdlib::is_builtin(name), "missing builtin {name}");
         }
+    }
+}
+
+#[cfg(test)]
+mod closure_call_regression_tests {
+    use crate::{lexer::Lexer, parser::Parser, semantic};
+
+    fn parse(src: &str) -> crate::ast::Module {
+        let tokens = Lexer::new(src).tokenize().unwrap();
+        Parser::new(tokens).parse_module().unwrap()
+    }
+
+    fn check(src: &str) -> Result<(), Vec<crate::diagnostic::Diagnostic>> {
+        semantic::validate(&parse(src))
+    }
+
+    fn lower_diagnostics(src: &str) -> Vec<String> {
+        crate::typed_hir::lower(&parse(src)).diagnostics
+    }
+
+    #[test]
+    fn dot_call_on_plain_fn_lambda_and_fn_expr_checks() {
+        // Regression: `.call` arity heuristic must accept plain
+        // functions (not only lambdas / bound methods).
+        let src = r#"
+            fn add1(x: int) -> int { return x + 1; }
+            fn add2(a: int, b: int) -> int { return a + b; }
+            fn zero() -> int { return 7; }
+            fn main() {
+                print(add1.call(41));
+                print(add2.call(20, 22));
+                print(zero.call());
+                var g = lambda x: x * 3;
+                print(g.call(14));
+                var h = fn(x: int) -> int { return x - 1; };
+                print(h.call(43));
+            }
+        "#;
+        assert!(check(src).is_ok(), "{:?}", check(src).err());
+        assert!(lower_diagnostics(src).is_empty());
+    }
+
+    #[test]
+    fn dot_call_rejects_wrong_arity() {
+        let src = r#"
+            fn add1(x: int) -> int { return x + 1; }
+            fn main() { print(add1.call(1, 2)); }
+        "#;
+        assert!(check(src).is_err());
+    }
+
+    #[test]
+    fn nested_lambda_captures_outer_param_in_binary_op() {
+        let src = r#"
+            fn main() {
+                var outer = lambda a: lambda b: a + b;
+                print(outer(10)(32));
+                var mul = lambda a: lambda b: a * b;
+                print(mul(6)(7));
+                var sub = lambda a: lambda b: a - b;
+                print(sub(50)(8));
+            }
+        "#;
+        assert!(check(src).is_ok(), "{:?}", check(src).err());
+        assert!(lower_diagnostics(src).is_empty());
+    }
+
+    #[test]
+    fn nested_fn_and_lambda_self_recursion_check() {
+        let src = r#"
+            fn outer() -> int {
+                fn fact(n: int) -> int {
+                    if n <= 1 { return 1; }
+                    return n * fact(n - 1);
+                }
+                return fact(6);
+            }
+            fn main() {
+                print(outer());
+                var fib = fn(n: int) -> int { if n < 2 { return n; } return fib(n - 1) + fib(n - 2); };
+                print(fib(10));
+            }
+        "#;
+        assert!(check(src).is_ok(), "{:?}", check(src).err());
+        assert!(lower_diagnostics(src).is_empty());
+    }
+
+    #[test]
+    fn generic_direct_call_with_any_argument_lowers_cleanly() {
+        // Regression: a generic called with an `any` argument must go
+        // through the concrete specialization signature (not the
+        // placeholder `T` signature), at both lowering and link time.
+        // The build+run half is covered by examples/v07/closures.swpl
+        // in scripts/check-all.sh.
+        let src = r#"
+            fn id2<T>(x: T) -> T { return x; }
+            fn wrap(x: any) -> any { return id2(x); }
+            fn main() {
+                var xs: List<any> = [42];
+                print(wrap(42));
+                print(id2(xs[0]));
+                print(id2(42));
+                print(id2("hi"));
+            }
+        "#;
+        assert!(check(src).is_ok(), "{:?}", check(src).err());
+        assert!(lower_diagnostics(src).is_empty());
+    }
+
+    #[test]
+    fn closures_example_file_checks_and_documents_snapshot_semantics() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../examples/v07/closures.swpl"
+        );
+        let src = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("read {path}: {e}"));
+        assert!(src.contains("CLOSURES_OK"));
+        assert!(src.contains("DOCUMENTED DIVERGENCE"));
+        assert!(check(&src).is_ok(), "{:?}", check(&src).err());
+        assert!(lower_diagnostics(&src).is_empty());
     }
 }

@@ -66,8 +66,8 @@ fn _fnmatch_class_matches(pat: str, start: int, end: int, ch: str) -> bool {
         lo += 1;
     }
     # Tokenize the class body, resolving backslash escapes.
-    var chars: List<str> = [];
-    var escaped: List<bool> = [];
+    var chars: list<str> = [];
+    var escaped: list<bool> = [];
     var i: int = lo;
     while i < hi {
         if pat[i] == "\\" && i + 1 < hi {
@@ -172,8 +172,8 @@ fn fnmatch(name: str, pat: str) -> bool {
     return _fnmatch_rec(str_lower(name), 0, str_lower(pat), 0);
 }
 
-fn filter_names(names: List<str>, pat: str) -> List<str> {
-    var out: List<str> = [];
+fn filter_names(names: list<str>, pat: str) -> list<str> {
+    var out: list<str> = [];
     var i: int = 0;
     while i < len(names) {
         if fnmatch(names[i], pat) {
@@ -186,13 +186,13 @@ fn filter_names(names: List<str>, pat: str) -> List<str> {
 
 # CPython `fnmatch.filter(names, pat)`: the names matching `pat`
 # (with SWPL's case-insensitive `fnmatch` semantics, see header).
-fn filter(names: List<str>, pat: str) -> List<str> {
+fn filter(names: list<str>, pat: str) -> list<str> {
     return filter_names(names, pat);
 }
 
 # CPython `fnmatch.filterfalse(names, pat)`: the names NOT matching.
-fn filterfalse(names: List<str>, pat: str) -> List<str> {
-    var out: List<str> = [];
+fn filterfalse(names: list<str>, pat: str) -> list<str> {
+    var out: list<str> = [];
     var i: int = 0;
     while i < len(names) {
         if !fnmatch(names[i], pat) {

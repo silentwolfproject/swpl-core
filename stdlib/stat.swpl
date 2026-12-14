@@ -124,7 +124,7 @@ fn filemode(mode: int) -> str {
     else if t == S_IFIFO { kind = "p"; }
     else if t == S_IFLNK { kind = "l"; }
     else if t == S_IFSOCK { kind = "s"; }
-    var chars: List<str> = ["-", "-", "-", "-", "-", "-", "-", "-", "-"];
+    var chars: list<str> = ["-", "-", "-", "-", "-", "-", "-", "-", "-"];
     if (mode & 256) != 0 { chars[0] = "r"; }
     if (mode & 128) != 0 { chars[1] = "w"; }
     if (mode & 64) != 0 { chars[2] = "x"; }

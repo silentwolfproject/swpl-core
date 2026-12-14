@@ -32,16 +32,26 @@ fn sleep(seconds: float) -> bool {
     return time_sleep_ms(floor(seconds * 1000.0));
 }
 
-fn local_parts(epoch_seconds: int) -> List<int> {
+fn local_parts(epoch_seconds: int) -> list<int> {
     return time_local_parts(epoch_seconds);
 }
 
-fn gmtime_parts(epoch_seconds: int) -> List<int> {
+fn gmtime_parts(epoch_seconds: int) -> list<int> {
     return time_gmtime_parts(epoch_seconds);
 }
 
 fn mktime(year: int, month: int, day: int, hour: int, minute: int, second: int) -> int {
     return time_mktime(year, month, day, hour, minute, second);
+}
+
+# Python time.mktime(tm): struct_time -> float epoch seconds (local zone).
+# Computed from civil days minus the local UTC offset at that instant so
+# the full 1..9999 year range works (the legacy 6-arg form above keeps the
+# native libc path and its 1970..9999 range).
+fn mktime(tm: struct_time) -> float {
+    var utc_epoch: int = _time_days_from_civil(tm.tm_year, tm.tm_mon, tm.tm_mday) * 86400
+        + tm.tm_hour * 3600 + tm.tm_min * 60 + tm.tm_sec;
+    return float(utc_epoch - time_local_gmtoff(utc_epoch));
 }
 
 fn _time_pad2(value: int) -> str {
@@ -52,22 +62,56 @@ fn _time_pad2(value: int) -> str {
 }
 
 # Python-name aliases: `time.localtime`, `time.gmtime`, `time.perf_counter_ns`.
-fn localtime(epoch_seconds: int) -> List<int> {
-    return time_local_parts(epoch_seconds);
+# Python shape: broken-down time is a struct_time (9-sequence with tm_*
+# attributes); the legacy list<int> forms remain as local_parts/gmtime_parts.
+fn _time_struct_local(epoch_seconds: int) -> struct_time {
+    var parts: list<int> = time_local_parts(epoch_seconds);
+    return struct_time(parts[0], parts[1], parts[2], parts[3], parts[4], parts[5], parts[6], parts[7],
+        time_local_isdst(epoch_seconds), time_local_zone_name(epoch_seconds), time_local_gmtoff(epoch_seconds));
 }
 
-fn gmtime(epoch_seconds: int) -> List<int> {
-    return time_gmtime_parts(epoch_seconds);
+fn _time_struct_gmt(epoch_seconds: int) -> struct_time {
+    var parts: list<int> = time_gmtime_parts(epoch_seconds);
+    return struct_time(parts[0], parts[1], parts[2], parts[3], parts[4], parts[5], parts[6], parts[7],
+        0, "GMT", 0);
+}
+
+fn _time_struct_from_list(parts: list<int>) -> struct_time {
+    var isdst: int = 0;
+    if len(parts) > 8 {
+        isdst = parts[8];
+    }
+    return struct_time(parts[0], parts[1], parts[2], parts[3], parts[4], parts[5], parts[6], parts[7], isdst);
+}
+
+fn localtime(epoch_seconds: int) -> struct_time {
+    return _time_struct_local(epoch_seconds);
+}
+
+fn localtime() -> struct_time {
+    return _time_struct_local(floor(time()));
+}
+
+fn gmtime(epoch_seconds: int) -> struct_time {
+    return _time_struct_gmt(epoch_seconds);
+}
+
+fn gmtime() -> struct_time {
+    return _time_struct_gmt(floor(time()));
 }
 
 fn perf_counter_ns() -> int {
     return time_monotonic_ns();
 }
 
+# Python time.ctime([epoch]): asctime(localtime(epoch)); the argument is
+# optional and defaults to the current time.
 fn ctime(epoch_seconds: int) -> str {
-    var parts: List<int> = time_local_parts(epoch_seconds);
-    return int_to_str(parts[0]) + "-" + _time_pad2(parts[1]) + "-" + _time_pad2(parts[2])
-        + " " + _time_pad2(parts[3]) + ":" + _time_pad2(parts[4]) + ":" + _time_pad2(parts[5]);
+    return asctime(localtime(epoch_seconds));
+}
+
+fn ctime() -> str {
+    return asctime(localtime());
 }
 
 # --- Python-exact pass: remaining clock names ---
@@ -90,12 +134,12 @@ fn thread_time_ns() -> int {
     return time_monotonic_ns();
 }
 
-fn localtime_now() -> List<int> {
-    return time_local_parts(floor(time()));
+fn localtime_now() -> struct_time {
+    return localtime();
 }
 
-fn gmtime_now() -> List<int> {
-    return time_gmtime_parts(floor(time()));
+fn gmtime_now() -> struct_time {
+    return gmtime();
 }
 
 fn _time_pad3(value: int) -> str {
@@ -226,20 +270,243 @@ fn _time_weekday_full(weekday: int) -> str {
     return "Sunday";
 }
 
-# Python time.asctime(tm): "Www Mmm dd hh:mm:ss yyyy" (day space-padded).
-fn asctime(parts: List<int>) -> str {
-    var day_text: str = int_to_str(parts[2]);
-    if parts[2] < 10 {
-        day_text = " " + day_text;
+# Python time.struct_time: a 9-sequence (tm_year..tm_isdst) with tm_*
+# attributes plus tm_zone/tm_gmtoff on Linux. Indexing, len, count/index,
+# tuple(list) equality/ordering and the repr follow CPython; equality with
+# a plain 9-element list mirrors struct_time == tuple in Python.
+class struct_time {
+    static var n_fields: int = 9;
+    static var n_sequence_fields: int = 9;
+    static var n_unnamed_fields: int = 0;
+
+    var tm_year: int;
+    var tm_mon: int;
+    var tm_mday: int;
+    var tm_hour: int;
+    var tm_min: int;
+    var tm_sec: int;
+    var tm_wday: int;
+    var tm_yday: int;
+    var tm_isdst: int;
+    var tm_zone: str;
+    var tm_gmtoff: int;
+
+    fn __init__(self, tm_year: int = 1970, tm_mon: int = 1, tm_mday: int = 1, tm_hour: int = 0,
+               tm_min: int = 0, tm_sec: int = 0, tm_wday: int = 3, tm_yday: int = 1, tm_isdst: int = 0,
+               tm_zone: str = "", tm_gmtoff: int = 0) {
+        self.tm_year = tm_year;
+        self.tm_mon = tm_mon;
+        self.tm_mday = tm_mday;
+        self.tm_hour = tm_hour;
+        self.tm_min = tm_min;
+        self.tm_sec = tm_sec;
+        self.tm_wday = tm_wday;
+        self.tm_yday = tm_yday;
+        self.tm_isdst = tm_isdst;
+        self.tm_zone = tm_zone;
+        self.tm_gmtoff = tm_gmtoff;
     }
-    return _time_weekday_name(parts[6]) + " " + _time_month_name(parts[1]) + " " + day_text
-        + " " + _time_pad2(parts[3]) + ":" + _time_pad2(parts[4]) + ":" + _time_pad2(parts[5])
-        + " " + int_to_str(parts[0]);
+
+    fn _at(self, index: int) -> int {
+        if index == 0 { return self.tm_year; }
+        if index == 1 { return self.tm_mon; }
+        if index == 2 { return self.tm_mday; }
+        if index == 3 { return self.tm_hour; }
+        if index == 4 { return self.tm_min; }
+        if index == 5 { return self.tm_sec; }
+        if index == 6 { return self.tm_wday; }
+        if index == 7 { return self.tm_yday; }
+        return self.tm_isdst;
+    }
+
+    fn __getitem__(self, index: int) -> int {
+        var i: int = index;
+        if i < 0 { i += 9; }
+        if i < 0 or i > 8 {
+            raise IndexError("struct_time index out of range");
+        }
+        return self._at(i);
+    }
+
+    fn __len__(self) -> int { return 9; }
+
+    fn count(self, value: any) -> int {
+        var found: int = 0;
+        var i: int = 0;
+        while i < 9 {
+            if self._at(i) == value { found += 1; }
+            i += 1;
+        }
+        return found;
+    }
+
+    fn index(self, value: any) -> int {
+        var i: int = 0;
+        while i < 9 {
+            if self._at(i) == value { return i; }
+            i += 1;
+        }
+        raise ValueError("x not in struct_time");
+        return -1;
+    }
+
+    fn _compare(self, other: any) -> int {
+        var other_len: int = 9;
+        var is_list: bool = isinstance(other, list);
+        if is_list {
+            var xs: list<any> = other;
+            other_len = len(xs);
+            var n: int = 9;
+            if other_len < n { n = other_len; }
+            var i: int = 0;
+            while i < n {
+                var ov: int = xs[i];
+                if self._at(i) < ov { return -1; }
+                if self._at(i) > ov { return 1; }
+                i += 1;
+            }
+        } else if isinstance(other, struct_time) {
+            var o: struct_time = other;
+            var i2: int = 0;
+            while i2 < 9 {
+                if self._at(i2) < o._at(i2) { return -1; }
+                if self._at(i2) > o._at(i2) { return 1; }
+                i2 += 1;
+            }
+        } else {
+            raise TypeError("'<' not supported between instances of 'struct_time' and other type");
+        }
+        if 9 < other_len { return 1; }
+        if 9 > other_len { return -1; }
+        return 0;
+    }
+
+    fn __eq__(self, other: any) -> bool {
+        if isinstance(other, struct_time) or isinstance(other, list) {
+            return self._compare(other) == 0;
+        }
+        return false;
+    }
+
+    fn __ne__(self, other: any) -> bool { return !self.__eq__(other); }
+
+    fn __lt__(self, other: any) -> bool { return self._compare(other) < 0; }
+
+    fn __le__(self, other: any) -> bool { return self._compare(other) <= 0; }
+
+    fn __gt__(self, other: any) -> bool { return self._compare(other) > 0; }
+
+    fn __ge__(self, other: any) -> bool { return self._compare(other) >= 0; }
+
+    fn __hash__(self) -> int {
+        var h: int = self.tm_year * 1000003 + self.tm_mon * 1009 + self.tm_mday * 101;
+        h = h * 31 + self.tm_hour * 3600 + self.tm_min * 60 + self.tm_sec;
+        h = h * 31 + self.tm_wday * 7 + self.tm_yday * 13 + self.tm_isdst * 17;
+        return h;
+    }
+
+    fn __repr__(self) -> str {
+        return "time.struct_time(tm_year=" + int_to_str(self.tm_year)
+            + ", tm_mon=" + int_to_str(self.tm_mon)
+            + ", tm_mday=" + int_to_str(self.tm_mday)
+            + ", tm_hour=" + int_to_str(self.tm_hour)
+            + ", tm_min=" + int_to_str(self.tm_min)
+            + ", tm_sec=" + int_to_str(self.tm_sec)
+            + ", tm_wday=" + int_to_str(self.tm_wday)
+            + ", tm_yday=" + int_to_str(self.tm_yday)
+            + ", tm_isdst=" + int_to_str(self.tm_isdst) + ")";
+    }
+
+    fn __str__(self) -> str { return self.__repr__(); }
 }
 
-# Python time.strftime(fmt, tm) over the parts list. Supported:
-# %Y %y %m %d %e %H %I %M %S %p %j %a %A %b %B %%.
-fn strftime(fmt: str, parts: List<int>) -> str {
+# Python time.asctime(tm): "Www Mmm dd hh:mm:ss yyyy" (day space-padded).
+fn asctime(tm: struct_time) -> str {
+    var day_text: str = int_to_str(tm.tm_mday);
+    if tm.tm_mday < 10 {
+        day_text = " " + day_text;
+    }
+    return _time_weekday_name(tm.tm_wday) + " " + _time_month_name(tm.tm_mon) + " " + day_text
+        + " " + _time_pad2(tm.tm_hour) + ":" + _time_pad2(tm.tm_min) + ":" + _time_pad2(tm.tm_sec)
+        + " " + int_to_str(tm.tm_year);
+}
+
+# Legacy list<int> form (parts from local_parts/gmtime_parts) kept working.
+fn asctime(parts: list<int>) -> str {
+    return asctime(_time_struct_from_list(parts));
+}
+
+fn asctime() -> str {
+    return asctime(localtime());
+}
+
+# Inverse of _time_days_from_civil: days since 1970-01-01 -> [year, month, day].
+fn _time_civil_from_days(days: int) -> list<int> {
+    var z: int = days + 719468;
+    var era: int = 0;
+    if z >= 0 {
+        era = z // 146097;
+    } else {
+        era = -((-z + 146096) // 146097);
+    }
+    var doe: int = z - era * 146097;
+    var yoe: int = (doe - doe // 1460 + doe // 36524 - doe // 146096) // 365;
+    var y: int = yoe + era * 400;
+    var doy: int = doe - (365 * yoe + yoe // 4 - yoe // 100);
+    var mp: int = (5 * doy + 2) // 153;
+    var d: int = doy - (153 * mp + 2) // 5 + 1;
+    var m: int = mp + 3;
+    if mp >= 10 {
+        m = mp - 9;
+    }
+    if m <= 2 {
+        y += 1;
+    }
+    return [y, m, d];
+}
+
+fn _time_format_gmtoff(gmtoff: int) -> str {
+    var sign: str = "+";
+    var a: int = gmtoff;
+    if a < 0 {
+        sign = "-";
+        a = -a;
+    }
+    var hh: int = a // 3600;
+    var mm: int = (a % 3600) // 60;
+    var ss: int = a % 60;
+    var text: str = sign + _time_pad2(hh) + _time_pad2(mm);
+    if ss != 0 {
+        text += _time_pad2(ss);
+    }
+    return text;
+}
+
+# Week number (0..53) with `first` = weekday (Mon=0) of the first day of a
+# week, Python %U (Sunday) / %W (Monday) semantics.
+fn _time_week_number(yday: int, wday_mon0: int, first: int) -> int {
+    var jan1: int = ((wday_mon0 - (yday - 1)) % 7 + 7) % 7;
+    var offset: int = (first - jan1 + 7) % 7;
+    if yday - 1 < offset {
+        return 0;
+    }
+    return (yday - 1 - offset) // 7 + 1;
+}
+
+fn _time_iso_year_week(tm: struct_time) -> list<int> {
+    var days: int = _time_days_from_civil(tm.tm_year, tm.tm_mon, tm.tm_mday);
+    var thursday: list<int> = _time_civil_from_days(days + (3 - tm.tm_wday));
+    var iso_year: int = thursday[0];
+    var jan4_days: int = _time_days_from_civil(iso_year, 1, 4);
+    var jan4_wday: int = ((jan4_days + 3) % 7 + 7) % 7;
+    var week: int = (days - (jan4_days - jan4_wday)) // 7 + 1;
+    return [iso_year, week];
+}
+
+# Python time.strftime(fmt, tm) over a struct_time. Supported:
+# %Y %y %m %d %e %H %I %M %S %p %j %a %A %b %B %w %u %G %V %U %W %z %Z %c %x %X %F %T %R %r %.
+# Unknown codes pass through literally (CPython/glibc behavior varies).
+fn strftime(fmt: str, tm: struct_time) -> str {
     var result: str = "";
     var i: int = 0;
     while i < len(fmt) {
@@ -247,43 +514,77 @@ fn strftime(fmt: str, parts: List<int>) -> str {
         if c == "%" && i + 1 < len(fmt) {
             var code: str = fmt[i + 1];
             if code == "Y" {
-                result += int_to_str(parts[0]);
+                result += _time_pad_year(tm.tm_year);
             } else if code == "y" {
-                result += _time_pad2(parts[0] % 100);
+                result += _time_pad2(tm.tm_year % 100);
             } else if code == "m" {
-                result += _time_pad2(parts[1]);
+                result += _time_pad2(tm.tm_mon);
             } else if code == "d" {
-                result += _time_pad2(parts[2]);
+                result += _time_pad2(tm.tm_mday);
             } else if code == "e" {
-                if parts[2] < 10 {
+                if tm.tm_mday < 10 {
                     result += " ";
                 }
-                result += int_to_str(parts[2]);
+                result += int_to_str(tm.tm_mday);
             } else if code == "H" {
-                result += _time_pad2(parts[3]);
+                result += _time_pad2(tm.tm_hour);
             } else if code == "I" {
-                var hour12: int = (parts[3] + 11) % 12 + 1;
+                var hour12: int = (tm.tm_hour + 11) % 12 + 1;
                 result += _time_pad2(hour12);
             } else if code == "M" {
-                result += _time_pad2(parts[4]);
+                result += _time_pad2(tm.tm_min);
             } else if code == "S" {
-                result += _time_pad2(parts[5]);
+                result += _time_pad2(tm.tm_sec);
             } else if code == "p" {
-                if parts[3] < 12 {
+                if tm.tm_hour < 12 {
                     result += "AM";
                 } else {
                     result += "PM";
                 }
             } else if code == "j" {
-                result += _time_pad3(parts[7]);
+                result += _time_pad3(tm.tm_yday);
             } else if code == "a" {
-                result += _time_weekday_name(parts[6]);
+                result += _time_weekday_name(tm.tm_wday);
             } else if code == "A" {
-                result += _time_weekday_full(parts[6]);
+                result += _time_weekday_full(tm.tm_wday);
             } else if code == "b" {
-                result += _time_month_name(parts[1]);
+                result += _time_month_name(tm.tm_mon);
             } else if code == "B" {
-                result += _time_month_full(parts[1]);
+                result += _time_month_full(tm.tm_mon);
+            } else if code == "h" {
+                result += _time_month_name(tm.tm_mon);
+            } else if code == "w" {
+                result += int_to_str((tm.tm_wday + 1) % 7);
+            } else if code == "u" {
+                result += int_to_str(tm.tm_wday + 1);
+            } else if code == "G" {
+                result += _time_pad_year(_time_iso_year_week(tm)[0]);
+            } else if code == "V" {
+                result += _time_pad2(_time_iso_year_week(tm)[1]);
+            } else if code == "U" {
+                result += _time_pad2(_time_week_number(tm.tm_yday, tm.tm_wday, 6));
+            } else if code == "W" {
+                result += _time_pad2(_time_week_number(tm.tm_yday, tm.tm_wday, 0));
+            } else if code == "z" {
+                result += _time_format_gmtoff(tm.tm_gmtoff);
+            } else if code == "Z" {
+                result += tm.tm_zone;
+            } else if code == "F" {
+                result += _time_pad_year(tm.tm_year) + "-" + _time_pad2(tm.tm_mon) + "-" + _time_pad2(tm.tm_mday);
+            } else if code == "T" {
+                result += _time_pad2(tm.tm_hour) + ":" + _time_pad2(tm.tm_min) + ":" + _time_pad2(tm.tm_sec);
+            } else if code == "R" {
+                result += _time_pad2(tm.tm_hour) + ":" + _time_pad2(tm.tm_min);
+            } else if code == "r" {
+                var h12: int = (tm.tm_hour + 11) % 12 + 1;
+                result += _time_pad2(h12) + ":" + _time_pad2(tm.tm_min) + ":" + _time_pad2(tm.tm_sec);
+                if tm.tm_hour < 12 { result += " AM"; } else { result += " PM"; }
+            } else if code == "c" {
+                result += asctime(tm);
+            } else if code == "x" {
+                result += _time_pad2(tm.tm_mon) + "/" + _time_pad2(tm.tm_mday) + "/" + _time_pad2(tm.tm_year % 100);
+            } else if code == "X" {
+                result += _time_pad2(tm.tm_hour) + ":" + _time_pad2(tm.tm_min) + ":" + _time_pad2(tm.tm_sec);
             } else if code == "%" {
                 result += "%";
             } else {
@@ -296,6 +597,24 @@ fn strftime(fmt: str, parts: List<int>) -> str {
         }
     }
     return result;
+}
+
+fn _time_pad_year(year: int) -> str {
+    var text: str = int_to_str(year);
+    while len(text) < 4 {
+        text = "0" + text;
+    }
+    return text;
+}
+
+# Legacy list<int> form kept working.
+fn strftime(fmt: str, parts: list<int>) -> str {
+    return strftime(fmt, _time_struct_from_list(parts));
+}
+
+# Python form without tm: current local time.
+fn strftime(fmt: str) -> str {
+    return strftime(fmt, localtime());
 }
 
 fn _time_days_from_civil(year: int, month: int, day: int) -> int {
@@ -322,9 +641,14 @@ fn _time_days_from_civil(year: int, month: int, day: int) -> int {
 }
 
 # Python time.timegm(tm): inverse of gmtime (UTC, no local offset).
-fn timegm(parts: List<int>) -> int {
-    var days: int = _time_days_from_civil(parts[0], parts[1], parts[2]);
-    return days * 86400 + parts[3] * 3600 + parts[4] * 60 + parts[5];
+fn timegm(tm: struct_time) -> int {
+    var days: int = _time_days_from_civil(tm.tm_year, tm.tm_mon, tm.tm_mday);
+    return days * 86400 + tm.tm_hour * 3600 + tm.tm_min * 60 + tm.tm_sec;
+}
+
+# Legacy list<int> form kept working.
+fn timegm(parts: list<int>) -> int {
+    return timegm(_time_struct_from_list(parts));
 }
 
 fn _time_slice_int(text: str, start: int, count: int) -> int {
@@ -340,7 +664,7 @@ fn _time_slice_int(text: str, start: int, count: int) -> int {
 # Parse "YYYY-MM-DD HH:MM:SS" (the ctime-adjacent ISO spelling) into
 # broken-down UTC parts. Python's strptime is format-driven; SWPL's
 # foundation fixes this one layout and documents it.
-fn strptime_iso(text: str) -> List<int> {
+fn strptime_iso(text: str) -> list<int> {
     if len(text) < 19 {
         raise ValueError("expected YYYY-MM-DD HH:MM:SS");
     }
@@ -431,7 +755,323 @@ fn get_clock_info(name: str) -> ClockInfo {
     return ClockInfo("", false, false, 0.0);
 }
 
-fn strptime_iso_local(text: str) -> List<int> {
+fn _time_is_leap(year: int) -> bool {
+    return (year % 4 == 0 and year % 100 != 0) or year % 400 == 0;
+}
+
+fn _time_days_in_month(year: int, month: int) -> int {
+    if month == 2 {
+        if _time_is_leap(year) { return 29; }
+        return 28;
+    }
+    if month == 4 or month == 6 or month == 9 or month == 11 {
+        return 30;
+    }
+    return 31;
+}
+
+fn _time_is_digit(c: str) -> bool {
+    return len(c) == 1 and c >= "0" and c <= "9";
+}
+
+fn _time_lower(text: str) -> str {
+    var out: str = "";
+    var i: int = 0;
+    while i < len(text) {
+        var c: str = text[i];
+        if c >= "A" and c <= "Z" {
+            c = chr(ord(c) + 32);
+        }
+        out += c;
+        i += 1;
+    }
+    return out;
+}
+
+fn _time_at_starts(text: str, pos: int, prefix_lower: str) -> bool {
+    if pos + len(prefix_lower) > len(text) {
+        return false;
+    }
+    var i: int = 0;
+    while i < len(prefix_lower) {
+        if _time_lower(text[pos + i]) != prefix_lower[i] {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+# Read up to `max_count` digits at pos; returns [value, next_pos] ([-1, pos] if none).
+fn _time_read_digits(text: str, pos: int, max_count: int) -> list<int> {
+    var value: int = 0;
+    var count: int = 0;
+    while count < max_count and pos + count < len(text) and _time_is_digit(text[pos + count]) {
+        value = value * 10 + (ord(text[pos + count]) - 48);
+        count += 1;
+    }
+    if count == 0 {
+        return [-1, pos];
+    }
+    return [value, pos + count];
+}
+
+# Python time.strptime(string, format="%a %b %d %H:%M:%S %Y") -> struct_time.
+# Format-driven scanner for the common directive set (see time.strftime);
+# tm_isdst is -1 unless %z/%Z supplied an offset. Weekday/yearday are
+# recomputed from the parsed date, as CPython does.
+fn strptime(text: str, format: str = "%a %b %d %H:%M:%S %Y") -> struct_time {
+    var year: int = 1900;
+    var month: int = 1;
+    var day: int = 1;
+    var hour: int = 0;
+    var minute: int = 0;
+    var second: int = 0;
+    var yday: int = -1;
+    _strptime_frac_us = 0;
+    var isdst: int = -1;
+    var gmtoff: int = 0;
+    var has_offset: bool = false;
+    var zone: str = "";
+    var month_set: bool = false;
+    var day_set: bool = false;
+    var hour12_set: bool = false;
+    var pm_set: bool = false;
+    var pm: bool = false;
+    var pos: int = 0;
+    var fi: int = 0;
+    var fail: str = "time data '" + text + "' does not match format '" + format + "'";
+    while fi < len(format) {
+        var fc: str = format[fi];
+        if fc == "%" and fi + 1 < len(format) {
+            var code: str = format[fi + 1];
+            if code == "%" {
+                if pos >= len(text) or text[pos] != "%" { raise ValueError(fail); }
+                pos += 1;
+            } else if code == "n" or code == "t" {
+                while pos < len(text) and (text[pos] == " " or text[pos] == "\t" or text[pos] == "\n") {
+                    pos += 1;
+                }
+            } else if code == "Y" {
+                var r: list<int> = _time_read_digits(text, pos, 4);
+                if r[0] < 0 or r[1] - pos != 4 { raise ValueError(fail); }
+                year = r[0];
+                pos = r[1];
+            } else if code == "y" {
+                var r2: list<int> = _time_read_digits(text, pos, 2);
+                if r2[0] < 0 or r2[1] - pos != 2 { raise ValueError(fail); }
+                if r2[0] <= 68 { year = 2000 + r2[0]; } else { year = 1900 + r2[0]; }
+                pos = r2[1];
+            } else if code == "m" {
+                var r3: list<int> = _time_read_digits(text, pos, 2);
+                if r3[0] < 0 { raise ValueError(fail); }
+                month = r3[0];
+                month_set = true;
+                pos = r3[1];
+            } else if code == "d" or code == "e" {
+                if code == "e" and pos < len(text) and text[pos] == " " {
+                    pos += 1;
+                }
+                var r4: list<int> = _time_read_digits(text, pos, 2);
+                if r4[0] < 0 { raise ValueError(fail); }
+                day = r4[0];
+                day_set = true;
+                pos = r4[1];
+            } else if code == "H" {
+                var r5: list<int> = _time_read_digits(text, pos, 2);
+                if r5[0] < 0 { raise ValueError(fail); }
+                hour = r5[0];
+                pos = r5[1];
+            } else if code == "I" {
+                var r6: list<int> = _time_read_digits(text, pos, 2);
+                if r6[0] < 0 { raise ValueError(fail); }
+                hour = r6[0];
+                hour12_set = true;
+                pos = r6[1];
+            } else if code == "M" {
+                var r7: list<int> = _time_read_digits(text, pos, 2);
+                if r7[0] < 0 { raise ValueError(fail); }
+                minute = r7[0];
+                pos = r7[1];
+            } else if code == "S" {
+                var r8: list<int> = _time_read_digits(text, pos, 2);
+                if r8[0] < 0 { raise ValueError(fail); }
+                second = r8[0];
+                pos = r8[1];
+            } else if code == "j" {
+                var r9: list<int> = _time_read_digits(text, pos, 3);
+                if r9[0] < 0 { raise ValueError(fail); }
+                yday = r9[0];
+                pos = r9[1];
+            } else if code == "p" {
+                if _time_at_starts(text, pos, "am") {
+                    pm_set = true;
+                    pm = false;
+                    pos += 2;
+                } else if _time_at_starts(text, pos, "pm") {
+                    pm_set = true;
+                    pm = true;
+                    pos += 2;
+                } else {
+                    raise ValueError(fail);
+                }
+            } else if code == "b" or code == "B" or code == "h" {
+                var found_month: int = 0;
+                var consumed: int = 0;
+                var mi: int = 1;
+                while mi <= 12 and found_month == 0 {
+                    var full: str = _time_lower(_time_month_full(mi));
+                    var abbr: str = _time_lower(_time_month_name(mi));
+                    if _time_at_starts(text, pos, full) {
+                        found_month = mi;
+                        consumed = len(full);
+                    } else if _time_at_starts(text, pos, abbr) {
+                        found_month = mi;
+                        consumed = len(abbr);
+                    }
+                    mi += 1;
+                }
+                if found_month == 0 { raise ValueError(fail); }
+                month = found_month;
+                month_set = true;
+                pos += consumed;
+            } else if code == "a" or code == "A" {
+                var wd_found: bool = false;
+                var wd_consumed: int = 0;
+                var wi: int = 0;
+                while wi < 7 and !wd_found {
+                    var wfull: str = _time_lower(_time_weekday_full(wi));
+                    var wabbr: str = _time_lower(_time_weekday_name(wi));
+                    if _time_at_starts(text, pos, wfull) {
+                        wd_found = true;
+                        wd_consumed = len(wfull);
+                    } else if _time_at_starts(text, pos, wabbr) {
+                        wd_found = true;
+                        wd_consumed = len(wabbr);
+                    }
+                    wi += 1;
+                }
+                if !wd_found { raise ValueError(fail); }
+                pos += wd_consumed;
+            } else if code == "u" or code == "w" {
+                var r10: list<int> = _time_read_digits(text, pos, 1);
+                if r10[0] < 0 { raise ValueError(fail); }
+                pos = r10[1];
+            } else if code == "f" {
+                var r11: list<int> = _time_read_digits(text, pos, 6);
+                if r11[0] < 0 { raise ValueError(fail); }
+                var frac_count: int = r11[1] - pos;
+                var frac_scale: int = 1;
+                var frac_i: int = frac_count;
+                while frac_i < 6 {
+                    frac_scale *= 10;
+                    frac_i += 1;
+                }
+                _strptime_frac_us = r11[0] * frac_scale;
+                pos = r11[1];
+            } else if code == "z" {
+                if pos < len(text) and (text[pos] == "Z" or text[pos] == "z") {
+                    if text[pos] == "Z" or text[pos] == "z" {
+                        gmtoff = 0;
+                        has_offset = true;
+                        zone = "UTC";
+                        pos += 1;
+                    }
+                } else if pos < len(text) and (text[pos] == "+" or text[pos] == "-") {
+                    var sign: int = 1;
+                    if text[pos] == "-" { sign = -1; }
+                    pos += 1;
+                    var rh: list<int> = _time_read_digits(text, pos, 2);
+                    if rh[0] < 0 { raise ValueError(fail); }
+                    gmtoff = sign * rh[0] * 3600;
+                    pos = rh[1];
+                    if pos < len(text) and text[pos] == ":" {
+                        pos += 1;
+                    }
+                    if pos + 1 < len(text) and _time_is_digit(text[pos]) and _time_is_digit(text[pos + 1]) {
+                        var rm: list<int> = _time_read_digits(text, pos, 2);
+                        gmtoff += sign * rm[0] * 60;
+                        pos = rm[1];
+                        if pos < len(text) and text[pos] == ":" {
+                            pos += 1;
+                        }
+                        if pos + 1 < len(text) and _time_is_digit(text[pos]) and _time_is_digit(text[pos + 1]) {
+                            var rs: list<int> = _time_read_digits(text, pos, 2);
+                            gmtoff += sign * rs[0];
+                            pos = rs[1];
+                        }
+                    }
+                    has_offset = true;
+                } else {
+                    raise ValueError(fail);
+                }
+            } else if code == "Z" {
+                var start: int = pos;
+                while pos < len(text) and (ord(text[pos]) >= 65 and ord(text[pos]) <= 90
+                    or ord(text[pos]) >= 97 and ord(text[pos]) <= 122
+                    or text[pos] == "+" or text[pos] == "-" or _time_is_digit(text[pos])) {
+                    pos += 1;
+                }
+                if pos == start { raise ValueError(fail); }
+                zone = text[start:pos];
+                var names: list<str> = time_tz_names();
+                if zone == names[0] {
+                    gmtoff = -_time_std_gmtoff();
+                    has_offset = true;
+                } else if zone == names[1] {
+                    gmtoff = -_time_dst_gmtoff();
+                    has_offset = true;
+                } else if zone == "UTC" or zone == "GMT" or zone == "Z" {
+                    gmtoff = 0;
+                    has_offset = true;
+                }
+            } else {
+                raise ValueError("'%': invalid directive in format");
+            }
+            fi += 2;
+        } else if fc == " " or fc == "\t" or fc == "\n" {
+            while pos < len(text) and (text[pos] == " " or text[pos] == "\t" or text[pos] == "\n") {
+                pos += 1;
+            }
+            fi += 1;
+        } else {
+            if pos >= len(text) or text[pos] != fc { raise ValueError(fail); }
+            pos += 1;
+            fi += 1;
+        }
+    }
+    if pos != len(text) {
+        raise ValueError("unconverted data remains: " + text[pos:]);
+    }
+    if yday >= 0 and (!month_set or !day_set) {
+        var ymd: list<int> = _time_civil_from_days(_time_days_from_civil(year, 1, 1) + yday - 1);
+        year = ymd[0];
+        month = ymd[1];
+        day = ymd[2];
+    }
+    if hour12_set and pm_set {
+        if pm and hour < 12 { hour += 12; }
+        if !pm and hour == 12 { hour = 0; }
+    }
+    if month < 1 or month > 12 {
+        raise ValueError("month is out of range");
+    }
+    if day < 1 or day > _time_days_in_month(year, month) {
+        raise ValueError("day is out of range for month");
+    }
+    if hour > 23 or minute > 59 or second > 61 {
+        raise ValueError("hour/minute/second is out of range");
+    }
+    if has_offset {
+        isdst = 0;
+    }
+    var days: int = _time_days_from_civil(year, month, day);
+    var wday: int = ((days + 3) % 7 + 7) % 7;
+    var yday_out: int = days - _time_days_from_civil(year, 1, 1) + 1;
+    return struct_time(year, month, day, hour, minute, second, wday, yday_out, isdst, zone, gmtoff);
+}
+
+fn strptime_iso_local(text: str) -> list<int> {
     if len(text) < 19 {
         raise ValueError("expected YYYY-MM-DD HH:MM:SS");
     }
@@ -439,4 +1079,71 @@ fn strptime_iso_local(text: str) -> List<int> {
         _time_slice_int(text, 0, 4), _time_slice_int(text, 5, 2), _time_slice_int(text, 8, 2),
         _time_slice_int(text, 11, 2), _time_slice_int(text, 14, 2), _time_slice_int(text, 17, 2));
     return time_local_parts(epoch);
+}
+
+# --- Python module attributes: altzone / daylight / timezone / tzname ---
+# Offsets are sampled mid-January and mid-July of the current year; the
+# standard offset is the smaller (DST is always standard + delta), which
+# also handles southern-hemisphere zones. Values follow CPython signs:
+# `timezone`/`altzone` are seconds WEST of UTC.
+fn _time_offset_east_mid(year: int, month: int) -> int {
+    var epoch: int = _time_days_from_civil(year, month, 15) * 86400;
+    return time_local_gmtoff(epoch);
+}
+
+fn _time_std_offset_east() -> int {
+    var year: int = gmtime()[0];
+    var jan: int = _time_offset_east_mid(year, 1);
+    var jul: int = _time_offset_east_mid(year, 7);
+    if jan < jul { return jan; }
+    return jul;
+}
+
+fn _time_dst_offset_east() -> int {
+    var year: int = gmtime()[0];
+    var jan: int = _time_offset_east_mid(year, 1);
+    var jul: int = _time_offset_east_mid(year, 7);
+    if jan > jul { return jan; }
+    return jul;
+}
+
+fn _time_std_gmtoff() -> int { return -_time_std_offset_east(); }
+
+fn _time_dst_gmtoff() -> int { return -_time_dst_offset_east(); }
+
+fn _time_daylight() -> int {
+    if _time_std_offset_east() != _time_dst_offset_east() { return 1; }
+    return 0;
+}
+
+var timezone: int = _time_std_gmtoff();
+var altzone: int = _time_dst_gmtoff();
+var daylight: int = _time_daylight();
+var tzname: list<str> = time_tz_names();
+
+# Python time.clock_settime(clock_id, seconds) / clock_settime_ns: returns
+# None in CPython; failures raise OSError from the native layer.
+fn clock_settime(clock_id: int, seconds: float) {
+    time_clock_settime_ns(clock_id, int(round(seconds * 1000000000.0)));
+}
+
+fn clock_settime_ns(clock_id: int, nanoseconds: int) {
+    time_clock_settime_ns(clock_id, nanoseconds);
+}
+
+# Reload the process time zone configuration (CPython returns None).
+fn tzset() {
+    var ignored: list<str> = time_tz_names();
+}
+
+fn pthread_getcpuclockid(thread_id: int) -> int {
+    return time_pthread_getcpuclockid(thread_id);
+}
+
+# Internal: microseconds parsed by the most recent %f directive in
+# strptime (used by datetime/time class strptime in stdlib/datetime.swpl).
+var _strptime_frac_us: int = 0;
+
+fn _strptime_frac_us_value() -> int {
+    return _strptime_frac_us;
 }

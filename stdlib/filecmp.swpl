@@ -8,8 +8,8 @@ fn clear_cache() -> bool { return true; }
 
 fn cmp(f1: str, f2: str, shallow: bool = true) -> bool {
     if not file_exists(f1) or not file_exists(f2) { return false; }
-    var a: List<int> = file_read_bytes(f1);
-    var b: List<int> = file_read_bytes(f2);
+    var a: list<int> = file_read_bytes(f1);
+    var b: list<int> = file_read_bytes(f2);
     if len(a) != len(b) { return false; }
     var i: int = 0;
     while i < len(a) {
@@ -19,9 +19,9 @@ fn cmp(f1: str, f2: str, shallow: bool = true) -> bool {
     return true;
 }
 
-fn _fc_listdir(path: str) -> List<str> {
-    var out: List<str> = [];
-    var entries: List<str> = os_listdir(path);
+fn _fc_listdir(path: str) -> list<str> {
+    var out: list<str> = [];
+    var entries: list<str> = os_listdir(path);
     var i: int = 0;
     while i < len(entries) {
         if entries[i] != "." and entries[i] != ".." { list_append(out, entries[i]); }
@@ -30,7 +30,7 @@ fn _fc_listdir(path: str) -> List<str> {
     return out;
 }
 
-fn _fc_contains(values: List<str>, needle: str) -> bool {
+fn _fc_contains(values: list<str>, needle: str) -> bool {
     var i: int = 0;
     while i < len(values) {
         if values[i] == needle { return true; }
@@ -39,10 +39,10 @@ fn _fc_contains(values: List<str>, needle: str) -> bool {
     return false;
 }
 
-fn cmpfiles(f1dir: str, f2dir: str, common: List<str>) -> List<str> {
-    var matches: List<str> = [];
-    var differ: List<str> = [];
-    var missing: List<str> = [];
+fn cmpfiles(f1dir: str, f2dir: str, common: list<str>) -> list<str> {
+    var matches: list<str> = [];
+    var differ: list<str> = [];
+    var missing: list<str> = [];
     var i: int = 0;
     while i < len(common) {
         var name: str = common[i];
@@ -57,7 +57,7 @@ fn cmpfiles(f1dir: str, f2dir: str, common: List<str>) -> List<str> {
         }
         i += 1;
     }
-    var out: List<str> = [];
+    var out: list<str> = [];
     var a: int = 0;
     while a < len(matches) { list_append(out, matches[a]); a += 1; }
     list_append(out, "");
@@ -72,11 +72,11 @@ fn cmpfiles(f1dir: str, f2dir: str, common: List<str>) -> List<str> {
 class dircmp {
     var left: str;
     var right: str;
-    var common: List<str>;
-    var left_only: List<str>;
-    var right_only: List<str>;
-    var common_dirs: List<str>;
-    var common_files: List<str>;
+    var common: list<str>;
+    var left_only: list<str>;
+    var right_only: list<str>;
+    var common_dirs: list<str>;
+    var common_files: list<str>;
 
     fn __init__(self, left_path: str, right_path: str) {
         self.left = left_path;
@@ -86,8 +86,8 @@ class dircmp {
         self.right_only = [];
         self.common_dirs = [];
         self.common_files = [];
-        var left_entries: List<str> = _fc_listdir(left_path);
-        var right_entries: List<str> = _fc_listdir(right_path);
+        var left_entries: list<str> = _fc_listdir(left_path);
+        var right_entries: list<str> = _fc_listdir(right_path);
         var i: int = 0;
         while i < len(left_entries) {
             var name: str = left_entries[i];

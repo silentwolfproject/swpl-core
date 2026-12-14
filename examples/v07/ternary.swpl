@@ -1,12 +1,12 @@
 # Python-style conditional expression: `then if cond else otherwise`.
 # Only the taken branch is evaluated (lazy), branches unify like Python
-# (int/float widen to float; None with T yields Optional<T>).
+# (int/float widen to float; None with T yields T?).
 
 fn clear_command(is_windows: bool) -> str {
     return "cls" if is_windows else "clear";
 }
 
-fn side_effect(counter: List<int>) -> int {
+fn side_effect(counter: list<int>) -> int {
     list_append(counter, 1);
     return 99;
 }
@@ -31,7 +31,7 @@ fn main() {
 
     # Laziness: side effects and exceptions in the untaken branch
     # never happen.
-    var hits: List<int> = [];
+    var hits: list<int> = [];
     var z: int = 42 if true else side_effect(hits);
     assert(z == 42);
     assert(len(hits) == 0);

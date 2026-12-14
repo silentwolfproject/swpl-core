@@ -19,7 +19,7 @@
 # - time CLOCK_MONOTONIC_RAW/CLOCK_BOOTTIME map to monotonic and
 #   CLOCK_TAI to realtime; unknown clock ids raise ValueError.
 # - binascii.b2a_qp returns str and does not soft-wrap; quopri.b2a_qp
-#   returns List<int> and wraps at 76 columns like CPython.
+#   returns list<int> and wraps at 76 columns like CPython.
 # Prints STDLIB_BATCH7_OK.
 import abc
 import binascii
@@ -50,7 +50,7 @@ from glob import escape, translate
 from opcode import opmap
 from token import tok_name
 
-fn bytes_eq(a: List<int>, b: List<int>) -> bool {
+fn bytes_eq(a: list<int>, b: list<int>) -> bool {
     if len(a) != len(b) { return false; }
     var i: int = 0;
     while i < len(a) {
@@ -66,15 +66,15 @@ fn main() {
     assert(am.get_name() == "run");
     assert(abc.abstractmethod().get_name() == "");
 
-    # --- cmath constants as flat List<float> pairs (documented form) ---
+    # --- cmath constants as flat list<float> pairs (documented form) ---
     assert(cmath.inf > 1.0e308);
     assert(cmath.nan != cmath.nan);
     assert(cmath.infj[0] == 0.0 and cmath.infj[1] > 1.0e308);
     assert(cmath.nanj[0] == 0.0 and cmath.nanj[1] != cmath.nanj[1]);
     # asin sign regression pin (was -0.5235987755982989 for 0.5).
-    var av: List<float> = cmath.asin([0.5, 0.0]);
+    var av: list<float> = cmath.asin([0.5, 0.0]);
     assert(av[0] > 0.5235 and av[0] < 0.5237 and av[1] == 0.0);
-    var tv: List<float> = cmath.atan([0.5, 0.0]);
+    var tv: list<float> = cmath.atan([0.5, 0.0]);
     assert(tv[0] > 0.4635 and tv[0] < 0.4638);
 
     # --- colorsys constants ---
@@ -136,7 +136,7 @@ fn main() {
     var cs: str = secrets.choice(["a", "bb"]);
     assert(cs == "a" || cs == "bb");
     caught = false;
-    var empty: List<int> = [];
+    var empty: list<int> = [];
     try { var x: int = secrets.choice(empty); } except IndexError as e { caught = true; }
     assert(caught);
 
@@ -235,13 +235,13 @@ fn main() {
     assert(bytes_eq(quopri.b2a_qp(str_to_bytes("a=b")), str_to_bytes("a=3Db")));
     assert(bytes_eq(quopri.b2a_qp(str_to_bytes("a ")), str_to_bytes("a=20")));
     assert(bytes_eq(quopri.b2a_qp(str_to_bytes("a b_c"), false, true, true), str_to_bytes("a_b=5Fc")));
-    var long_line: List<int> = [];
+    var long_line: list<int> = [];
     var li: int = 0;
     while li < 80 {
         list_append(long_line, 65);
         li += 1;
     }
-    var wrapped: List<int> = quopri.b2a_qp(long_line);
+    var wrapped: list<int> = quopri.b2a_qp(long_line);
     assert(len(wrapped) == 82 and wrapped[75] == 61 and wrapped[76] == 10);
     assert(bytes_eq(quopri.a2b_qp(wrapped), long_line));
 

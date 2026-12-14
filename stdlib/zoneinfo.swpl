@@ -34,8 +34,8 @@ class ZoneInfo {
 
 fn utc() -> ZoneInfo { return ZoneInfo("UTC"); }
 
-fn available_timezones() -> List<str> { return ["UTC"]; }
+fn available_timezones() -> list<str> { return ["UTC"]; }
 
 fn reset_tzpath() -> bool { return true; }
 
-var TZPATH: List<str> = ["/usr/share/zoneinfo"];
+var TZPATH: list<str> = ["/usr/share/zoneinfo"];

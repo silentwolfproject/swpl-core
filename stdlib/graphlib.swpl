@@ -1,6 +1,6 @@
 # Topological ordering, modeled on Python's `graphlib`.
 # API mirrors CPython: TopologicalSorter.add(node, *predecessors) takes
-# the predecessor list as one List<str> here (no varargs in SWPL);
+# the predecessor list as one list<str> here (no varargs in SWPL);
 # static_order()/get_ready()/done() follow CPython semantics.
 
 class CycleError(Exception) {
@@ -9,9 +9,9 @@ class CycleError(Exception) {
 }
 
 class TopologicalSorter {
-    var _nodes: List<str>;
-    var _preds: List<List<str> >;
-    var _done: List<str>;
+    var _nodes: list<str>;
+    var _preds: list<list<str> >;
+    var _done: list<str>;
 
     fn __init__(self) {
         self._nodes = [];
@@ -37,21 +37,21 @@ class TopologicalSorter {
         return false;
     }
 
-    fn add(self, node: str, predecessors: List<str>) -> bool {
+    fn add(self, node: str, predecessors: list<str>) -> bool {
         var idx: int = self._index(node);
         if idx < 0 {
             list_append(self._nodes, node);
-            var blank: List<str> = [];
+            var blank: list<str> = [];
             list_append(self._preds, blank);
             idx = len(self._nodes) - 1;
         }
-        var existing: List<str> = self._preds[idx];
+        var existing: list<str> = self._preds[idx];
         var i: int = 0;
         while i < len(predecessors) {
             var pred: str = predecessors[i];
             if self._index(pred) < 0 {
                 list_append(self._nodes, pred);
-                var blank2: List<str> = [];
+                var blank2: list<str> = [];
                 list_append(self._preds, blank2);
             }
             var seen: bool = false;
@@ -72,14 +72,14 @@ class TopologicalSorter {
         return len(self._done) < len(self._nodes);
     }
 
-    fn get_ready(self) -> List<str> {
-        var out: List<str> = [];
+    fn get_ready(self) -> list<str> {
+        var out: list<str> = [];
         var i: int = 0;
         while i < len(self._nodes) {
             var node: str = self._nodes[i];
             if not self._is_done(node) {
                 var ready: bool = true;
-                var preds: List<str> = self._preds[i];
+                var preds: list<str> = self._preds[i];
                 var j: int = 0;
                 while j < len(preds) {
                     if not self._is_done(preds[j]) { ready = false; }
@@ -97,14 +97,14 @@ class TopologicalSorter {
         return true;
     }
 
-    fn static_order(self) -> List<str> {
-        var saved_done: List<str> = [];
+    fn static_order(self) -> list<str> {
+        var saved_done: list<str> = [];
         var i: int = 0;
         while i < len(self._done) { list_append(saved_done, self._done[i]); i += 1; }
         self._done = [];
-        var out: List<str> = [];
+        var out: list<str> = [];
         while true {
-            var ready: List<str> = self.get_ready();
+            var ready: list<str> = self.get_ready();
             if len(ready) == 0 {
                 if len(out) < len(self._nodes) {
                     self._done = saved_done;

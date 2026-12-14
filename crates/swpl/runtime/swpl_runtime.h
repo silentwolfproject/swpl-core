@@ -21,7 +21,7 @@ uint32_t swpl_runtime_abi_version(void);
 int64_t swpl_global_init(int64_t count); int64_t swpl_global_get(int64_t index); void swpl_global_set(int64_t index,int64_t value);
 void swpl_print_i64(int64_t value); void swpl_print_bool(int64_t value); void swpl_print_str_id(int64_t id); void swpl_print_int_list(void *list);
 void swpl_set_string(int64_t id,const char *value); int64_t swpl_string_concat_id(int64_t a,int64_t b); int64_t swpl_string_equal_id(int64_t a,int64_t b); int64_t swpl_string_compare_id(int64_t a,int64_t b); int64_t swpl_str_contains_ids(int64_t text_id,int64_t fragment_id); int64_t swpl_str_starts_with_ids(int64_t text_id,int64_t prefix_id); int64_t swpl_str_ends_with_ids(int64_t text_id,int64_t suffix_id); int64_t swpl_str_find_bytes_ids(int64_t text_id,int64_t fragment_id); void swpl_assert(int64_t condition);
-void *swpl_str_split_ids(int64_t text_id,int64_t separator_id); int64_t swpl_str_join_ids(int64_t separator_id,void *parts); int64_t swpl_str_replace_ids(int64_t text_id,int64_t old_id,int64_t new_id); int64_t swpl_str_slice_ids(int64_t text_id,int64_t start,int64_t stop);
+void *swpl_str_split_ids(int64_t text_id,int64_t separator_id); int64_t swpl_str_join_ids(int64_t separator_id,void *parts); int64_t swpl_str_replace_ids(int64_t text_id,int64_t old_id,int64_t new_id); int64_t swpl_str_slice_ids(int64_t text_id,int64_t start,int64_t stop); int64_t swpl_slice_str_id(int64_t text_id,int64_t flags,int64_t start,int64_t stop,int64_t step); int64_t swpl_slice_list_id(int64_t list,int64_t flags,int64_t start,int64_t stop,int64_t step); int64_t swpl_slice_any_id(int64_t box,int64_t flags,int64_t start,int64_t stop,int64_t step); int64_t swpl_any_bound_value(int64_t box);
 int64_t swpl_re_search(int64_t pattern_id,int64_t text_id); int64_t swpl_re_match(int64_t pattern_id,int64_t text_id); int64_t swpl_re_fullmatch(int64_t pattern_id,int64_t text_id); int64_t swpl_re_find(int64_t pattern_id,int64_t text_id); void *swpl_re_find_all(int64_t pattern_id,int64_t text_id); void *swpl_re_groups(int64_t pattern_id,int64_t text_id); int64_t swpl_re_sub(int64_t pattern_id,int64_t text_id,int64_t replacement_id); void *swpl_re_split(int64_t pattern_id,int64_t text_id); int64_t swpl_re_escape(int64_t text_id);
 int64_t swpl_json_parse(int64_t text_id); int64_t swpl_json_dump(int64_t value); int64_t swpl_json_dump_indent(int64_t value,int64_t indent); int64_t swpl_json_type_of(int64_t value);
 int64_t swpl_abs_i64(int64_t value); int64_t swpl_min_i64(int64_t a,int64_t b); int64_t swpl_max_i64(int64_t a,int64_t b);
@@ -34,7 +34,7 @@ int64_t swpl_any_unary(int64_t value,int64_t op); int64_t swpl_any_binary(int64_
 int64_t swpl_input_str_id(void); int64_t swpl_str_len_id(int64_t id); int64_t swpl_str_index_id(int64_t id,int64_t index);
 void swpl_print_f64(double value); double swpl_abs_f64(double x); double swpl_min_f64(double a,double b); double swpl_max_f64(double a,double b);
 double swpl_sqrt_f64(double x); int64_t swpl_floor_i64_from_f64(double x); int64_t swpl_ceil_i64_from_f64(double x);
-void *swpl_list_new(void); void swpl_list_push(void *list,int64_t value); int64_t swpl_list_pop(void *list); int64_t swpl_list_len(void *list); int64_t swpl_list_get(void *list,int64_t index); void swpl_list_set(void *list,int64_t index,int64_t value); void *swpl_range_list(int64_t start,int64_t end,int64_t inclusive); void *swpl_map_new(void); void swpl_map_set(void *map,int64_t key,int64_t value); int64_t swpl_map_get(void *map,int64_t key); int64_t swpl_map_contains(void *map,int64_t key); int64_t swpl_map_remove(void *map,int64_t key); void swpl_map_set_str(void *map,int64_t key_id,int64_t value); int64_t swpl_map_get_str(void *map,int64_t key_id); int64_t swpl_map_contains_str(void *map,int64_t key_id); int64_t swpl_map_remove_str(void *map,int64_t key_id); int64_t swpl_map_len(void *map); int64_t swpl_map_key_at(void *map,int64_t index);
+void *swpl_list_new(void); void swpl_list_push(void *list,int64_t value); int64_t swpl_list_pop(void *list); int64_t swpl_list_len(void *list); int64_t swpl_list_get(void *list,int64_t index); void swpl_list_set(void *list,int64_t index,int64_t value); void *swpl_range_list(int64_t start,int64_t end,int64_t inclusive); void *swpl_range_list_step(int64_t start,int64_t end,int64_t step); void swpl_list_mark_tuple(void *list); void *swpl_map_new(void); void swpl_map_set(void *map,int64_t key,int64_t value); int64_t swpl_map_get(void *map,int64_t key); int64_t swpl_map_contains(void *map,int64_t key); int64_t swpl_map_remove(void *map,int64_t key); void swpl_map_set_str(void *map,int64_t key_id,int64_t value); int64_t swpl_map_get_str(void *map,int64_t key_id); int64_t swpl_map_contains_str(void *map,int64_t key_id); int64_t swpl_map_remove_str(void *map,int64_t key_id); int64_t swpl_map_len(void *map); int64_t swpl_map_key_at(void *map,int64_t index);
 char *swpl_input_line(void); int64_t swpl_len(const char *value);
 int64_t swpl_read_text_id(int64_t path_id); int64_t swpl_write_text_ids(int64_t path_id,int64_t text_id);
 void *swpl_file_read_bytes_ids(int64_t path_id); int64_t swpl_file_write_bytes_ids(int64_t path_id,void *data);
@@ -90,6 +90,7 @@ int64_t swpl_time_unix_ns(void); int64_t swpl_time_monotonic_ns(void); int64_t s
 int64_t swpl_int_to_str_id(int64_t value); int64_t swpl_float_to_str_id(double value); int64_t swpl_str_to_int_id(int64_t text_id); double swpl_str_to_float(int64_t text_id); int64_t swpl_str_to_int_base_id(int64_t text_id,int64_t base); int64_t swpl_any_to_int_base_id(int64_t value,int64_t base);
 int64_t swpl_input_prompt_id(int64_t prompt_id);
 double swpl_time_unix_s(void); double swpl_time_monotonic_s(void); void *swpl_time_local_parts(int64_t epoch_seconds); void *swpl_time_gmtime_parts(int64_t epoch_seconds); int64_t swpl_time_mktime(int64_t year,int64_t month,int64_t day,int64_t hour,int64_t minute,int64_t second);
+int64_t swpl_time_local_zone_name(int64_t epoch_seconds); int64_t swpl_time_local_gmtoff(int64_t epoch_seconds); int64_t swpl_time_local_isdst(int64_t epoch_seconds); void *swpl_time_tz_names(void); int64_t swpl_time_clock_settime_ns(int64_t clock_id,int64_t ns); int64_t swpl_time_pthread_getcpuclockid(int64_t thread_id);
 void *swpl_os_listdir_id(int64_t path_id);
 void swpl_random_seed(int64_t seed); int64_t swpl_random_int_range(int64_t low,int64_t high); double swpl_random_float(void);
 int64_t swpl_base64_encode(void *data); void *swpl_base64_decode(int64_t text_id);
@@ -130,7 +131,7 @@ int64_t swpl_list_repr_int(void *list); int64_t swpl_list_repr_str(void *list); 
 int64_t swpl_list_repr_str_ascii(void *list); int64_t swpl_list_repr_nested_mode(void *outer,int64_t inner_mode,int64_t ascii_flag); int64_t swpl_map_repr_mode(void *map,int64_t value_mode,int64_t ascii_flag);
 int64_t swpl_any_type_name_id(int64_t value); int64_t swpl_any_isinstance_name(int64_t value,int64_t name_id); int64_t swpl_object_isinstance_name(int64_t object_value,int64_t name_id);
 int64_t swpl_pow_int(int64_t base,int64_t exponent); int64_t swpl_pow_mod(int64_t base,int64_t exponent,int64_t modulus);
-int64_t swpl_pow_any(int64_t a,int64_t b); int64_t swpl_pow_mod_any(int64_t a,int64_t b,int64_t m);
+int64_t swpl_pow_any(int64_t a,int64_t b); int64_t swpl_pow_mod_any(int64_t a,int64_t b,int64_t m); int64_t swpl_pow_int_any(int64_t base,int64_t exponent); int64_t swpl_round_any(int64_t value);
 void *swpl_divmod_int(int64_t a,int64_t b); void *swpl_divmod_f64(double a,double b); void *swpl_divmod_any(int64_t a,int64_t b);
 int64_t swpl_list_all_any_mode(void *list,int64_t mode); int64_t swpl_list_any_any_mode(void *list,int64_t mode);
 void *swpl_enumerate_list(void *list,int64_t mode,int64_t start); void *swpl_zip_lists(void *a,void *b,int64_t mode_a,int64_t mode_b,int64_t strict);
@@ -158,7 +159,7 @@ int64_t swpl_str_count_id(int64_t id,int64_t sub,int64_t start,int64_t end);
 int64_t swpl_str_starts_with_list_id(int64_t id,void *parts,int64_t mode); int64_t swpl_str_ends_with_list_id(int64_t id,void *parts,int64_t mode);
 int64_t swpl_str_removeprefix_id(int64_t id,int64_t prefix_id); int64_t swpl_str_removesuffix_id(int64_t id,int64_t suffix_id);
 int64_t swpl_str_replace_count_ids(int64_t id,int64_t old_id,int64_t new_id,int64_t count);
-void *swpl_list_copy_raw(void *list); void swpl_list_extend_raw(void *dst,void *src);
+void *swpl_list_copy_raw(void *list); void swpl_list_extend_raw(void *dst,void *src); void *swpl_list_concat_raw(void *a,void *b); void *swpl_map_merge_raw(void *a,void *b);
 void swpl_map_update_mode(void *dst,void *src,int64_t mode,int64_t src_tag,int64_t dst_tag); void swpl_list_extend_mode(void *dst,void *src,int64_t mode,int64_t src_tag,int64_t dst_tag);
 int64_t swpl_list_pop_at(void *list,int64_t index); void swpl_list_insert_at(void *list,int64_t index,int64_t value);
 int64_t swpl_list_remove_raw(void *list,int64_t value,int64_t mode); int64_t swpl_list_index_raw(void *list,int64_t value,int64_t mode,int64_t start,int64_t stop);
@@ -195,6 +196,28 @@ SwplObject *swpl_object_retain(SwplObject *object); void swpl_object_release(Swp
 void swpl_gc_collect(void); size_t swpl_gc_live_objects(void);
 int64_t swpl_object_call(SwplObject *object,const char *method,const int64_t *args,size_t argc);
 int64_t swpl_object_call_id(SwplObject *object,int64_t method_name_id,const int64_t *args,size_t argc);
+/* Callable objects (bound methods / lambdas / nested fns) and dynamic
+ * `any` member access. Tag 10 for return registrations means the
+ * declared result is `any` (already boxed); field tag 0 likewise. */
+int64_t swpl_callable_new(int64_t context,int64_t function);
+int64_t swpl_callable_new_m(int64_t context,int64_t function,int64_t method_code);
+int64_t swpl_callable_method_code(int64_t value);
+int64_t swpl_callable_is(int64_t value);
+int64_t swpl_callable_fn(int64_t value);
+int64_t swpl_callable_ctx(int64_t value);
+void swpl_class_field_register(const char *class_name,const char *field_name,int64_t offset,int64_t tag);
+int64_t swpl_any_member_get(int64_t receiver,int64_t field_id);
+int64_t swpl_any_member_set(int64_t receiver,int64_t field_id,int64_t value);
+int64_t swpl_any_payload(int64_t value);
+void swpl_method_return_register(const char *class_name,const char *method_name,int64_t tag);
+int64_t swpl_box_by_tag(int64_t tag,int64_t raw);
+int64_t swpl_object_call_id_any(SwplObject *object,int64_t method_name_id,const int64_t *args,size_t argc);
+void swpl_function_return_register(int64_t fn,int64_t tag);
+int64_t swpl_function_return_tag(int64_t fn);
+void swpl_function_param_register(int64_t fn,int64_t mask);
+int64_t swpl_function_param_mask(int64_t fn);
+void swpl_method_param_register(const char *class_name,const char *method_name,int64_t mask);
+int64_t swpl_object_method_param_mask(int64_t receiver,int64_t method_name_id);
 /* Native exception state: first raise wins until caught/cleared. IDs refer to the SWPL string table. */
 void swpl_exception_raise(int64_t type_id,int64_t message_id); void swpl_exception_raise_named(const char *type,const char *message); int64_t swpl_exception_pending(void);
 int64_t swpl_exception_type(void); int64_t swpl_exception_message(void);

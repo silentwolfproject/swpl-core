@@ -19,8 +19,8 @@
 
 class QuantumState {
     var n_qubits: int;
-    var re: List<float>;
-    var im: List<float>;
+    var re: list<float>;
+    var im: list<float>;
 
     fn __init__(self, qubits: int) {
         if qubits < 1 or qubits > 20 {
@@ -64,8 +64,8 @@ class QuantumState {
         return r * r + m * m;
     }
 
-    fn probabilities(self) -> List<float> {
-        var out: List<float> = [];
+    fn probabilities(self) -> list<float> {
+        var out: list<float> = [];
         var i: int = 0;
         while i < self.dimension() {
             list_append(out, self.probability(i));

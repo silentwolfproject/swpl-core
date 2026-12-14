@@ -117,7 +117,7 @@ class socket {
         return self.send(text) >= 0;
     }
 
-    fn send_bytes(self, data: List<int>) -> int {
+    fn send_bytes(self, data: list<int>) -> int {
         if self._kind == SOCK_DGRAM {
             return udp_send_to(self._handle, self._host, self._port, data);
         }
@@ -128,7 +128,7 @@ class socket {
         return tcp_recv(self._handle, count);
     }
 
-    fn recv_bytes(self, count: int) -> List<int> {
+    fn recv_bytes(self, count: int) -> list<int> {
         if self._kind == SOCK_DGRAM {
             return udp_recv_from(self._handle, count);
         }

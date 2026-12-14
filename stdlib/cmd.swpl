@@ -24,10 +24,10 @@ fn _cmd_trim(text: str) -> str {
 }
 
 class Cmd {
-    var _commands: List<str>;
+    var _commands: list<str>;
     var _last_line: str;
     var _last_unknown: str;
-    var _history: List<str>;
+    var _history: list<str>;
 
     fn __init__(self) {
         self._commands = [];
@@ -41,8 +41,8 @@ class Cmd {
         return true;
     }
 
-    fn get_names(self) -> List<str> {
-        var out: List<str> = [];
+    fn get_names(self) -> list<str> {
+        var out: list<str> = [];
         var i: int = 0;
         while i < len(self._commands) {
             list_append(out, self._commands[i]);
@@ -63,7 +63,7 @@ class Cmd {
         return false;
     }
 
-    fn parseline(self, line: str) -> List<str> {
+    fn parseline(self, line: str) -> list<str> {
         var trimmed: str = _cmd_trim(line);
         if len(trimmed) == 0 { return ["", ""]; }
         var split_at: int = len(trimmed);
@@ -98,7 +98,7 @@ class Cmd {
         if len(trimmed) == 0 { return self.emptyline(); }
         self._last_line = trimmed;
         list_append(self._history, trimmed);
-        var parsed: List<str> = self.parseline(trimmed);
+        var parsed: list<str> = self.parseline(trimmed);
         if parsed[0] == "help" { return self.do_help(); }
         if self._is_registered(parsed[0]) {
             return "ok: " + parsed[0] + " " + parsed[1];
@@ -107,7 +107,7 @@ class Cmd {
     }
 
     fn do_help(self) -> str {
-        var names: List<str> = self.get_names();
+        var names: list<str> = self.get_names();
         var out: str = "Commands:";
         var i: int = 0;
         while i < len(names) {
@@ -117,10 +117,10 @@ class Cmd {
         return out;
     }
 
-    fn history(self) -> List<str> { return self._history; }
+    fn history(self) -> list<str> { return self._history; }
 
-    fn cmdloop(self, lines: List<str>) -> List<str> {
-        var transcript: List<str> = [];
+    fn cmdloop(self, lines: list<str>) -> list<str> {
+        var transcript: list<str> = [];
         var i: int = 0;
         while i < len(lines) {
             var raw: str = lines[i];
@@ -130,7 +130,7 @@ class Cmd {
             if len(line) == 0 {
                 list_append(transcript, self.emptyline());
             } else {
-                var parsed: List<str> = self.parseline(line);
+                var parsed: list<str> = self.parseline(line);
                 if parsed[0] == "help" {
                     list_append(transcript, self.do_help());
                 } else {

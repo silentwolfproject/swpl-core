@@ -16,8 +16,8 @@
 #   invalid forms are rejected (hex/underscore literals, i64 overflow,
 #   stray characters, // comments); diagnostics carry line:col.
 # Level 6 (parser): precedence/associativity, statement + function +
-#   import forms execute; malformed forms are rejected (unbalanced
-#   braces, slices, elif, `in` operator).
+#   import forms and slices execute; malformed forms are rejected
+#   (unbalanced braces, elif, `in` operator).
 # Level 7 (semantic): type mismatches, immutable assignment, arity,
 #   undefined/duplicate names, return rules, loop context, and definite
 #   assignment (if/else and try/except branches) are enforced.
@@ -469,7 +469,7 @@ fn main() { // not a comment in SWPL
     print(1);
 }
 EOF
-expect_reject "lexer: // is not a comment" "$WORK/lex_bad_slashcomment/main.swpl" "FloorSlash" check
+expect_reject "lexer: // is not a comment" "$WORK/lex_bad_slashcomment/main.swpl" "found '//'" check
 
 # Diagnostics carry line:col (error is on line 3).
 mk lex_linecol
@@ -558,18 +558,32 @@ EOF
 expect_run "16 semicolons optional" "$WORK/16_semis_optional" "1
 2"
 
-# Parser rejects: unbalanced braces, slices, elif, `in` operator.
+# Parser rejects: unbalanced braces, elif, `in` operator. Slices execute.
 mk parse_unbalanced
 cat > "$WORK/parse_unbalanced/main.swpl" <<'EOF'
 fn main() { print(1);
 EOF
 expect_reject "parser rejects unbalanced braces" "$WORK/parse_unbalanced/main.swpl" "expected '}' to close block"
 
-mk parse_slice
-cat > "$WORK/parse_slice/main.swpl" <<'EOF'
-fn main() { var s: str = "hello"; print(s[1:3]); }
+mk slice_syntax
+cat > "$WORK/slice_syntax/main.swpl" <<'EOF'
+fn main() {
+    var s: str = "hello";
+    print(s[1:3]);
+    print(s[::-1]);
+    var xs: List<int> = [10, 20, 30, 40];
+    print(xs[1:]);
+    print(xs[:2]);
+    print(xs[::2]);
+    print(xs[-2:]);
+}
 EOF
-expect_reject "parser rejects slice syntax" "$WORK/parse_slice/main.swpl" "expected ']' after index" check
+expect_run "slice syntax (str/list)" "$WORK/slice_syntax" "el
+olleh
+[20, 30, 40]
+[10, 20]
+[10, 30]
+[30, 40]"
 
 mk parse_elif
 cat > "$WORK/parse_elif/main.swpl" <<'EOF'
@@ -799,16 +813,36 @@ False
 True"
 
 # Calls: positional/keyword/defaults are covered by 14; ternary by 03;
-# await by 06. Rejected expression forms:
-sem_reject chained_cmp "not defined for bool and int" 'fn main() { print(1 < 2 < 3); }'
+# await by 06. Chained comparisons execute; other rejected forms:
+mk 25b_chained_compare
+cat > "$WORK/25b_chained_compare/main.swpl" <<'EOF'
+fn main() {
+    print(1 < 2 < 3);
+    print(3 > 2 > 1);
+    print(1 < 2 > 3);
+    print(1 <= 1 < 2);
+    print(3 >= 3 > 2);
+}
+EOF
+expect_run "25b chained comparisons" "$WORK/25b_chained_compare" "True
+True
+False
+True
+True"
+# Known parser-desugar limitation: a side-effecting middle operand is
+# duplicated in the lowered tree and evaluates twice when the first
+# comparison is true (see TODO.local.md). Constants pin the values;
+# no side-effecting middle operand is asserted here.
 sem_reject str_repeat "cannot unify Str with Int" 'fn main() { print("ab" * 3); }'
 
-# Negative indexing compiles but raises IndexError at runtime.
+# Negative indexing follows Python: -1 is the last element (see also
+# 31k). An out-of-range negative index raises IndexError at runtime —
+# one semantics, stated once, no contradiction with 31k.
 mk 26_negative_index
 cat > "$WORK/26_negative_index/main.swpl" <<'EOF'
-fn main() { var xs: List<int> = [1, 2, 3]; print(xs[-1]); }
+fn main() { var xs: List<int> = [1, 2, 3]; print(xs[-4]); }
 EOF
-expect_runtime_error "negative list index raises IndexError" "$WORK/26_negative_index" "IndexError: list index out of range"
+expect_runtime_error "out-of-range negative list index raises IndexError" "$WORK/26_negative_index" "IndexError: list index out of range"
 
 # ---------- Level 10: classes ----------
 
@@ -899,11 +933,247 @@ fn main() { var b = Box(); print("made"); }
 EOF
 expect_run "31 generic class default construction" "$WORK/31_generic_class_ctor" "made"
 
-# Generic class specialization (T inference for constructors / bases)
-# is not implemented yet; both forms are rejected with clear
-# diagnostics (also pinned by unit tests). Tracked in TODO.local.md.
-sem_reject generic_ctor "incompatible arguments" 'class Box<T> { var v: T; fn __init__(self, v: T) { self.v = v; } } fn main() { var b = Box(42); print("made"); }'
-sem_reject generic_base "generic base-class specialization is not implemented" 'class Base<T> {} class Child(Base<int>) {} fn main() {}'
+# Generic classes: erasure runtime + static substitution. Ctor
+# inference (`Box(42)`), explicit type arguments (`Box<int>(42)`),
+# annotated receivers (`var b: Box<int>`), and parameterized bases
+# (`Child(Base<int>)`) all run; misuse is rejected identically by
+# check/build/run with precise diagnostics.
+mk 31b_generic_class_ctor_infer
+cat > "$WORK/31b_generic_class_ctor_infer/main.swpl" <<'EOF'
+class Box<T> { var v: T; fn __init__(self, v: T) { self.v = v; } fn get(self) -> T { return self.v; } }
+fn main() { var b = Box(42); print(b.get()); }
+EOF
+expect_run "31b generic class ctor inference" "$WORK/31b_generic_class_ctor_infer" "42"
+
+mk 31c_generic_class_annotated
+cat > "$WORK/31c_generic_class_annotated/main.swpl" <<'EOF'
+class Box<T> { var v: T; fn __init__(self, v: T) { self.v = v; } fn get(self) -> T { return self.v; } }
+fn main() { var b: Box<int> = Box<int>(42); print(b.get()); }
+EOF
+expect_run "31c generic class annotated + explicit type args" "$WORK/31c_generic_class_annotated" "42"
+
+mk 31d_generic_base
+cat > "$WORK/31d_generic_base/main.swpl" <<'EOF'
+class Base<T> { var v: T; fn __init__(self, v: T) { self.v = v; } fn get(self) -> T { return self.v; } }
+class Child(Base<int>) { fn describe(self) -> str { return "child"; } }
+fn main() { var c: Child = Child(7); print(c.get()); print(c.describe()); }
+EOF
+expect_run "31d parameterized base class" "$WORK/31d_generic_base" "7
+child"
+
+mk 31e_listany_fn_widen
+cat > "$WORK/31e_listany_fn_widen/main.swpl" <<'EOF'
+fn dbl(x: int) -> int { return x * 2; }
+fn take(fs: List<any>) { print(len(fs)); }
+fn main() {
+    var fns: List<any> = [dbl];
+    fns = [dbl];
+    take(fns);
+    take([dbl]);
+}
+EOF
+expect_run "31e List<any> function widening (store/assign/call)" "$WORK/31e_listany_fn_widen" "1
+1"
+
+mk 31f_while_if_any
+cat > "$WORK/31f_while_if_any/main.swpl" <<'EOF'
+fn main() {
+    var a: any = true;
+    var n: int = 0;
+    while a {
+        n += 1;
+        if n >= 2 { a = false; }
+    }
+    print(n);
+    var b: any = false;
+    if b { print("then"); } else { print("else"); }
+}
+EOF
+expect_run "31f while/if over any conditions" "$WORK/31f_while_if_any" "2
+else"
+
+mk 31g_for_str_concat
+cat > "$WORK/31g_for_str_concat/main.swpl" <<'EOF'
+fn main() {
+    for c in "ab" + "cd" { print(c); }
+}
+EOF
+expect_run "31g for over concatenated string" "$WORK/31g_for_str_concat" "a
+b
+c
+d"
+
+mk 31h_generic_map_template
+cat > "$WORK/31h_generic_map_template/main.swpl" <<'EOF'
+fn build<K>(k: K) -> int { var m = {k: 7}; return m[k]; }
+fn main() { print(build("x")); print(build(3)); }
+EOF
+expect_run "31h generic map template (str/int keys)" "$WORK/31h_generic_map_template" "7
+7"
+
+mk 31i_inferred_field_initializer
+cat > "$WORK/31i_inferred_field_initializer/main.swpl" <<'EOF'
+fn initial_value() -> int { return 42; }
+class Config { var cached = initial_value(); }
+fn main() {
+    let c: Config = Config();
+    assert(c.cached == 42);
+    print(c.cached);
+}
+EOF
+expect_run "31i inferred field initializer readback" "$WORK/31i_inferred_field_initializer" "42"
+
+mk 31j_any_compound_assign
+cat > "$WORK/31j_any_compound_assign/main.swpl" <<'EOF'
+var g: any = 1;
+class C { var v: any; fn __init__(self) { self.v = 1; } }
+class Box<T> { var v: T; fn __init__(self, v: T) { self.v = v; } fn get(self) -> T { return self.v; } }
+fn main() {
+    var a: any = 1;
+    a += 2;
+    print(a);
+    var s: any = "x";
+    s += "y";
+    s = 1;
+    s *= 3;
+    print(s);
+    var c = C();
+    c.v += 2;
+    print(c.v);
+    var xs: List<any> = [1, 2];
+    xs[0] += 10;
+    print(xs);
+    var b: Box<int> = Box(1);
+    b.v += 2;
+    print(b.get());
+    g = "x";
+    g += "y";
+    print(g);
+}
+EOF
+expect_run "31j any compound assignment (local/field/index/erased/global)" "$WORK/31j_any_compound_assign" "3
+3
+3
+[11, 2]
+3
+xy"
+
+mk 31k_negative_list_index
+cat > "$WORK/31k_negative_list_index/main.swpl" <<'EOF'
+fn main() {
+    var xs: List<int> = [10, 20, 30];
+    print(xs[-1]);
+    print(xs[-3]);
+    xs[-1] = 99;
+    print(xs);
+    var s: str = "abc";
+    print(s[-1]);
+}
+EOF
+expect_run "31k negative list/string index" "$WORK/31k_negative_list_index" "30
+10
+[10, 20, 99]
+c"
+
+sem_reject generic_ctor_mismatch "expected int, found str" 'class Box<T> { var v: T; fn __init__(self, v: T) { self.v = v; } } fn main() { var b: Box<int> = Box<int>("x"); print("no"); }'
+sem_reject generic_inferred_mismatch "expected Box<int>, found Box<str>" 'class Box<T> { var v: T; fn __init__(self, v: T) { self.v = v; } } fn main() { var b: Box<int> = Box("hi"); print("no"); }'
+sem_reject generic_ctor_arity "expects 1 argument(s), received 0" 'class Box<T> { var v: T; fn __init__(self, v: T) { self.v = v; } } fn main() { var b = Box(); print("no"); }'
+sem_reject generic_float_key_any "cannot index a value of type any with a float index" 'class Box<T> { var v: T; fn __init__(self, v: T) { self.v = v; } fn get(self) -> T { return self.v; } } fn main() { var b = Box<List<int>>([1]); print(b.get()[1.5]); }'
+
+mk 31l_dynamic_any_access
+cat > "$WORK/31l_dynamic_any_access/main.swpl" <<'EOF'
+class Box<T> { var v: T; fn __init__(self, v: T) { self.v = v; } fn get(self) -> T { return self.v; } }
+fn main() {
+    var a: any = [10, 20, 30];
+    print(len(a));
+    print(a[1]);
+    print(a[-1]);
+    a[1] = 99;
+    a[0] += 5;
+    print(a);
+    for x in a { print(x) }
+    var s: any = "abc";
+    print(len(s));
+    print(s[1]);
+    for ch in s { print(ch) }
+    var m: any = {"x": 1, "y": 2};
+    print(len(m));
+    print(m["y"]);
+    m["z"] = 3;
+    m["x"] += 10;
+    print(m["x"]);
+    var total: int = 0;
+    for k in m { var v: int = m[k]; total += v; }
+    print(total);
+    var b = Box<List<int>>([7, 8]);
+    print(b.get()[1]);
+    for y in b.get() { print(y) }
+    b.get()[0] = 9;
+    print(b.get());
+}
+EOF
+expect_run "31l dynamic any access (len/index/set/for + erased generic)" "$WORK/31l_dynamic_any_access" "3
+20
+30
+[15, 99, 30]
+15
+99
+30
+3
+b
+a
+b
+c
+2
+2
+11
+16
+8
+7
+8
+[9, 8]"
+mk 31m_dynamic_any_member_and_callable
+cat > "$WORK/31m_dynamic_any_member_and_callable/main.swpl" <<'EOF'
+class K {
+    var v: int;
+    fn __init__(self) { self.v = 41; }
+    fn im(self, x: int) -> int { return self.v + x; }
+}
+fn one(x: int) -> int { return x + 1; }
+fn two(x: int) -> int { return x + 2; }
+fn main() {
+    var a: any = K();
+    print(a.v);
+    print(a.im(1));
+    var fns = [one, two];
+    print(len(fns));
+    print(fns[0](10));
+    print(fns[1](10));
+    var g: any = one;
+    print(g(21));
+}
+EOF
+expect_run "31m dynamic any member/method + callable values" "$WORK/31m_dynamic_any_member_and_callable" "41
+42
+2
+11
+12
+22"
+
+mk 31n_dynamic_any_member_on_scalar
+cat > "$WORK/31n_dynamic_any_member_on_scalar/main.swpl" <<'EOF'
+fn main() { var a: any = 1; print(a.value); }
+EOF
+expect_runtime_error "31n member on scalar any raises TypeError" "$WORK/31n_dynamic_any_member_on_scalar" "member access on a non-object dynamic value"
+
+# HIR-lowering rejects (check == build == run): the remaining
+# dynamic-typed forms that codegen cannot lower directly must fail
+# at lowering, not pass `check` and die generically in `build`.
+sem_reject hir_index_any_index "cannot index with a value of type any" 'fn main() { var a: any = 0; var xs = [1, 2]; print(xs[a]); }'
+sem_reject hir_range_any_bound "range bounds of type any" 'fn main() { var a: any = 1; for i in a..3 { print(i); } }'
+sem_reject hir_print_fn "print() cannot print a function value directly" 'fn one(x: int) -> int { return x + 1; } fn main() { print(one); }'
+sem_reject hir_map_float_key "map keys must be int or str" 'fn main() { var m: Map<float, int> = {1.5: 2}; print(m[1.5]); }'
+sem_reject hir_generic_float_map "in generic function" 'fn build<K>(k: K) -> int { var m = {k: 7}; return m[k]; } fn main() { print(build(1.5)); }'
 sem_reject bad_field "has no member" 'class C { var n: int = 0; } fn main() { var c = C(); print(c.missing); }'
 
 # ---------- Level 11: control-flow edges ----------

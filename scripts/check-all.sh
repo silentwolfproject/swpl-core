@@ -73,6 +73,8 @@ run cargo run --quiet -- check examples/v07/stdlib_missing_modules_probe.swpl
 run cargo run --quiet -- check examples/v07/stdlib_batch45_probe.swpl
 run cargo run --quiet -- check examples/v07/stdlib_batch6_probe.swpl
 run cargo run --quiet -- check examples/v07/stdlib_calendar_probe.swpl
+run cargo run --quiet -- check examples/v07/stdlib_datetime_probe.swpl
+run cargo run --quiet -- check examples/v07/python_type_alias_probe.swpl
 run cargo run --quiet -- check examples/v07/stdlib_colorsys_probe.swpl
 run cargo run --quiet -- check examples/v07/stdlib_errno_stat_probe.swpl
 run cargo run --quiet -- check examples/v07/stdlib_fnmatch_probe.swpl
@@ -92,6 +94,14 @@ run cargo run --quiet -- check examples/v07/collections_python_surface.swpl
 run cargo run --quiet -- check examples/v07/python_methods_probe.swpl
 run cargo run --quiet -- check examples/v07/nested_import_probe.swpl
 run cargo run --quiet -- check examples/v07/stdlib_batch7_probe.swpl
+run cargo run --quiet -- check examples/v07/any_alias_probe.swpl
+run cargo run --quiet -- check examples/v07/for_literal_probe.swpl
+run cargo run --quiet -- check examples/v07/gc_root_regressions.swpl
+run cargo run --quiet -- check examples/v07/any_bind_first_probe.swpl
+run cargo run --quiet -- check examples/v07/with_open_json_probe.swpl
+run cargo run --quiet -- check examples/v07/decorator_builtins_probe.swpl
+run cargo run --quiet -- check examples/v07/closures.swpl
+run cargo run --quiet -- check examples/v07/tuple_python_surface.swpl
 run cargo run --quiet -- check examples/v07/python_batch2.swpl
 run cargo run --quiet -- check examples/v07/requests_live.swpl
 run cargo run --quiet -- check examples/v07/subprocess_os.swpl
@@ -131,6 +141,8 @@ run cargo run --quiet -- build examples/v07/stdlib_missing_modules_probe.swpl
 run cargo run --quiet -- build examples/v07/stdlib_batch45_probe.swpl
 run cargo run --quiet -- build examples/v07/stdlib_batch6_probe.swpl
 run cargo run --quiet -- build examples/v07/stdlib_calendar_probe.swpl
+run cargo run --quiet -- build examples/v07/stdlib_datetime_probe.swpl
+run cargo run --quiet -- build examples/v07/python_type_alias_probe.swpl
 run cargo run --quiet -- build examples/v07/stdlib_colorsys_probe.swpl
 run cargo run --quiet -- build examples/v07/stdlib_errno_stat_probe.swpl
 run cargo run --quiet -- build examples/v07/stdlib_fnmatch_probe.swpl
@@ -150,6 +162,14 @@ run cargo run --quiet -- build examples/v07/collections_python_surface.swpl
 run cargo run --quiet -- build examples/v07/python_methods_probe.swpl
 run cargo run --quiet -- build examples/v07/nested_import_probe.swpl
 run cargo run --quiet -- build examples/v07/stdlib_batch7_probe.swpl
+run cargo run --quiet -- build examples/v07/any_alias_probe.swpl
+run cargo run --quiet -- build examples/v07/for_literal_probe.swpl
+run cargo run --quiet -- build examples/v07/gc_root_regressions.swpl
+run cargo run --quiet -- build examples/v07/any_bind_first_probe.swpl
+run cargo run --quiet -- build examples/v07/with_open_json_probe.swpl
+run cargo run --quiet -- build examples/v07/decorator_builtins_probe.swpl
+run cargo run --quiet -- build examples/v07/closures.swpl
+run cargo run --quiet -- build examples/v07/tuple_python_surface.swpl
 run cargo run --quiet -- build examples/v07/requests_live.swpl
 run cargo run --quiet -- build examples/v07/subprocess_os.swpl
 run cargo run --quiet -- build examples/v07/asyncio_tasks.swpl
@@ -203,6 +223,8 @@ if [ -x "$ROOT/examples/v07/build/stdlib_missing_modules_probe" ]; then run "$RO
 if [ -x "$ROOT/examples/v07/build/stdlib_batch45_probe" ]; then run "$ROOT/examples/v07/build/stdlib_batch45_probe"; fi
 if [ -x "$ROOT/examples/v07/build/stdlib_batch6_probe" ]; then run "$ROOT/examples/v07/build/stdlib_batch6_probe"; fi
 if [ -x "$ROOT/examples/v07/build/stdlib_calendar_probe" ]; then run "$ROOT/examples/v07/build/stdlib_calendar_probe"; fi
+if [ -x "$ROOT/examples/v07/build/stdlib_datetime_probe" ]; then run "$ROOT/examples/v07/build/stdlib_datetime_probe"; fi
+if [ -x "$ROOT/examples/v07/build/python_type_alias_probe" ]; then run "$ROOT/examples/v07/build/python_type_alias_probe"; fi
 if [ -x "$ROOT/examples/v07/build/stdlib_colorsys_probe" ]; then run "$ROOT/examples/v07/build/stdlib_colorsys_probe"; fi
 if [ -x "$ROOT/examples/v07/build/stdlib_errno_stat_probe" ]; then run "$ROOT/examples/v07/build/stdlib_errno_stat_probe"; fi
 if [ -x "$ROOT/examples/v07/build/stdlib_fnmatch_probe" ]; then run "$ROOT/examples/v07/build/stdlib_fnmatch_probe"; fi
@@ -222,6 +244,14 @@ if [ -x "$ROOT/examples/v07/build/collections_python_surface" ]; then run "$ROOT
 if [ -x "$ROOT/examples/v07/build/python_methods_probe" ]; then run "$ROOT/examples/v07/build/python_methods_probe"; fi
 if [ -x "$ROOT/examples/v07/build/nested_import_probe" ]; then run "$ROOT/examples/v07/build/nested_import_probe"; fi
 if [ -x "$ROOT/examples/v07/build/stdlib_batch7_probe" ]; then run "$ROOT/examples/v07/build/stdlib_batch7_probe"; fi
+if [ -x "$ROOT/examples/v07/build/any_alias_probe" ]; then run "$ROOT/examples/v07/build/any_alias_probe"; fi
+if [ -x "$ROOT/examples/v07/build/for_literal_probe" ]; then run "$ROOT/examples/v07/build/for_literal_probe"; fi
+if [ -x "$ROOT/examples/v07/build/gc_root_regressions" ]; then run "$ROOT/examples/v07/build/gc_root_regressions"; fi
+if [ -x "$ROOT/examples/v07/build/any_bind_first_probe" ]; then run "$ROOT/examples/v07/build/any_bind_first_probe"; fi
+if [ -x "$ROOT/examples/v07/build/with_open_json_probe" ]; then run "$ROOT/examples/v07/build/with_open_json_probe"; fi
+if [ -x "$ROOT/examples/v07/build/decorator_builtins_probe" ]; then run "$ROOT/examples/v07/build/decorator_builtins_probe"; fi
+if [ -x "$ROOT/examples/v07/build/closures" ]; then run "$ROOT/examples/v07/build/closures"; fi
+if [ -x "$ROOT/examples/v07/build/tuple_python_surface" ]; then run "$ROOT/examples/v07/build/tuple_python_surface"; fi
 if [ -x "$ROOT/examples/v07/build/websocket_probe" ]; then run bash scripts/test-websocket-smoke.sh examples/v07/build/websocket_probe; fi
 run cargo run --quiet -- run examples/v07/python_batch2.swpl
 if [ -x "$ROOT/examples/v07/build/requests_live" ]; then run bash scripts/test-requests-smoke.sh examples/v07/build/requests_live; fi
@@ -270,14 +300,25 @@ if [ -x "$ROOT/examples/v07/build/finally_exception" ]; then run "$ROOT/examples
 if [ -x "$ROOT/examples/build/native_classes_end_to_end" ]; then run "$ROOT/examples/build/native_classes_end_to_end"; fi
 run bash scripts/test-package-manager.sh
 run bash scripts/test-small-to-large.sh
+# DCE size gate: unused imported functions must be pruned from the
+# object and runtime section GC must keep hello-world binaries lean
+# (Linux/Android; see scripts/test-dce-size.sh).
+run bash scripts/test-dce-size.sh
 # CPython-vs-SWPL stdlib parity gate: REQUIRED names must exist under exact
 # Python names in every SWPL module. BROWSER=/bin/true is belt-and-braces on
 # top of the harness's own webbrowser patch (CPython `antigravity` opens a
 # browser at import time — never let it launch).
 run env BROWSER=/bin/true python3 scripts/check_stdlib_parity.py --strict
+# DEFLATE/ZIP_DEFLATED interop pin against CPython zlib/zipfile:
+# SWPL streams read by CPython and CPython streams/levels 0/1/6/9 read
+# by SWPL, in both zlib-wrapped and raw forms (needs the debug binary
+# built above).
+run python3 scripts/test_zlib_zip_interop.py
 # Perf regression gate: SWPL must not lose to CPython on the bench subset
 # (checksum-exact; full table via scripts/bench/run_bench.py 3).
-run python3 scripts/bench/run_bench.py 2 --no-write --min-ratio=1.0 file_io map_ops loop_sum sieve
+# Best-of-5: the subset cases run in ~0.1-2 s, where best-of-2 timing
+# noise alone can flip a >1.0x case below the floor on a loaded host.
+run python3 scripts/bench/run_bench.py 5 --no-write --min-ratio=1.0 file_io map_ops loop_sum sieve
 run bash scripts/test-installer.sh
 printf '\n===== DIAGNOSTIC RUN COMPLETE =====\n' | tee -a "$LOG"
 printf 'Log file: %s\n' "$LOG"

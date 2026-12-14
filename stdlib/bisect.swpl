@@ -17,7 +17,7 @@ fn _bisect_hi(hi: int, values_len: int) -> int {
     return hi;
 }
 
-fn bisect_left(values: List<int>, x: int, lo: int = 0, hi: int = -1) -> int {
+fn bisect_left(values: list<int>, x: int, lo: int = 0, hi: int = -1) -> int {
     var low: int = lo;
     var high: int = _bisect_hi(hi, len(values));
     while low < high {
@@ -31,7 +31,7 @@ fn bisect_left(values: List<int>, x: int, lo: int = 0, hi: int = -1) -> int {
     return low;
 }
 
-fn bisect_right(values: List<int>, x: int, lo: int = 0, hi: int = -1) -> int {
+fn bisect_right(values: list<int>, x: int, lo: int = 0, hi: int = -1) -> int {
     var low: int = lo;
     var high: int = _bisect_hi(hi, len(values));
     while low < high {
@@ -45,23 +45,23 @@ fn bisect_right(values: List<int>, x: int, lo: int = 0, hi: int = -1) -> int {
     return low;
 }
 
-fn bisect(values: List<int>, x: int, lo: int = 0, hi: int = -1) -> int {
+fn bisect(values: list<int>, x: int, lo: int = 0, hi: int = -1) -> int {
     return bisect_right(values, x, lo, hi);
 }
 
-fn insort_right(values: List<int>, x: int, lo: int = 0, hi: int = -1) {
+fn insort_right(values: list<int>, x: int, lo: int = 0, hi: int = -1) {
     list_insert(values, bisect_right(values, x, lo, hi), x);
 }
 
-fn insort_left(values: List<int>, x: int, lo: int = 0, hi: int = -1) {
+fn insort_left(values: list<int>, x: int, lo: int = 0, hi: int = -1) {
     list_insert(values, bisect_left(values, x, lo, hi), x);
 }
 
-fn insort(values: List<int>, x: int, lo: int = 0, hi: int = -1) {
+fn insort(values: list<int>, x: int, lo: int = 0, hi: int = -1) {
     insort_right(values, x, lo, hi);
 }
 
-fn bisect_left_str(values: List<str>, x: str, lo: int = 0, hi: int = -1) -> int {
+fn bisect_left_str(values: list<str>, x: str, lo: int = 0, hi: int = -1) -> int {
     var low: int = lo;
     var high: int = _bisect_hi(hi, len(values));
     while low < high {
@@ -75,7 +75,7 @@ fn bisect_left_str(values: List<str>, x: str, lo: int = 0, hi: int = -1) -> int 
     return low;
 }
 
-fn bisect_right_str(values: List<str>, x: str, lo: int = 0, hi: int = -1) -> int {
+fn bisect_right_str(values: list<str>, x: str, lo: int = 0, hi: int = -1) -> int {
     var low: int = lo;
     var high: int = _bisect_hi(hi, len(values));
     while low < high {
@@ -89,23 +89,23 @@ fn bisect_right_str(values: List<str>, x: str, lo: int = 0, hi: int = -1) -> int
     return low;
 }
 
-fn bisect_str(values: List<str>, x: str, lo: int = 0, hi: int = -1) -> int {
+fn bisect_str(values: list<str>, x: str, lo: int = 0, hi: int = -1) -> int {
     return bisect_right_str(values, x, lo, hi);
 }
 
-fn insort_right_str(values: List<str>, x: str, lo: int = 0, hi: int = -1) {
+fn insort_right_str(values: list<str>, x: str, lo: int = 0, hi: int = -1) {
     list_insert(values, bisect_right_str(values, x, lo, hi), x);
 }
 
-fn insort_left_str(values: List<str>, x: str, lo: int = 0, hi: int = -1) {
+fn insort_left_str(values: list<str>, x: str, lo: int = 0, hi: int = -1) {
     list_insert(values, bisect_left_str(values, x, lo, hi), x);
 }
 
-fn insort_str(values: List<str>, x: str, lo: int = 0, hi: int = -1) {
+fn insort_str(values: list<str>, x: str, lo: int = 0, hi: int = -1) {
     insort_right_str(values, x, lo, hi);
 }
 
-fn bisect_left_float(values: List<float>, x: float, lo: int = 0, hi: int = -1) -> int {
+fn bisect_left_float(values: list<float>, x: float, lo: int = 0, hi: int = -1) -> int {
     var low: int = lo;
     var high: int = _bisect_hi(hi, len(values));
     while low < high {
@@ -119,7 +119,7 @@ fn bisect_left_float(values: List<float>, x: float, lo: int = 0, hi: int = -1) -
     return low;
 }
 
-fn bisect_right_float(values: List<float>, x: float, lo: int = 0, hi: int = -1) -> int {
+fn bisect_right_float(values: list<float>, x: float, lo: int = 0, hi: int = -1) -> int {
     var low: int = lo;
     var high: int = _bisect_hi(hi, len(values));
     while low < high {
@@ -133,18 +133,18 @@ fn bisect_right_float(values: List<float>, x: float, lo: int = 0, hi: int = -1) 
     return low;
 }
 
-fn bisect_float(values: List<float>, x: float, lo: int = 0, hi: int = -1) -> int {
+fn bisect_float(values: list<float>, x: float, lo: int = 0, hi: int = -1) -> int {
     return bisect_right_float(values, x, lo, hi);
 }
 
-fn insort_right_float(values: List<float>, x: float, lo: int = 0, hi: int = -1) {
+fn insort_right_float(values: list<float>, x: float, lo: int = 0, hi: int = -1) {
     list_insert(values, bisect_right_float(values, x, lo, hi), x);
 }
 
-fn insort_left_float(values: List<float>, x: float, lo: int = 0, hi: int = -1) {
+fn insort_left_float(values: list<float>, x: float, lo: int = 0, hi: int = -1) {
     list_insert(values, bisect_left_float(values, x, lo, hi), x);
 }
 
-fn insort_float(values: List<float>, x: float, lo: int = 0, hi: int = -1) {
+fn insort_float(values: list<float>, x: float, lo: int = 0, hi: int = -1) {
     insort_right_float(values, x, lo, hi);
 }

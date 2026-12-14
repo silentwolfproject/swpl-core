@@ -1,6 +1,6 @@
 # JSON parsing and encoding over the native `json_*` runtime builtins.
-# `loads` returns a dynamic value: int, float, bool, str, none, List, or
-# Map<str, any> for objects. Object key order produced by `dumps` follows
+# `loads` returns a dynamic value: int, float, bool, str, none, list, or
+# dict<str, any> for objects. Object key order produced by `dumps` follows
 # native map iteration order and is not insertion order.
 fn loads(text: str) -> any {
     return json_parse(text);
@@ -23,44 +23,44 @@ fn typename(value: any) -> str {
 }
 
 fn get_str(value: any, key: str) -> str {
-    var map_value: Map<str, any> = value;
+    var map_value: dict<str, any> = value;
     var item: any = map_value[key];
     var text: str = item;
     return text;
 }
 
 fn get_int(value: any, key: str) -> int {
-    var map_value: Map<str, any> = value;
+    var map_value: dict<str, any> = value;
     var item: any = map_value[key];
     var number: int = item;
     return number;
 }
 
 fn get_float(value: any, key: str) -> float {
-    var map_value: Map<str, any> = value;
+    var map_value: dict<str, any> = value;
     var item: any = map_value[key];
     var number: float = item;
     return number;
 }
 
 fn get_bool(value: any, key: str) -> bool {
-    var map_value: Map<str, any> = value;
+    var map_value: dict<str, any> = value;
     var item: any = map_value[key];
     var flag: bool = item;
     return flag;
 }
 
-fn get_list(value: any, key: str) -> List<any> {
-    var map_value: Map<str, any> = value;
+fn get_list(value: any, key: str) -> list<any> {
+    var map_value: dict<str, any> = value;
     var item: any = map_value[key];
-    var items: List<any> = item;
+    var items: list<any> = item;
     return items;
 }
 
-fn get_map(value: any, key: str) -> Map<str, any> {
-    var map_value: Map<str, any> = value;
+fn get_map(value: any, key: str) -> dict<str, any> {
+    var map_value: dict<str, any> = value;
     var item: any = map_value[key];
-    var nested: Map<str, any> = item;
+    var nested: dict<str, any> = item;
     return nested;
 }
 
@@ -115,16 +115,16 @@ fn has_key(value: any, key: str) -> bool {
     if kind(value) != "map" {
         return false;
     }
-    var map_value: Map<str, any> = value;
+    var map_value: dict<str, any> = value;
     return map_contains(map_value, key);
 }
 
-fn object_keys(value: any) -> List<str> {
-    var result: List<str> = [];
+fn object_keys(value: any) -> list<str> {
+    var result: list<str> = [];
     if kind(value) != "map" {
         return result;
     }
-    var map_value: Map<str, any> = value;
+    var map_value: dict<str, any> = value;
     for key in map_value {
         list_append(result, key);
     }
@@ -133,7 +133,7 @@ fn object_keys(value: any) -> List<str> {
 
 fn get_or(value: any, key: str, fallback: any) -> any {
     if has_key(value, key) {
-        var map_value: Map<str, any> = value;
+        var map_value: dict<str, any> = value;
         return map_value[key];
     }
     return fallback;

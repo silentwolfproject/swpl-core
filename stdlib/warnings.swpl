@@ -22,14 +22,14 @@
 #   caller decides what to do with it (the `logging`/`io`
 #   modules can print it).
 
-var _warnings_registry: List<str> = [];
+var _warnings_registry: list<str> = [];
 
 fn warn_user(message: str) -> void {
     list_append(_warnings_registry, message);
 }
 
-fn warn_message_list() -> List<str> {
-    var out: List<str> = [];
+fn warn_message_list() -> list<str> {
+    var out: list<str> = [];
     var i: int = 0;
     while i < len(_warnings_registry) {
         list_append(out, _warnings_registry[i]);
@@ -53,5 +53,5 @@ fn simplefilter(action: str) -> bool { return true; }
 fn filterwarnings(action: str) -> bool { return true; }
 fn resetwarnings() -> void { clear_warnings(); }
 fn formatwarning(message: str) -> str { return message; }
-var filters: List<str> = [];
+var filters: list<str> = [];
 var defaultaction: str = "default";

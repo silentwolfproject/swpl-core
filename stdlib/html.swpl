@@ -82,4 +82,4 @@ fn unescape(text: str) -> str {
     return out;
 }
 
-var entities: List<str> = ["amp", "lt", "gt", "quot", "apos"];
+var entities: list<str> = ["amp", "lt", "gt", "quot", "apos"];

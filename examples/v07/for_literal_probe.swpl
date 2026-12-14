@@ -1,0 +1,19 @@
+# Iterating a bare list/map literal directly (`for x in [1, 2]`) and
+# multi-target unpack iteration (`for a, b in …`) both work natively:
+# the literal is bound to a hidden temporary and the unpack targets are
+# declared per iteration. Prints FOR_LITERAL_OK.
+fn main() {
+    var total: int = 0;
+    for x in [1, 2, 3] {
+        total += x;
+    }
+    assert(total == 6);
+    for k in {"a": 1, "b": 2} {
+        assert(len(k) == 1);
+    }
+    for a, b in [[1, 2], [3, 4]] {
+        total += a + b;
+    }
+    assert(total == 16);
+    print("FOR_LITERAL_OK");
+}

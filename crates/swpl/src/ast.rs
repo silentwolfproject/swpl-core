@@ -36,6 +36,14 @@ pub struct Parameter {
     /// Default value expression (`fn f(x: int = 3)`); filled at call sites
     /// that omit the argument (positional omission or missing kwarg).
     pub default: Option<Expr>,
+    /// `*args`: collects excess positional arguments into a
+    /// `List<ty>` (the annotation names the element type).
+    pub is_vararg: bool,
+    /// `**kwargs`: collects excess keyword arguments into a
+    /// `Map<str, ty>` (the annotation names the value type).
+    pub is_kwargs: bool,
+    /// Keyword-only parameter (declared after `*args` or a bare `*`).
+    pub is_kwonly: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -152,6 +160,10 @@ pub enum Expr {
     Literal(Literal),
     Name(String),
     List(Vec<Expr>),
+    /// Tuple literal `(a, b)`: typed and lowered exactly like a list
+    /// (SWPL has no tuple type) but the resulting list is flagged
+    /// `is_tuple` in the runtime so printers render `(a, b)`.
+    Tuple(Vec<Expr>),
     Map(Vec<(Expr, Expr)>),
     Unary {
         op: String,
@@ -172,6 +184,10 @@ pub enum Expr {
         args: Vec<Expr>,
         /// Keyword arguments in source order (`f(timeout=5)`).
         kwargs: Vec<(String, Expr)>,
+        /// Explicit type arguments (`Box<int>(42)`, `id<int>(42)`);
+        /// empty for ordinary calls. The parser only fills this when a
+        /// `<...>` immediately followed by `(` parses as type arguments.
+        type_args: Vec<TypeExpr>,
     },
     Member {
         object: Box<Expr>,
@@ -192,6 +208,13 @@ pub enum Expr {
         then_expr: Box<Expr>,
         condition: Box<Expr>,
         else_expr: Box<Expr>,
+    },
+    /// Python chained comparison: `a < b < c` evaluated once per operand
+    /// with full short-circuit semantics (middle operands evaluated at
+    /// most once). Lowered to explicit control flow in typed HIR/codegen.
+    ChainCompare {
+        operands: Vec<Expr>,
+        ops: Vec<String>,
     },
 }
 

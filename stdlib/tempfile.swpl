@@ -55,7 +55,7 @@ fn _tempfile_join(dir: str, name: str) -> str {
 
 fn _tempfile_random_hex() -> str {
     var digits: str = "0123456789abcdef";
-    var raw: List<int> = crypto_random_bytes(4);
+    var raw: list<int> = crypto_random_bytes(4);
     var out: str = "";
     var i: int = 0;
     while i < len(raw) {

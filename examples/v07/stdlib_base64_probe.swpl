@@ -1,5 +1,5 @@
 from base64 import b64encode, b64decode, standard_b64encode, standard_b64decode, urlsafe_b64encode, urlsafe_b64decode, encodebytes, decodebytes, b32encode, b32decode, b32decode_casefold, b32decode_map01, b32hexencode, b32hexdecode, b16encode, b16decode, b16decode_casefold, a85encode, a85encode_opts, a85decode, a85decode_opts, b85encode, b85encode_pad, b85decode, z85encode, z85decode, encode_bytes, decode_bytes, encode_text, decode_text, urlsafe_encode_text, urlsafe_decode_text
-fn bytes_eq(a: List<int>, b: List<int>) -> bool {
+fn bytes_eq(a: list<int>, b: list<int>) -> bool {
     if len(a) != len(b) {
         return false;
     }
@@ -604,55 +604,55 @@ fn main() {
     assert(bytes_eq(b16decode_casefold("666f", true), [102,111]));
     assert(bytes_eq(b16decode("666F"), [102,111]));
     var caught_e0: bool = false;
-    try { var bad_e0: List<int> = b64decode("Zg"); print(bad_e0); } except ValueError { caught_e0 = true; }
+    try { var bad_e0: list<int> = b64decode("Zg"); print(bad_e0); } except ValueError { caught_e0 = true; }
     assert(caught_e0);
     var caught_e1: bool = false;
-    try { var bad_e1: List<int> = b64decode("Z==="); print(bad_e1); } except ValueError { caught_e1 = true; }
+    try { var bad_e1: list<int> = b64decode("Z==="); print(bad_e1); } except ValueError { caught_e1 = true; }
     assert(caught_e1);
     var caught_e2: bool = false;
-    try { var bad_e2: List<int> = b64decode("Zm9!"); print(bad_e2); } except ValueError { caught_e2 = true; }
+    try { var bad_e2: list<int> = b64decode("Zm9!"); print(bad_e2); } except ValueError { caught_e2 = true; }
     assert(caught_e2);
     var caught_e3: bool = false;
-    try { var bad_e3: List<int> = b64decode("====="); print(bad_e3); } except ValueError { caught_e3 = true; }
+    try { var bad_e3: list<int> = b64decode("====="); print(bad_e3); } except ValueError { caught_e3 = true; }
     assert(caught_e3);
     var caught_e4: bool = false;
-    try { var bad_e4: List<int> = b32decode("MY"); print(bad_e4); } except ValueError { caught_e4 = true; }
+    try { var bad_e4: list<int> = b32decode("MY"); print(bad_e4); } except ValueError { caught_e4 = true; }
     assert(caught_e4);
     var caught_e5: bool = false;
-    try { var bad_e5: List<int> = b32decode("mzxw6ytb"); print(bad_e5); } except ValueError { caught_e5 = true; }
+    try { var bad_e5: list<int> = b32decode("mzxw6ytb"); print(bad_e5); } except ValueError { caught_e5 = true; }
     assert(caught_e5);
     var caught_e6: bool = false;
-    try { var bad_e6: List<int> = b32decode("MZXW6YT!"); print(bad_e6); } except ValueError { caught_e6 = true; }
+    try { var bad_e6: list<int> = b32decode("MZXW6YT!"); print(bad_e6); } except ValueError { caught_e6 = true; }
     assert(caught_e6);
     var caught_e7: bool = false;
-    try { var bad_e7: List<int> = b16decode("666"); print(bad_e7); } except ValueError { caught_e7 = true; }
+    try { var bad_e7: list<int> = b16decode("666"); print(bad_e7); } except ValueError { caught_e7 = true; }
     assert(caught_e7);
     var caught_e8: bool = false;
-    try { var bad_e8: List<int> = b16decode("66ff"); print(bad_e8); } except ValueError { caught_e8 = true; }
+    try { var bad_e8: list<int> = b16decode("66ff"); print(bad_e8); } except ValueError { caught_e8 = true; }
     assert(caught_e8);
     var caught_e9: bool = false;
-    try { var bad_e9: List<int> = b16decode("66 6F"); print(bad_e9); } except ValueError { caught_e9 = true; }
+    try { var bad_e9: list<int> = b16decode("66 6F"); print(bad_e9); } except ValueError { caught_e9 = true; }
     assert(caught_e9);
     var caught_e10: bool = false;
-    try { var bad_e10: List<int> = a85decode("uuuuu"); print(bad_e10); } except ValueError { caught_e10 = true; }
+    try { var bad_e10: list<int> = a85decode("uuuuu"); print(bad_e10); } except ValueError { caught_e10 = true; }
     assert(caught_e10);
     var caught_e11: bool = false;
-    try { var bad_e11: List<int> = a85decode("BP@z"); print(bad_e11); } except ValueError { caught_e11 = true; }
+    try { var bad_e11: list<int> = a85decode("BP@z"); print(bad_e11); } except ValueError { caught_e11 = true; }
     assert(caught_e11);
     var caught_e12: bool = false;
-    try { var bad_e12: List<int> = a85decode("y"); print(bad_e12); } except ValueError { caught_e12 = true; }
+    try { var bad_e12: list<int> = a85decode("y"); print(bad_e12); } except ValueError { caught_e12 = true; }
     assert(caught_e12);
     var caught_e13: bool = false;
-    try { var bad_e13: List<int> = b85decode("~~~~~"); print(bad_e13); } except ValueError { caught_e13 = true; }
+    try { var bad_e13: list<int> = b85decode("~~~~~"); print(bad_e13); } except ValueError { caught_e13 = true; }
     assert(caught_e13);
     var caught_e14: bool = false;
-    try { var bad_e14: List<int> = b85decode("X"); print(bad_e14); } except ValueError { caught_e14 = true; }
+    try { var bad_e14: list<int> = b85decode("X"); print(bad_e14); } except ValueError { caught_e14 = true; }
     assert(caught_e14);
     var caught_e15: bool = false;
     try { var bad_e15: str = z85encode([104,105]); print(bad_e15); } except ValueError { caught_e15 = true; }
     assert(caught_e15);
     var caught_e16: bool = false;
-    try { var bad_e16: List<int> = z85decode("xK#0"); print(bad_e16); } except ValueError { caught_e16 = true; }
+    try { var bad_e16: list<int> = z85decode("xK#0"); print(bad_e16); } except ValueError { caught_e16 = true; }
     assert(caught_e16);
     var caught_b0: bool = false;
     try { var bad_b0: str = b64encode([300]); print(bad_b0); } except ValueError { caught_b0 = true; }

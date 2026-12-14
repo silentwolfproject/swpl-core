@@ -60,17 +60,17 @@ import stat
 import this
 
 fn main() {
-    var packed: List<int> = zlib.compress([104, 105]);
-    var back: List<int> = zlib.decompress(packed);
+    var packed: list<int> = zlib.compress([104, 105]);
+    var back: list<int> = zlib.decompress(packed);
     assert(back[0] == 104 and back[1] == 105);
     assert(zlib.crc32([49, 50, 51]) == 2286445522);
-    var rec: List<int> = struct.pack("<3i", [1, 2, 3]);
+    var rec: list<int> = struct.pack("<3i", [1, 2, 3]);
     assert(struct.calcsize("<3i") == 12);
-    var vals: List<int> = struct.unpack("<3i", rec);
+    var vals: list<int> = struct.unpack("<3i", rec);
     assert(vals[2] == 3);
     assert(operator.add(2, 3) == 5 and operator.mul(4, 5) == 20);
     assert(len(platform.python_version()) > 0);
-    var parts: List<str> = shlex.split("a 'b c'");
+    var parts: list<str> = shlex.split("a 'b c'");
     assert(len(parts) == 2 and parts[1] == "b c");
     warnings.warn("x");
     assert(len(uuid.uuid4()) == 36);
@@ -78,20 +78,20 @@ fn main() {
     assert(len(timeit.timeit(0.0, 1)) > 0);
     assert(len(pprint.pformat(["a", "b"])) > 0);
     assert(binascii.b2a_hex([255]) == "ff");
-    var gz: List<int> = gzip.decompress(gzip.compress([65]));
+    var gz: list<int> = gzip.decompress(gzip.compress([65]));
     assert(gz[0] == 65);
     assert(html.escape("<") == "&lt;");
-    var enc: List<int> = codecs.encode("hi", "utf-8");
+    var enc: list<int> = codecs.encode("hi", "utf-8");
     assert(codecs.decode(enc, "utf-8") == "hi");
     var sm = difflib.SequenceMatcher(["a"], ["a"]);
     assert(sm.ratio() == 1.0);
     var cp = configparser.parse_string("[s]\nk = v\n");
     assert(cp.get("s", "k") == "v");
-    var doc: Map<str, any> = tomllib.loads("x = 1\n");
+    var doc: dict<str, any> = tomllib.loads("x = 1\n");
     assert(doc["x"] == 1);
     var ap = argparse.ArgumentParser("demo");
     ap.add_argument("--port", "int", "80");
-    var av: Map<str, str> = ap.parse_args(["--port=81"]);
+    var av: dict<str, str> = ap.parse_args(["--port=81"]);
     assert(ap.get_int(av, "port") == 81);
     assert(len(shutil.which("ls")) >= 2);
     var c = numbers.Complex(3.0, 4.0);
@@ -103,7 +103,7 @@ fn main() {
     assert(math.comb(10, 3) == 120);
     assert(statistics.fmean([1.0, 3.0]) == 2.0);
     var tmpl = string.Template("hi $x");
-    var tm: Map<str, str> = {"x": "there"};
+    var tm: dict<str, str> = {"x": "there"};
     assert(tmpl.substitute(tm) == "hi there");
     assert(os.access(os.getcwd(), os.F_OK));
 
@@ -114,7 +114,7 @@ fn main() {
     assert(genericpath.commonprefix(["ab", "ac"]) == "a");
     assert(posixpath.join("/a", "b") == "/a/b");
     assert(posixpath.relpath("/a/b/c", "/a") == "b/c");
-    var go2: List<str> = getopt.gnu_getopt(["x", "-a"], "a", []);
+    var go2: list<str> = getopt.gnu_getopt(["x", "-a"], "a", []);
     assert(go2[0] == "-a" and go2[3] == "x");
     assert(quopri.decode_str(quopri.encode_str("hi=there")) == "hi=there");
     assert(signal.SIGTERM == 15 and signal.signal(15, 0) == 0);
@@ -129,7 +129,7 @@ fn main() {
     assert(gettext.gettext("hi") == "hi");
     var nt = gettext.NullTranslations();
     assert(nt.ngettext("a", "b", 1) == "a");
-    var cm: List<float> = cmath.sqrt([4.0, 0.0]);
+    var cm: list<float> = cmath.sqrt([4.0, 0.0]);
     assert(cm[0] > 1.99 and cm[0] < 2.01);
     assert(reprlib.Repr(6, 4, 5, 40, 30, 30).repr("hi") == "'hi'");
     var nc = contextlib.nullcontext("v");
@@ -138,8 +138,10 @@ fn main() {
     assert(len(wave.build_wave(1, 2, 44100, [1, 0])) == 46);
     var rc = netrc.parse_netrc_text("default login bob password pw\n");
     assert(rc.authenticators("unknown")[0] == "bob");
-    assert(len(linecache.getlines("/tmp/opencode/lc_probe.txt")) == 2);
-    assert(filecmp.cmp("/tmp/opencode/lc_probe.txt", "/tmp/opencode/lc_probe.txt", false));
+    var lc_path: str = tempfile.mkdtemp("swpllc") + "/lc_probe.txt";
+    assert(write_text(lc_path, "one\ntwo\n"));
+    assert(len(linecache.getlines(lc_path)) == 2);
+    assert(filecmp.cmp(lc_path, lc_path, false));
     var ts = graphlib.TopologicalSorter();
     ts.add("a", []);
     assert(ts.get_ready()[0] == "a");

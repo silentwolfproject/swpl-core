@@ -1,12 +1,12 @@
 from http import get, post
 
 fn main() -> int {
-    let response: List<int> = get("http://127.0.0.1:18991/check?x=1", 2000, "");
+    let response: list<int> = get("http://127.0.0.1:18991/check?x=1", 2000, "");
     assert(len(response) > 58);
     assert(response[0] == 72 && response[1] == 84 && response[2] == 84 && response[3] == 80);
     assert(response[len(response) - 4] == 83 && response[len(response) - 3] == 87);
     assert(response[len(response) - 2] == 80 && response[len(response) - 1] == 76);
-    let post_response: List<int> = post("http://127.0.0.1:18991/submit", [0, 255, 42], 2000, "");
+    let post_response: list<int> = post("http://127.0.0.1:18991/submit", [0, 255, 42], 2000, "");
     assert(len(post_response) > 58);
     assert(post_response[0] == 72 && post_response[1] == 84);
     return 0;

@@ -27,8 +27,8 @@ fn _textwrap_is_space(ch: str) -> bool {
     return ch == "\v";
 }
 
-fn _textwrap_words(text: str) -> List<str> {
-    var words: List<str> = [];
+fn _textwrap_words(text: str) -> list<str> {
+    var words: list<str> = [];
     var current: str = "";
     var i: int = 0;
     while i < len(text) {
@@ -59,12 +59,12 @@ fn _textwrap_slice(text: str, start: int, stop: int) -> str {
     return result;
 }
 
-fn wrap(text: str, width: int = 70) -> List<str> {
-    var lines: List<str> = [];
+fn wrap(text: str, width: int = 70) -> list<str> {
+    var lines: list<str> = [];
     if width <= 0 {
         raise ValueError("width must be greater than 0");
     }
-    var words: List<str> = _textwrap_words(text);
+    var words: list<str> = _textwrap_words(text);
     var current: str = "";
     var i: int = 0;
     while i < len(words) {
@@ -95,7 +95,7 @@ fn wrap(text: str, width: int = 70) -> List<str> {
 }
 
 fn fill(text: str, width: int = 70) -> str {
-    var lines: List<str> = wrap(text, width);
+    var lines: list<str> = wrap(text, width);
     var result: str = "";
     var i: int = 0;
     while i < len(lines) {
@@ -109,7 +109,7 @@ fn fill(text: str, width: int = 70) -> str {
 }
 
 fn dedent(text: str) -> str {
-    var lines: List<str> = str_split(text, "\n");
+    var lines: list<str> = str_split(text, "\n");
     var margin: int = -1;
     var i: int = 0;
     while i < len(lines) {
@@ -154,7 +154,7 @@ fn dedent(text: str) -> str {
 }
 
 fn indent(text: str, prefix: str) -> str {
-    var lines: List<str> = str_split(text, "\n");
+    var lines: list<str> = str_split(text, "\n");
     var result: str = "";
     var i: int = 0;
     while i < len(lines) {
@@ -173,7 +173,7 @@ fn indent(text: str, prefix: str) -> str {
 
 fn shorten(text: str, width: int = 70) -> str {
     var collapsed: str = "";
-    var words: List<str> = _textwrap_words(text);
+    var words: list<str> = _textwrap_words(text);
     var i: int = 0;
     while i < len(words) {
         if i > 0 {

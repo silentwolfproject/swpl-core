@@ -1,5 +1,5 @@
 # DBM-style key/value store (subset), modeled on Python's `dbm`.
-# Documented divergences: storage is an in-memory Map<str,str> -- no
+# Documented divergences: storage is an in-memory dict<str,str> -- no
 # on-disk dbm file format is read or written (whichdb always returns ""),
 # and missing keys return "" instead of raising KeyError. Keys/values
 # are strings only.
@@ -12,11 +12,11 @@ class error {
 
 class Dbm {
     var _path: str;
-    var _map: Map<str, str>;
+    var _map: dict<str, str>;
 
     fn __init__(self, path: str = "") {
         self._path = path;
-        var m: Map<str, str> = {};
+        var m: dict<str, str> = {};
         self._map = m;
     }
 
@@ -34,8 +34,8 @@ class Dbm {
 
     fn contains(self, key: str) -> bool { return map_contains_str(self._map, key); }
 
-    fn keys(self) -> List<str> {
-        var out: List<str> = [];
+    fn keys(self) -> list<str> {
+        var out: list<str> = [];
         for key in self._map { list_append(out, key); }
         return out;
     }

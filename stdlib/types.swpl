@@ -3,7 +3,7 @@
 # objects (functions, code objects, frames, ...); SWPL has no first-class
 # functions/code objects, so those are marker classes with an optional
 # name. The usable surface is SimpleNamespace / MappingProxyType /
-# ModuleType (Map<str,str>-backed) and the name-based helpers.
+# ModuleType (dict<str,str>-backed) and the name-based helpers.
 
 class NoneType {
     fn __init__(self) {}
@@ -80,23 +80,23 @@ class GenericAlias {
 }
 
 class UnionType {
-    var _members: List<str>;
+    var _members: list<str>;
     fn __init__(self) {
-        var empty: List<str> = [];
+        var empty: list<str> = [];
         self._members = empty;
     }
     fn add(self, name: str) -> bool {
         list_append(self._members, name);
         return true;
     }
-    fn members(self) -> List<str> { return self._members; }
+    fn members(self) -> list<str> { return self._members; }
 }
 
 class SimpleNamespace {
-    var _map: Map<str, str>;
+    var _map: dict<str, str>;
 
     fn __init__(self) {
-        var m: Map<str, str> = {};
+        var m: dict<str, str> = {};
         self._map = m;
     }
 
@@ -112,13 +112,13 @@ class SimpleNamespace {
 
     fn contains(self, name: str) -> bool { return map_contains_str(self._map, name); }
 
-    fn to_map(self) -> Map<str, str> { return self._map; }
+    fn to_map(self) -> dict<str, str> { return self._map; }
 }
 
 class MappingProxyType {
-    var _map: Map<str, str>;
+    var _map: dict<str, str>;
 
-    fn __init__(self, values: Map<str, str> = {}) { self._map = values; }
+    fn __init__(self, values: dict<str, str> = {}) { self._map = values; }
 
     fn get(self, key: str) -> str {
         if map_contains_str(self._map, key) { return self._map[key]; }
@@ -127,16 +127,16 @@ class MappingProxyType {
 
     fn contains(self, key: str) -> bool { return map_contains_str(self._map, key); }
 
-    fn copy(self) -> Map<str, str> { return self._map; }
+    fn copy(self) -> dict<str, str> { return self._map; }
 }
 
 class ModuleType {
     var _name: str;
-    var _map: Map<str, str>;
+    var _map: dict<str, str>;
 
     fn __init__(self, name: str = "") {
         self._name = name;
-        var m: Map<str, str> = {};
+        var m: dict<str, str> = {};
         self._map = m;
     }
 
@@ -165,9 +165,9 @@ fn prepare_class(class_name: str) -> str { return class_name; }
 
 fn new_class(class_name: str) -> ModuleType { return ModuleType(class_name); }
 
-fn resolve_bases(bases: List<str>) -> List<str> { return bases; }
+fn resolve_bases(bases: list<str>) -> list<str> { return bases; }
 
-fn get_original_bases(obj_name: str) -> List<str> {
-    var empty: List<str> = [];
+fn get_original_bases(obj_name: str) -> list<str> {
+    var empty: list<str> = [];
     return empty;
 }

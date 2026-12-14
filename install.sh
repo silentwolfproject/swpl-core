@@ -3,7 +3,9 @@
 #
 # Downloads the prebuilt release archive for this platform when available;
 # otherwise (or when run from a source checkout) builds from source with
-# Cargo. Installs into ${SWPL_PREFIX:-~/.local}:
+# Cargo. Installs into ${SWPL_PREFIX:-~/.local} (on Termux/Android into
+# the environment's $PREFIX instead, whose bin/ is already on PATH, so
+# `swpl` runs as a plain command exactly like python3):
 #
 #   PREFIX/bin/swpl
 #   PREFIX/share/swpl/stdlib/
@@ -45,18 +47,31 @@ esac
 # (…/files/usr): its bin/ is on PATH out of the box, so `swpl` works as a
 # plain command exactly like python3. Everywhere else use ~/.local and
 # persist bin/ onto PATH in the shell startup files (ensure_on_path).
+# HOME may carry a trailing slash (e.g. exported from a wrapper script);
+# trim it before pattern-matching so the Termux derivation below still
+# recognises …/files/home.
+HOME_NOSLASH="${HOME:-}"
+while [ -n "$HOME_NOSLASH" ] && [ "${HOME_NOSLASH%/}" != "$HOME_NOSLASH" ]; do
+  HOME_NOSLASH="${HOME_NOSLASH%/}"
+done
 if [ -n "${SWPL_PREFIX:-}" ]; then
   PREFIX="$SWPL_PREFIX"
 elif [ "$OS" = android ] && [ -n "${PREFIX:-}" ]; then
   PREFIX="$PREFIX"
 elif [ "$OS" = android ]; then
-  case "${HOME:-}" in
-    */home) PREFIX="${HOME%/home}/usr" ;;
-    *) PREFIX="${HOME:-}/.local" ;;
+  case "$HOME_NOSLASH" in
+    */home) PREFIX="${HOME_NOSLASH%/home}/usr" ;;
+    *) PREFIX="$HOME_NOSLASH/.local" ;;
   esac
 else
   PREFIX="${HOME:-}/.local"
 fi
+# Tolerate a trailing slash on the derived/given prefix so the later
+# ":$PREFIX/bin:" PATH membership test compares equal to the entry
+# Termux actually puts on PATH (…/files/usr/bin, never …/usr//bin).
+while [ "$PREFIX" != "/" ] && [ "${PREFIX%/}" != "$PREFIX" ]; do
+  PREFIX="${PREFIX%/}"
+done
 case "$PREFIX" in
   ""|"/") echo "install.sh: refusing to install into an empty or root SWPL_PREFIX" >&2; exit 1 ;;
 esac
@@ -160,6 +175,42 @@ ensure_on_path() {
   echo "Open a new terminal (or run: export PATH=\"${PREFIX}/bin:\$PATH\") to use `swpl`." >&2
 }
 
+remove_stale_termux_install() {
+  # Upgrades from the v0.1.0 installer, which always installed into
+  # ~/.local/bin even on Termux — a directory that is neither on
+  # Termux's PATH nor a place Android reliably executes binaries from,
+  # so `swpl` was simply not found while python3 (in $PREFIX/bin) was.
+  # The fixed installer lands in $PREFIX/bin; remove the verified old
+  # copy (it must identify itself as SWPL) so it cannot shadow the new
+  # binary if ~/.local/bin is added to PATH ahead of $PREFIX/bin.
+  [ "$OS" = android ] || return 0
+  [ -n "${HOME:-}" ] || return 0
+  local stale="$HOME/.local/bin/swpl"
+  [ -x "$stale" ] || return 0
+  case "$stale" in "$PREFIX/bin/swpl") return 0 ;; esac
+  if "$stale" version 2>/dev/null | grep -qi 'swpl'; then
+    rm -f "$stale"
+    echo "install.sh: removed stale SWPL binary from the old ~/.local location: $stale" >&2
+  fi
+}
+
+report_ready() {
+  # Final proof in the environment this installer inherited — the same
+  # PATH the user's current terminal already uses: `swpl` must resolve
+  # as a plain command exactly like python3, with no export line left
+  # for the user to copy-paste (the whole point on Termux, where
+  # $PREFIX/bin was on PATH all along).
+  hash -r 2>/dev/null || true
+  local resolved
+  resolved="$(command -v swpl 2>/dev/null || true)"
+  if [ -n "$resolved" ] && [ "$resolved" = "$PREFIX/bin/swpl" ]; then
+    echo "swpl is ready: $resolved"
+    echo 'Run it directly in this terminal, e.g.: swpl version'
+  elif [ -n "$resolved" ]; then
+    echo "install.sh: installed ${PREFIX}/bin/swpl, but 'swpl' currently resolves to ${resolved} (earlier on PATH); remove or rename that file to use the new binary" >&2
+  fi
+}
+
 if [ -f "$SCRIPT_DIR/Cargo.toml" ] && [ -d "$SCRIPT_DIR/stdlib" ]; then
   echo "Source checkout detected; building SWPL ${VERSION} with Cargo..." >&2
   (cd "$SCRIPT_DIR" && cargo build --release --quiet)
@@ -225,4 +276,6 @@ else
 fi
 
 "$PREFIX/bin/swpl" version >/dev/null || { echo "install.sh: installed binary does not run" >&2; exit 1; }
+remove_stale_termux_install
 ensure_on_path
+report_ready

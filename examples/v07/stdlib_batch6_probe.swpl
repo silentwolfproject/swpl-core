@@ -3,7 +3,7 @@
 # behaviour. Documented divergences are pinned explicitly:
 # traceback is message-based (no frame objects), mmap is in-memory
 # (mmap_file constructor), fileinput reads eagerly and rejects
-# inplace=True, optparse returns Map<str, str> like argparse, cmd
+# inplace=True, optparse returns dict<str, str> like argparse, cmd
 # uses register_command + scripted cmdloop lines, socket supports
 # AF_INET stream/datagram only (getsockname is the port; gethostname
 # comes from $HOSTNAME). Prints STDLIB_BATCH6_OK.
@@ -13,12 +13,14 @@ import fileinput
 import optparse
 import cmd
 import socket
+import tempfile
 
 fn main() {
+    var TD: str = tempfile.mkdtemp("swplbatch6") + "/";
     # traceback: CPython format_exception_only output is byte-exact.
-    var only: List<str> = traceback.format_exception_only("ValueError", "bad");
+    var only: list<str> = traceback.format_exception_only("ValueError", "bad");
     assert(len(only) == 1 and only[0] == "ValueError: bad\n");
-    var empty_msg: List<str> = traceback.format_exception_only("KeyError", "");
+    var empty_msg: list<str> = traceback.format_exception_only("KeyError", "");
     assert(empty_msg[0] == "KeyError\n");
     var full: str = traceback.format_exc("RuntimeError", "boom");
     assert(full == "Traceback (most recent call last):\nRuntimeError: boom\n");
@@ -28,8 +30,8 @@ fn main() {
     assert(exc.str_text() == "Traceback (most recent call last):\nValueError: bad\n");
 
     # mmap: in-memory mapping over file bytes.
-    assert(file_write_bytes("/tmp/opencode/batch6_mmap.txt", str_to_bytes("hello\nworld\n")));
-    var mm = mmap.mmap_file("/tmp/opencode/batch6_mmap.txt");
+    assert(file_write_bytes(TD + "batch6_mmap.txt", str_to_bytes("hello\nworld\n")));
+    var mm = mmap.mmap_file(TD + "batch6_mmap.txt");
     assert(mm.size() == 12);
     assert(bytes_to_str(mm.read(5)) == "hello");
     assert(bytes_to_str(mm.readline()) == "\n");
@@ -51,16 +53,16 @@ fn main() {
     assert(len(mm.read(1)) == 0);
 
     # fileinput: two eager files, counters and nextfile.
-    assert(file_write_bytes("/tmp/opencode/batch6_a.txt", str_to_bytes("a1\na2\n")));
-    assert(file_write_bytes("/tmp/opencode/batch6_b.txt", str_to_bytes("b1\n")));
-    var fi = fileinput.input(["/tmp/opencode/batch6_a.txt", "/tmp/opencode/batch6_b.txt"]);
-    assert(fi.filename() == "/tmp/opencode/batch6_a.txt");
+    assert(file_write_bytes(TD + "batch6_a.txt", str_to_bytes("a1\na2\n")));
+    assert(file_write_bytes(TD + "batch6_b.txt", str_to_bytes("b1\n")));
+    var fi = fileinput.input([TD + "batch6_a.txt", TD + "batch6_b.txt"]);
+    assert(fi.filename() == TD + "batch6_a.txt");
     assert(fi.readline() == "a1\n");
     assert(fi.lineno() == 1 and fi.filelineno() == 1 and fi.isfirstline());
     assert(fi.readline() == "a2\n");
     assert(fi.lineno() == 2 and not fi.isfirstline());
     assert(fi.nextfile());
-    assert(fi.filename() == "/tmp/opencode/batch6_b.txt");
+    assert(fi.filename() == TD + "batch6_b.txt");
     assert(fi.filelineno() == 0);
     assert(fi.readline() == "b1\n");
     assert(fi.isfirstline());
@@ -73,12 +75,12 @@ fn main() {
     assert(parser.add_option("-v", "--verbose", "verbose", "str", "", true));
     assert(parser.add_option("-n", "--name", "name", "str", "anon"));
     assert(parser.add_option("", "--count", "count", "int", "0"));
-    var opts: Map<str, str> = parser.parse_args(["--name=ann", "-v", "--count", "3", "pos1"]);
+    var opts: dict<str, str> = parser.parse_args(["--name=ann", "-v", "--count", "3", "pos1"]);
     assert(opts["name"] == "ann");
     assert(opts["verbose"] == "true");
     assert(parser.get_int(opts, "count") == 3);
     assert(opts["_positional"] == "pos1");
-    var opts2: Map<str, str> = parser.parse_args(["-nBob"]);
+    var opts2: dict<str, str> = parser.parse_args(["-nBob"]);
     assert(opts2["name"] == "Bob");
     assert(opts2["count"] == "0");
     var unknown_raised: bool = false;
@@ -93,16 +95,16 @@ fn main() {
     # cmd: registration, unknown syntax, empty-line repeat, loop.
     var shell = cmd.Cmd();
     assert(shell.register_command("greet"));
-    var parsed: List<str> = shell.parseline("greet world");
+    var parsed: list<str> = shell.parseline("greet world");
     assert(parsed[0] == "greet" and parsed[1] == "world");
     assert(shell.onecmd("greet world") == "ok: greet world");
     assert(shell.onecmd("") == "ok: greet world");
     assert(shell.onecmd("bogus x") == "*** Unknown syntax: bogus x");
     assert(shell.last_unknown() == "bogus x");
-    var names: List<str> = shell.get_names();
+    var names: list<str> = shell.get_names();
     assert(names[0] == "greet");
     assert(shell.do_help() == "Commands: greet help exit quit");
-    var transcript: List<str> = shell.cmdloop(["greet a", "help", "exit", "greet b"]);
+    var transcript: list<str> = shell.cmdloop(["greet a", "help", "exit", "greet b"]);
     assert(len(transcript) == 2);
     assert(transcript[0] == "ok: greet a");
     assert(transcript[1] == "Commands: greet help exit quit");

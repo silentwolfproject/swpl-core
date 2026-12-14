@@ -5,7 +5,7 @@
 # the flat namespace.
 from shlex import shlex_split, shlex_quote, shlex_join
 
-fn list_str_eq(a: List<str>, b: List<str>) -> bool {
+fn list_str_eq(a: list<str>, b: list<str>) -> bool {
     if len(a) != len(b) {
         return false;
     }

@@ -79,8 +79,8 @@ fn _pathlib_is_separator_at(text: str, index: int) -> bool {
 # foundation behavior; no lstat bridge in the runtime yet).
 fn _pathlib_normalize(raw: str) -> str {
     var absolute: bool = str_starts_with(raw, "/");
-    var parts: List<str> = str_split(raw, "/");
-    var kept: List<str> = [];
+    var parts: list<str> = str_split(raw, "/");
+    var kept: list<str> = [];
     var i: int = 0;
     while i < len(parts) {
         var part: str = parts[i];
@@ -214,8 +214,8 @@ class Path {
         return _pathlib_slice(name, dot, len(name));
     }
 
-    fn suffixes(self) -> List<str> {
-        var result: List<str> = [];
+    fn suffixes(self) -> list<str> {
+        var result: list<str> = [];
         var name: str = self.name();
         var start: int = 0;
         var i: int = 1;
@@ -253,12 +253,12 @@ class Path {
         return str_starts_with(self.raw, "/");
     }
 
-    fn parts(self) -> List<str> {
-        var result: List<str> = [];
+    fn parts(self) -> list<str> {
+        var result: list<str> = [];
         if self.is_absolute() {
             list_append(result, "/");
         }
-        var pieces: List<str> = str_split(self.raw, "/");
+        var pieces: list<str> = str_split(self.raw, "/");
         var i: int = 0;
         while i < len(pieces) {
             var piece: str = pieces[i];
@@ -358,8 +358,8 @@ class Path {
     }
 
     fn match(self, pattern: str) -> bool {
-        var pattern_parts: List<str> = str_split(pattern, "/");
-        var mine: List<str> = self.parts();
+        var pattern_parts: list<str> = str_split(pattern, "/");
+        var mine: list<str> = self.parts();
         # Drop the anchor part from my side for relative matches, the
         # way Python matches from the right when pattern is relative.
         var offset: int = 0;
@@ -405,9 +405,9 @@ class Path {
         return self.absolute();
     }
 
-    fn iterdir(self) -> List<Path> {
-        var result: List<Path> = [];
-        var entries: List<str> = os_listdir(self.raw);
+    fn iterdir(self) -> list<Path> {
+        var result: list<Path> = [];
+        var entries: list<str> = os_listdir(self.raw);
         var i: int = 0;
         while i < len(entries) {
             list_append(result, self.join(entries[i]));
@@ -416,9 +416,9 @@ class Path {
         return result;
     }
 
-    fn glob(self, pattern: str) -> List<Path> {
-        var result: List<Path> = [];
-        var entries: List<str> = os_listdir(self.raw);
+    fn glob(self, pattern: str) -> list<Path> {
+        var result: list<Path> = [];
+        var entries: list<str> = os_listdir(self.raw);
         var i: int = 0;
         while i < len(entries) {
             var candidate: Path = self.join(entries[i]);
@@ -430,13 +430,13 @@ class Path {
         return result;
     }
 
-    fn rglob(self, pattern: str) -> List<Path> {
-        var result: List<Path> = [];
-        var stack: List<Path> = [];
+    fn rglob(self, pattern: str) -> list<Path> {
+        var result: list<Path> = [];
+        var stack: list<Path> = [];
         list_append(stack, self);
         while len(stack) > 0 {
             var current: Path = list_pop(stack);
-            var entries: List<str> = os_listdir(current.raw);
+            var entries: list<str> = os_listdir(current.raw);
             var i: int = 0;
             while i < len(entries) {
                 var child: Path = current.join(entries[i]);
@@ -480,11 +480,11 @@ class Path {
         return write_text(self.raw, "");
     }
 
-    fn read_bytes(self) -> List<int> {
+    fn read_bytes(self) -> list<int> {
         return file_read_bytes(self.raw);
     }
 
-    fn write_bytes(self, data: List<int>) -> bool {
+    fn write_bytes(self, data: list<int>) -> bool {
         return file_write_bytes(self.raw, data);
     }
 

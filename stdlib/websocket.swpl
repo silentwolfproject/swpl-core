@@ -36,7 +36,7 @@
 #   * `headers` is one string of newline-separated header lines
 #     (e.g. "Origin: https://example.com\nCookie: sid=1") instead of a
 #     list/dict; the native layer sends each line verbatim.
-#   * `bytes` payloads are `List<int>` with values 0..255.
+#   * `bytes` payloads are `list<int>` with values 0..255.
 #   * `recv()` returns text; use `poll()` + `last_opcode` +
 #     `recv_bytes()` when the binary/text distinction matters.
 #   * Ping frames are answered with automatic pongs by the runtime
@@ -188,7 +188,7 @@ class WebSocket {
         return ws_recv_text(self.handle);
     }
 
-    fn recv_bytes(self) -> List<int> {
+    fn recv_bytes(self) -> list<int> {
         if self.handle < 0 {
             return [];
         }
@@ -221,7 +221,7 @@ class WebSocket {
 
     # Payload bytes of the buffered message (Python recv_data's data
     # half; the opcode half is `last_opcode` after poll()).
-    fn recv_data(self) -> List<int> {
+    fn recv_data(self) -> list<int> {
         return self.recv_bytes();
     }
 
@@ -240,7 +240,7 @@ class WebSocket {
         return self.send_text(text);
     }
 
-    fn send_binary(self, data: List<int>) -> bool {
+    fn send_binary(self, data: list<int>) -> bool {
         if self.handle < 0 || !self.connected {
             return false;
         }
@@ -251,18 +251,18 @@ class WebSocket {
         return ok;
     }
 
-    fn send_bytes(self, data: List<int>) -> bool {
+    fn send_bytes(self, data: list<int>) -> bool {
         return self.send_binary(data);
     }
 
-    fn ping(self, data: List<int> = []) -> bool {
+    fn ping(self, data: list<int> = []) -> bool {
         if self.handle < 0 || !self.connected {
             return false;
         }
         return ws_send_ping(self.handle, data);
     }
 
-    fn pong(self, data: List<int> = []) -> bool {
+    fn pong(self, data: list<int> = []) -> bool {
         if self.handle < 0 || !self.connected {
             return false;
         }
@@ -332,7 +332,7 @@ class WebSocketApp {
     fn on_message(self, app_ws: WebSocket, message: str) {
     }
 
-    fn on_binary(self, app_ws: WebSocket, data: List<int>) {
+    fn on_binary(self, app_ws: WebSocket, data: list<int>) {
     }
 
     fn on_error(self, app_ws: WebSocket, error: str) {
@@ -341,10 +341,10 @@ class WebSocketApp {
     fn on_close(self, app_ws: WebSocket, code: int, reason: str) {
     }
 
-    fn on_ping(self, app_ws: WebSocket, data: List<int>) {
+    fn on_ping(self, app_ws: WebSocket, data: list<int>) {
     }
 
-    fn on_pong(self, app_ws: WebSocket, data: List<int>) {
+    fn on_pong(self, app_ws: WebSocket, data: list<int>) {
     }
 
     fn on_reconnect(self, app_ws: WebSocket) {
@@ -393,7 +393,7 @@ class WebSocketApp {
                 if opcode == 1 {
                     self.on_message(self.ws, self.ws.recv_text());
                 } else if opcode == 2 {
-                    var data: List<int> = self.ws.recv_bytes();
+                    var data: list<int> = self.ws.recv_bytes();
                     self.on_binary(self.ws, data);
                     self.on_message(self.ws, bytes_to_str(data));
                 } else if opcode == 10 {
@@ -419,7 +419,7 @@ class WebSocketApp {
         return self.ws.send_text(text);
     }
 
-    fn send_binary(self, data: List<int>) -> bool {
+    fn send_binary(self, data: list<int>) -> bool {
         return self.ws.send_binary(data);
     }
 
@@ -502,7 +502,7 @@ class WebSocketServerApp(WebSocketServer) {
     fn on_message(self, conn: WebSocket, message: str) {
     }
 
-    fn on_binary(self, conn: WebSocket, data: List<int>) {
+    fn on_binary(self, conn: WebSocket, data: list<int>) {
     }
 
     fn on_error(self, conn: WebSocket, error: str) {
@@ -525,7 +525,7 @@ class WebSocketServerApp(WebSocketServer) {
                 if opcode == 1 {
                     self.on_message(conn, conn.recv_text());
                 } else if opcode == 2 {
-                    var data: List<int> = conn.recv_bytes();
+                    var data: list<int> = conn.recv_bytes();
                     self.on_binary(conn, data);
                     self.on_message(conn, bytes_to_str(data));
                 } else if opcode == 8 {

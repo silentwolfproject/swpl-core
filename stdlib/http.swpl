@@ -4,26 +4,26 @@
 # requested) with fallback, selected by `http_version`:
 # 0 = auto (HTTP/2, then HTTP/1.1), 1 = HTTP/1.1, 2 = HTTP/2,
 # 3 = HTTP/3 (fallback to HTTP/2 / HTTP/1.1).
-fn request(method: str, url: str, body: List<int>, timeout_ms: int, ca_file: str) -> List<int> {
+fn request(method: str, url: str, body: list<int>, timeout_ms: int, ca_file: str) -> list<int> {
     return http_request_bytes(method, url, body, timeout_ms, ca_file);
 }
 
-fn get(url: str, timeout_ms: int, ca_file: str) -> List<int> {
+fn get(url: str, timeout_ms: int, ca_file: str) -> list<int> {
     return request("GET", url, [], timeout_ms, ca_file);
 }
 
-fn post(url: str, body: List<int>, timeout_ms: int, ca_file: str) -> List<int> {
+fn post(url: str, body: list<int>, timeout_ms: int, ca_file: str) -> list<int> {
     return request("POST", url, body, timeout_ms, ca_file);
 }
 
-fn request_hv(method: str, url: str, body: List<int>, timeout_ms: int, ca_file: str, headers: str, http_version: int) -> List<int> {
+fn request_hv(method: str, url: str, body: list<int>, timeout_ms: int, ca_file: str, headers: str, http_version: int) -> list<int> {
     return http_request_bytes_hv(method, url, body, timeout_ms, ca_file, headers, http_version);
 }
 
-fn get_hv(url: str, timeout_ms: int, ca_file: str, http_version: int) -> List<int> {
+fn get_hv(url: str, timeout_ms: int, ca_file: str, http_version: int) -> list<int> {
     return request_hv("GET", url, [], timeout_ms, ca_file, "", http_version);
 }
 
-fn post_hv(url: str, body: List<int>, timeout_ms: int, ca_file: str, headers: str, http_version: int) -> List<int> {
+fn post_hv(url: str, body: list<int>, timeout_ms: int, ca_file: str, headers: str, http_version: int) -> list<int> {
     return request_hv("POST", url, body, timeout_ms, ca_file, headers, http_version);
 }

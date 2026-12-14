@@ -43,6 +43,7 @@ from fcntl import flock
 from token import NAME
 from stat import S_IFREG
 from errno import EINVAL
+from tempfile import mkdtemp
 
 fn _absf(x: float) -> float {
     if x < 0.0 { return -x; }
@@ -54,34 +55,35 @@ fn _close(x: float, y: float) -> bool {
 }
 
 fn main() {
+    var TD: str = mkdtemp("swplprobe") + "/";
     assert(b2a_hex([255, 16]) == "ff10");
-    var hv: List<int> = a2b_hex("FF10");
+    var hv: list<int> = a2b_hex("FF10");
     assert(hv[0] == 255 and hv[1] == 16);
     assert(b2a_base64([104, 105], false) == "aGk=");
-    var dv: List<int> = a2b_base64("aGk=");
+    var dv: list<int> = a2b_base64("aGk=");
     assert(len(dv) == 2 and dv[0] == 104);
     assert(crc32([49, 50, 51]) == 2286445522);
     assert(crc_hqx([49, 50, 51], 0) == 38738);
     var uu: str = b2a_uu([104, 105]);
-    var ub: List<int> = a2b_uu(uu);
+    var ub: list<int> = a2b_uu(uu);
     assert(ub[0] == 104 and ub[1] == 105);
 
-    var packed: List<int> = compress([104, 105, 0, 255]);
-    var back: List<int> = decompress(packed);
+    var packed: list<int> = compress([104, 105, 0, 255]);
+    var back: list<int> = decompress(packed);
     assert(len(back) == 4 and back[3] == 255);
-    assert(write_gzip("/tmp/opencode/probe.gz", [65, 66]));
-    var rb: List<int> = read_gzip("/tmp/opencode/probe.gz");
+    assert(write_gzip(TD + "probe.gz", [65, 66]));
+    var rb: list<int> = read_gzip(TD + "probe.gz");
     assert(rb[0] == 65 and rb[1] == 66);
-    var gf: GzipFile = GzipFile("/tmp/opencode/probe2.gz");
+    var gf: GzipFile = GzipFile(TD + "probe2.gz");
     gf.write([67]);
     assert(gf.close());
     assert(gf.read()[0] == 67);
 
     var sm: SequenceMatcher = SequenceMatcher(["a", "b", "c"], ["a", "x", "c"]);
     assert(_close(sm.ratio(), 0.6666667));
-    var cm: List<str> = get_close_matches("appele", ["apple", "banana"], 3, 0.6);
+    var cm: list<str> = get_close_matches("appele", ["apple", "banana"], 3, 0.6);
     assert(len(cm) == 1 and cm[0] == "apple");
-    var ud: List<str> = unified_diff(["one", "two"], ["one", "2"]);
+    var ud: list<str> = unified_diff(["one", "two"], ["one", "2"]);
     assert(ud[2][0] == "@");
     assert(ratio(["a"], ["a"]) == 1.0);
 
@@ -91,11 +93,11 @@ fn main() {
     assert(cp.getboolean("server", "debug"));
     assert(cp.get("server", "missing", "fb") == "fb");
 
-    var doc: Map<str, any> = loads("title = \"demo\"\ncount = 42\nok = true\n[owner]\nname = 'Ada'\n");
+    var doc: dict<str, any> = loads("title = \"demo\"\ncount = 42\nok = true\n[owner]\nname = 'Ada'\n");
     assert(doc["title"] == "demo");
     assert(doc["count"] == 42);
     assert(doc["ok"] == true);
-    var owner: Map<str, any> = doc["owner"];
+    var owner: dict<str, any> = doc["owner"];
     assert(owner["name"] == "Ada");
 
     assert(escape("<a & 'b'>") == "&lt;a &amp; &#x27;b&#x27;&gt;");
@@ -104,22 +106,22 @@ fn main() {
     var ap: ArgumentParser = ArgumentParser("demo");
     ap.add_argument("--port", "int", "80");
     ap.add_argument("--name", "str", "", true);
-    var av: Map<str, str> = ap.parse_args(["--port=8080", "--name", "svc", "pos1"]);
+    var av: dict<str, str> = ap.parse_args(["--port=8080", "--name", "svc", "pos1"]);
     assert(ap.get_int(av, "port") == 8080);
     assert(av["name"] == "svc");
     assert(av["_positional"] == "pos1");
 
-    assert(file_write_bytes("/tmp/opencode/sh_src.txt", [65, 66]));
-    assert(copy("/tmp/opencode/sh_src.txt", "/tmp/opencode/sh_dst.txt"));
+    assert(file_write_bytes(TD + "sh_src.txt", [65, 66]));
+    assert(copy(TD + "sh_src.txt", TD + "sh_dst.txt"));
     assert(len(which("ls")) >= 2);
-    var du: List<int> = disk_usage("/tmp/opencode/sh_dst.txt");
+    var du: list<int> = disk_usage(TD + "sh_dst.txt");
     assert(du[0] == 2);
 
-    var enc: List<int> = encode("hello", "utf-8");
+    var enc: list<int> = encode("hello", "utf-8");
     assert(decode(enc, "utf-8") == "hello");
     assert(rot13("Uryyb") == "Hello");
     assert(lookup("UTF_8") == "utf-8");
-    var hx: List<int> = encode("hi", "hex");
+    var hx: list<int> = encode("hi", "hex");
     assert(decode(hx, "hex") == "hi");
 
     var cx: Complex = Complex(3.0, 4.0);
@@ -132,11 +134,11 @@ fn main() {
     assert(ri >= 1 and ri <= 100);
     var rr: int = randrange(5, 10);
     assert(rr >= 5 and rr < 10);
-    var chs: List<int> = choices([1, 2, 3], 5);
+    var chs: list<int> = choices([1, 2, 3], 5);
     assert(len(chs) == 5);
-    var smp: List<int> = sample([10, 20, 30, 40], 2);
+    var smp: list<int> = sample([10, 20, 30, 40], 2);
     assert(len(smp) == 2);
-    var sh: List<int> = [1, 2, 3, 4];
+    var sh: list<int> = [1, 2, 3, 4];
     shuffle(sh);
     assert(len(sh) == 4);
     var uni: float = uniform(2.0, 3.0);
@@ -160,11 +162,11 @@ fn main() {
     assert(sr.getrandbits(16) >= 0);
 
     assert(search("abc", "ABC", IGNORECASE));
-    var fa: List<str> = findall("a.", "banana");
+    var fa: list<str> = findall("a.", "banana");
     assert(len(fa) == 2);
-    var fi: List<str> = finditer("a.", "banana");
+    var fi: list<str> = finditer("a.", "banana");
     assert(len(fi) == 2);
-    var sn: List<str> = subn("a", "o", "banana");
+    var sn: list<str> = subn("a", "o", "banana");
     assert(sn[0] == "bonono" and sn[1] == "3");
     assert(purge());
     var pat = compile("a+");
@@ -182,9 +184,9 @@ fn main() {
     assert(_close(dist([0.0, 0.0], [3.0, 4.0]), 5.0));
     assert(isclose(1.0, 1.0));
     assert(trunc(-2.7) == -2);
-    var mf: List<float> = modf(3.25);
+    var mf: list<float> = modf(3.25);
     assert(_close(mf[0], 0.25) and _close(mf[1], 3.0));
-    var fx: List<float> = frexp(8.0);
+    var fx: list<float> = frexp(8.0);
     assert(_close(fx[0], 0.5) and _close(fx[1], 4.0));
     assert(nextafter(1.0, 2.0) > 1.0);
     assert(ulp(1.0) > 0.0);
@@ -207,13 +209,13 @@ fn main() {
     assert(_close(median_low([1.0, 2.0, 3.0, 4.0]), 2.0));
     assert(_close(median_high([1.0, 2.0, 3.0, 4.0]), 3.0));
     assert(_close(mode([1.0, 2.0, 2.0]), 2.0));
-    var mm: List<float> = multimode([1.0, 2.0, 2.0, 3.0, 3.0]);
+    var mm: list<float> = multimode([1.0, 2.0, 2.0, 3.0, 3.0]);
     assert(len(mm) == 2);
-    var qs: List<float> = quantiles([1.0, 2.0, 3.0, 4.0], 4);
+    var qs: list<float> = quantiles([1.0, 2.0, 3.0, 4.0], 4);
     assert(len(qs) == 3);
     assert(_close(covariance([1.0, 2.0, 3.0], [2.0, 4.0, 6.0]), 2.0));
     assert(_close(correlation([1.0, 2.0, 3.0], [2.0, 4.0, 6.0]), 1.0));
-    var lr: List<float> = linear_regression([1.0, 2.0, 3.0], [2.0, 4.0, 6.0]);
+    var lr: list<float> = linear_regression([1.0, 2.0, 3.0], [2.0, 4.0, 6.0]);
     assert(_close(lr[0], 2.0) and _close(lr[1], 0.0));
     var nd: NormalDist = NormalDist(0.0, 1.0);
     assert(_close(nd.cdf(0.0), 0.5));
@@ -223,7 +225,7 @@ fn main() {
     var frac: Fraction = Fraction(6, 8);
     assert(frac.numerator == 3 and frac.denominator == 4);
 
-    var tm: Map<str, str> = {"name": "SWPL", "x": "42"};
+    var tm: dict<str, str> = {"name": "SWPL", "x": "42"};
     var tmpl: Template = Template("hi $name ${x} $$");
     assert(tmpl.substitute(tm) == "hi SWPL 42 $");
     var fmt: Formatter = Formatter();
@@ -237,30 +239,30 @@ fn main() {
     assert(url2pathname("a%20b/c") == "a b\\c");
     assert(commonprefix(["flower", "flow", "flight"]) == "fl");
     assert(normpath("/a/b/../c") == "/a/c");
-    var se: List<str> = splitext("/a/b.txt");
+    var se: list<str> = splitext("/a/b.txt");
     assert(se[0] == "/a/b" and se[1] == ".txt");
     assert(basename("/a/b.txt") == "b.txt");
-    var go: List<str> = getopt(["-a", "--opt=1", "file"], "a", ["opt="]);
+    var go: list<str> = getopt(["-a", "--opt=1", "file"], "a", ["opt="]);
     assert(go[0] == "-a" and go[2] == "--opt" and go[3] == "1" and go[5] == "file");
     assert(decode_str(encode_str("a=b c")) == "a=b c");
     var sorter: TopologicalSorter = TopologicalSorter();
     sorter.add("a", []);
     sorter.add("b", ["a"]);
-    var order: List<str> = sorter.static_order();
+    var order: list<str> = sorter.static_order();
     assert(order[0] == "a" and order[1] == "b");
-    write_text("/tmp/opencode/lc_probe.txt", "one\ntwo\n");
-    assert(getline("/tmp/opencode/lc_probe.txt", 2) == "two\n");
-    assert(cmp("/tmp/opencode/lc_probe.txt", "/tmp/opencode/lc_probe.txt", false));
-    var polar_pair: List<float> = polar([3.0, 4.0]);
+    write_text(TD + "lc_probe.txt", "one\ntwo\n");
+    assert(getline(TD + "lc_probe.txt", 2) == "two\n");
+    assert(cmp(TD + "lc_probe.txt", TD + "lc_probe.txt", false));
+    var polar_pair: list<float> = polar([3.0, 4.0]);
     assert(_close(polar_pair[0], 5.0));
-    var rect_pair: List<float> = rect(2.0, 0.0);
+    var rect_pair: list<float> = rect(2.0, 0.0);
     assert(_close(rect_pair[0], 2.0) and _close(rect_pair[1], 0.0));
-    assert(write_wave("/tmp/opencode/probe.wav", 1, 2, 44100, [1, 0, 2, 0]));
-    var wi: List<int> = read_wave("/tmp/opencode/probe.wav");
+    assert(write_wave(TD + "probe.wav", 1, 2, 44100, [1, 0, 2, 0]));
+    var wi: list<int> = read_wave(TD + "probe.wav");
     assert(wi[0] == 1 and wi[1] == 2 and wi[2] == 44100 and wi[3] == 2);
-    assert(len(get_frames("/tmp/opencode/probe.wav")) == 4);
+    assert(len(get_frames(TD + "probe.wav")) == 4);
     var nr = parse_netrc_text("machine example.com login alice password secret\n");
-    var auth: List<str> = nr.authenticators("example.com");
+    var auth: list<str> = nr.authenticators("example.com");
     assert(auth[0] == "alice" and auth[1] == "secret");
     var rp: Repr = Repr(6, 4, 5, 40, 30, 30);
     assert(rp.repr("hello") == "'hello'");
@@ -277,7 +279,7 @@ fn main() {
     stack.callback("x");
     assert(stack.count() == 1 and stack.close() and stack.count() == 0);
     assert(suppress("ValueError") == false);
-    var raw: List<int> = cfmakeraw([258, 1, 304, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    var raw: list<int> = cfmakeraw([258, 1, 304, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     assert((raw[0] & 256) == 0);
     assert(SIGTERM == 15 and signal(15, 0) == 0);
     assert(LOG_MASK(0) == 1);

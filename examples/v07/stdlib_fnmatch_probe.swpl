@@ -5,7 +5,7 @@
 # forms (no (?s:...) wrapper / \z anchor), per the module header.
 from fnmatch import fnmatchcase, fnmatch, filter_names, translate
 
-fn list_str_eq(a: List<str>, b: List<str>) -> bool {
+fn list_str_eq(a: list<str>, b: list<str>) -> bool {
     if len(a) != len(b) {
         return false;
     }

@@ -2,11 +2,11 @@
 # Documented divergences: dispatch entries are name strings (SWPL has no
 # first-class callables), so `pickle(type_name, fn_name)` records the
 # handler by name; extension codes are stored as decimal strings in a
-# Map<str,str> and converted on lookup. No binary pickle protocol here.
+# dict<str,str> and converted on lookup. No binary pickle protocol here.
 
-var dispatch_table: Map<str, str> = {};
-var extension_registry: Map<str, str> = {};
-var _extension_cache: Map<str, str> = {};
+var dispatch_table: dict<str, str> = {};
+var extension_registry: dict<str, str> = {};
+var _extension_cache: dict<str, str> = {};
 
 fn register_dispatch(type_name: str, fn_name: str) -> bool {
     dispatch_table[type_name] = fn_name;

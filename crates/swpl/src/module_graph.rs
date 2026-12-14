@@ -94,6 +94,28 @@ fn build_namespace_map(
     map
 }
 
+/// Register qualified type spellings (`mod.Class`) for one importing module:
+/// dotted prefix + exported class name -> flat (possibly collision-renamed)
+/// class symbol. Applied per module (like `module_refs`) so two modules may
+/// import different classes under the same qualified spelling.
+fn register_qualified_type_refs(
+    refs: &mut HashMap<PathBuf, HashMap<String, String>>,
+    module_path: &Path,
+    prefix: &str,
+    exports: &HashMap<String, Export>,
+    namespace_map: &HashMap<String, String>,
+) {
+    for (export_name, export) in exports {
+        if export.kind == "class" {
+            if let Some(flat) = namespace_map.get(export_name) {
+                refs.entry(module_path.to_path_buf())
+                    .or_default()
+                    .insert(format!("{prefix}.{export_name}"), flat.clone());
+            }
+        }
+    }
+}
+
 fn rename_help(name: &str, second_path: &Path) -> String {
     let stem = second_path
         .file_stem()
@@ -205,11 +227,44 @@ impl ModuleGraph {
                 }
             }
         }
-        // List and Map are compiler-provided generic types, not source-level
-        // declarations. Export them from the standard collections module so
-        // `from collections import List as ArrayList` is a valid type import.
+        // Builtin names are reserved for user code. Calls are dispatched
+        // to the builtin intrinsic by name, so a user function called
+        // `len`/`print`/`abs`/... would be silently ignored (or, worse,
+        // check would pass against the user signature while run called
+        // the builtin). Reject the definition instead, in check, build
+        // and run alike, with a rename hint. Stdlib implementation
+        // modules are exempt: they legitimately provide builtin-named
+        // wrappers (`math.abs`, `fileinput.input`, ...). Methods are
+        // unaffected; this only covers top-level functions.
+        if !self.resolver.is_stdlib_path(&canonical) {
+            for item in &ast.items {
+                if let Item::Function(f) = item {
+                    if crate::stdlib::is_builtin(&f.name) {
+                        let mut diag = Diagnostic::error(format!(
+                            "cannot redefine builtin function '{}'",
+                            f.name
+                        ))
+                        .with_file(source_name.clone())
+                        .with_help(format!(
+                            "'{}' is a reserved builtin name; rename this function (e.g. '{}_custom') — the builtin cannot be shadowed",
+                            f.name, f.name
+                        ));
+                        crate::diagnostic::locate_in_sources(
+                            &mut diag,
+                            &[(source_name.clone(), source.clone())],
+                        );
+                        return Err(vec![diag]);
+                    }
+                }
+            }
+        }
+        // List/Map (and their lowercase `list`/`dict` aliases) are
+        // compiler-provided generic types, not source-level declarations.
+        // Export them from the standard collections module so
+        // `from collections import List as ArrayList` and
+        // `from collections import dict as D` are valid type imports.
         if canonical.file_stem().and_then(|s| s.to_str()) == Some("collections") {
-            for name in ["List", "Map"] {
+            for name in ["List", "Map", "list", "dict", "map"] {
                 exports.entry(name.to_string()).or_insert_with(|| Export {
                     name: name.to_string(),
                     kind: "builtin_type",
@@ -377,6 +432,9 @@ impl ModuleGraph {
         // Seeded with own definitions that were renamed due to a collision;
         // augmented with flat-import bindings below.
         let mut module_refs: HashMap<PathBuf, HashMap<String, String>> = HashMap::new();
+        // Per-module qualified type spellings (`mod.Class`) -> flat class
+        // symbol, rewritten into TypeExpr names before semantic analysis.
+        let mut qualified_type_refs: HashMap<PathBuf, HashMap<String, String>> = HashMap::new();
 
         // --- Collision pre-pass -------------------------------------------
         // Top-level names defined by more than one module would collide in
@@ -487,6 +545,13 @@ impl ModuleGraph {
                                 &dep_path,
                                 &rename_maps,
                             );
+                            register_qualified_type_refs(
+                                &mut qualified_type_refs,
+                                &path,
+                                &alias_key,
+                                &dep.exports,
+                                &exports_map,
+                            );
                             match namespace_aliases.get(&alias_key) {
                                 Some(existing) if *existing == exports_map => {}
                                 Some(_) => {
@@ -556,6 +621,20 @@ impl ModuleGraph {
                                     &sub_path,
                                     &rename_maps,
                                 );
+                                register_qualified_type_refs(
+                                    &mut qualified_type_refs,
+                                    &path,
+                                    &alias_name,
+                                    &sub.exports,
+                                    &sub_exports,
+                                );
+                                register_qualified_type_refs(
+                                    &mut qualified_type_refs,
+                                    &path,
+                                    &sub_parts.join("."),
+                                    &sub.exports,
+                                    &sub_exports,
+                                );
                                 match namespace_aliases.get(&alias_name) {
                                     Some(existing) if *existing == sub_exports => {}
                                     Some(_) => {
@@ -612,7 +691,10 @@ impl ModuleGraph {
                                 let is_builtin_type = dep.exports.get(original).map(|e| e.kind)
                                     == Some("builtin_type")
                                     || (parts.last().map(String::as_str) == Some("collections")
-                                        && matches!(original.as_str(), "List" | "Map"));
+                                        && matches!(
+                                            original.as_str(),
+                                            "List" | "Map" | "list" | "dict" | "map"
+                                        ));
                                 if is_builtin_type {
                                     if local != original {
                                         match type_aliases.get(local) {
@@ -777,6 +859,7 @@ impl ModuleGraph {
                                                 ))),
                                                 args,
                                                 kwargs: Vec::new(),
+                                                type_args: Vec::new(),
                                             };
                                             // An async alias must await the origin:
                                             // returning the raw call would hand the
@@ -927,6 +1010,13 @@ impl ModuleGraph {
                                             &self.resolver,
                                             &sub_path,
                                             &rename_maps,
+                                        );
+                                        register_qualified_type_refs(
+                                            &mut qualified_type_refs,
+                                            &path,
+                                            local,
+                                            &sub.exports,
+                                            &sub_exports,
                                         );
                                         if let Some(existing) = namespace_aliases.get(local) {
                                             if *existing != sub_exports {
@@ -1188,6 +1278,11 @@ impl ModuleGraph {
                 if !map.is_empty() {
                     rewrite_ref_extras_item(item, map);
                     rewrite_global_alias_item(item, map);
+                    rewrite_type_alias_item(item, map);
+                }
+            }
+            if let Some(map) = qualified_type_refs.get(origin_path) {
+                if !map.is_empty() {
                     rewrite_type_alias_item(item, map);
                 }
             }
@@ -1454,7 +1549,7 @@ fn rewrite_namespace_expr(e: &mut Expr, aliases: &HashMap<String, HashMap<String
             }
             rewrite_namespace_expr(object, aliases);
         }
-        Expr::List(xs) => {
+        Expr::List(xs) | Expr::Tuple(xs) => {
             for x in xs {
                 rewrite_namespace_expr(x, aliases);
             }
@@ -1483,6 +1578,7 @@ fn rewrite_namespace_expr(e: &mut Expr, aliases: &HashMap<String, HashMap<String
             callee,
             args,
             kwargs,
+            type_args: _,
         } => {
             rewrite_namespace_expr(callee, aliases);
             for a in args {
@@ -1505,6 +1601,11 @@ fn rewrite_namespace_expr(e: &mut Expr, aliases: &HashMap<String, HashMap<String
             rewrite_namespace_expr(then_expr, aliases);
             rewrite_namespace_expr(condition, aliases);
             rewrite_namespace_expr(else_expr, aliases);
+        }
+        Expr::ChainCompare { operands, .. } => {
+            for op in operands {
+                rewrite_namespace_expr(op, aliases);
+            }
         }
         Expr::Literal(_) | Expr::Name(_) => {}
     }
@@ -1581,7 +1682,7 @@ fn rewrite_global_alias_expr(expr: &mut Expr, aliases: &HashMap<String, String>)
                 *name = original.clone();
             }
         }
-        Expr::List(items) => {
+        Expr::List(items) | Expr::Tuple(items) => {
             for item in items {
                 rewrite_global_alias_expr(item, aliases);
             }
@@ -1604,6 +1705,7 @@ fn rewrite_global_alias_expr(expr: &mut Expr, aliases: &HashMap<String, String>)
         Expr::Call {
             callee,
             args,
+            type_args: _,
             kwargs,
         } => {
             rewrite_global_alias_expr(callee, aliases);
@@ -1632,6 +1734,11 @@ fn rewrite_global_alias_expr(expr: &mut Expr, aliases: &HashMap<String, String>)
             rewrite_global_alias_expr(then_expr, aliases);
             rewrite_global_alias_expr(condition, aliases);
             rewrite_global_alias_expr(else_expr, aliases);
+        }
+        Expr::ChainCompare { operands, .. } => {
+            for op in operands {
+                rewrite_global_alias_expr(op, aliases);
+            }
         }
         Expr::Literal(_) => {}
     }
@@ -1881,6 +1988,44 @@ mod native_link_tests {
             .unwrap();
         assert!(
             matches!(consume.params[0].ty.as_ref(), Some(TypeExpr::Generic(name, _)) if name == "List")
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn imports_lowercase_collection_types_and_bracket_generics() {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root =
+            std::env::temp_dir().join(format!("swpl-lower-types-{}-{nonce}", std::process::id()));
+        std::fs::create_dir_all(root.join("stdlib")).unwrap();
+        std::fs::write(
+            root.join("stdlib/collections.swpl"),
+            "fn list_length<T>(values: List<T>) -> int { return len(values); }",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("main.swpl"),
+            "from collections import list as L\nfrom collections import dict as D\nfn consume(values: L[int], labels: D[str, int]) -> int { return len(values) + len(labels); }\nfn main() { let values: L[int] = [1, 2, 3]; let labels: D[str, int] = {\"a\": 1}; print(consume(values, labels)); }",
+        )
+        .unwrap();
+        let mut graph = ModuleGraph::new(&root, root.join("stdlib"));
+        let linked = graph.flatten_root(&root.join("main.swpl")).unwrap();
+        let consume = linked
+            .items
+            .iter()
+            .find_map(|item| match item {
+                Item::Function(f) if f.name == "consume" => Some(f),
+                _ => None,
+            })
+            .unwrap();
+        assert!(
+            matches!(consume.params[0].ty.as_ref(), Some(TypeExpr::Generic(name, _)) if name == "list")
+        );
+        assert!(
+            matches!(consume.params[1].ty.as_ref(), Some(TypeExpr::Generic(name, _)) if name == "dict")
         );
         std::fs::remove_dir_all(root).unwrap();
     }

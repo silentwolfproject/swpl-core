@@ -65,4 +65,4 @@ class Handlers {
 fn signal(signum: int, handler: int = 0) -> int { return 0; }
 fn getsignal(signum: int) -> int { return 0; }
 fn alarm(seconds: int) -> int { return 0; }
-fn valid_signals() -> List<int> { return []; }
+fn valid_signals() -> list<int> { return []; }

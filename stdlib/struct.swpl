@@ -1,16 +1,16 @@
 # Binary packing, modeled on Python's `struct` module, implemented
-# entirely in SWPL source. Python `bytes` is SWPL `List<int>` 0..255.
+# entirely in SWPL source. Python `bytes` is SWPL `list<int>` 0..255.
 #
 # Adaptation rules (SWPL has no variadic functions and no tuples):
 # - `struct_pack_ints(fmt, values)` packs the integer codes
-#   b B h H i I q Q from a List<int> (bools are not ints here).
-# - `struct_pack_floats(fmt, values)` packs f d from a List<float>.
+#   b B h H i I q Q from a list<int> (bools are not ints here).
+# - `struct_pack_floats(fmt, values)` packs f d from a list<float>.
 # - `struct_pack_str(fmt, text)` packs `s` codes (and `x` pads) from
 #   one str, UTF-8/ASCII bytes, NUL-padded or truncated to the field
 #   width, exactly like CPython for 1 field; if the format repeats an
 #   `s` code the same text is reused for each field (documented).
 # - `struct_unpack_ints` / `struct_unpack_floats` mirror that split.
-# Python tuple returns become List<T> in the obvious order.
+# Python tuple returns become list<T> in the obvious order.
 # - `x` pad bytes consume no value and pack as zero bytes.
 #
 # Divergences from CPython, deliberately:
@@ -105,7 +105,7 @@ fn _struct_code_size(code: str) -> int {
     return 0;
 }
 
-fn _struct_validate_bytes(data: List<int>) {
+fn _struct_validate_bytes(data: list<int>) {
     var i: int = 0;
     while i < len(data) {
         if data[i] < 0 || data[i] > 255 {
@@ -191,7 +191,7 @@ fn _struct_check_int_range(code: str, value: int) {
     }
 }
 
-fn _struct_append_int(out: List<int>, code: str, value: int, big: bool) {
+fn _struct_append_int(out: list<int>, code: str, value: int, big: bool) {
     _struct_check_int_range(code, value);
     var size: int = _struct_int_size(code);
     var idx: int = 0;
@@ -205,7 +205,7 @@ fn _struct_append_int(out: List<int>, code: str, value: int, big: bool) {
     }
 }
 
-fn _struct_read_int(data: List<int>, pos: int, code: str, big: bool) -> int {
+fn _struct_read_int(data: list<int>, pos: int, code: str, big: bool) -> int {
     var size: int = _struct_int_size(code);
     var signed: bool = code == "b" || code == "h" || code == "i" || code == "q";
     var result: int = 0;
@@ -230,8 +230,8 @@ fn _struct_read_int(data: List<int>, pos: int, code: str, big: bool) -> int {
 
 # --- float encode/decode (pure arithmetic IEEE-754) -------------------
 
-fn _struct_encode_f64_be(x: float) -> List<int> {
-    var out: List<int> = [];
+fn _struct_encode_f64_be(x: float) -> list<int> {
+    var out: list<int> = [];
     if _struct_is_nan(x) {
         list_append(out, 127);
         list_append(out, 248);
@@ -300,8 +300,8 @@ fn _struct_encode_f64_be(x: float) -> List<int> {
     return out;
 }
 
-fn _struct_encode_f32_be(x: float) -> List<int> {
-    var out: List<int> = [];
+fn _struct_encode_f32_be(x: float) -> list<int> {
+    var out: list<int> = [];
     if _struct_is_nan(x) {
         list_append(out, 127);
         list_append(out, 192);
@@ -366,7 +366,7 @@ fn _struct_encode_f32_be(x: float) -> List<int> {
     return out;
 }
 
-fn _struct_append_float_be(out: List<int>, be: List<int>, big: bool) {
+fn _struct_append_float_be(out: list<int>, be: list<int>, big: bool) {
     var n: int = len(be);
     var idx: int = 0;
     while idx < n {
@@ -379,8 +379,8 @@ fn _struct_append_float_be(out: List<int>, be: List<int>, big: bool) {
     }
 }
 
-fn _struct_decode_f64(data: List<int>, pos: int, big: bool) -> float {
-    var be: List<int> = [];
+fn _struct_decode_f64(data: list<int>, pos: int, big: bool) -> float {
+    var be: list<int> = [];
     var idx: int = 0;
     while idx < 8 {
         var src: int = pos + idx;
@@ -425,8 +425,8 @@ fn _struct_decode_f64(data: List<int>, pos: int, big: bool) -> float {
     return value;
 }
 
-fn _struct_decode_f32(data: List<int>, pos: int, big: bool) -> float {
-    var be: List<int> = [];
+fn _struct_decode_f32(data: list<int>, pos: int, big: bool) -> float {
+    var be: list<int> = [];
     var idx: int = 0;
     while idx < 4 {
         var src: int = pos + idx;
@@ -560,13 +560,13 @@ fn _struct_expected_count(fmt: str, want_ints: bool, want_floats: bool, want_str
 
 # --- pack entry points ------------------------------------------------
 
-fn struct_pack_ints(fmt: str, values: List<int>) -> List<int> {
+fn struct_pack_ints(fmt: str, values: list<int>) -> list<int> {
     var expected: int = _struct_expected_count(fmt, true, false, false);
     if len(values) != expected {
         raise ValueError("pack expected " + int_to_str(expected) + " items for packing (got " + int_to_str(len(values)) + ")");
     }
     var big: bool = _struct_big_endian(fmt);
-    var out: List<int> = [];
+    var out: list<int> = [];
     var value_idx: int = 0;
     var i: int = _struct_start_index(fmt);
     while i < len(fmt) {
@@ -601,13 +601,13 @@ fn struct_pack_ints(fmt: str, values: List<int>) -> List<int> {
     return out;
 }
 
-fn struct_pack_floats(fmt: str, values: List<float>) -> List<int> {
+fn struct_pack_floats(fmt: str, values: list<float>) -> list<int> {
     var expected: int = _struct_expected_count(fmt, false, true, false);
     if len(values) != expected {
         raise ValueError("pack expected " + int_to_str(expected) + " items for packing (got " + int_to_str(len(values)) + ")");
     }
     var big: bool = _struct_big_endian(fmt);
-    var out: List<int> = [];
+    var out: list<int> = [];
     var value_idx: int = 0;
     var i: int = _struct_start_index(fmt);
     while i < len(fmt) {
@@ -646,10 +646,10 @@ fn struct_pack_floats(fmt: str, values: List<float>) -> List<int> {
     return out;
 }
 
-fn struct_pack_str(fmt: str, text: str) -> List<int> {
+fn struct_pack_str(fmt: str, text: str) -> list<int> {
     var expected: int = _struct_expected_count(fmt, false, false, true);
-    var raw: List<int> = str_to_bytes(text);
-    var out: List<int> = [];
+    var raw: list<int> = str_to_bytes(text);
+    var out: list<int> = [];
     var i: int = _struct_start_index(fmt);
     while i < len(fmt) {
         var count: int = 0;
@@ -688,7 +688,7 @@ fn struct_pack_str(fmt: str, text: str) -> List<int> {
 
 # --- unpack entry points ----------------------------------------------
 
-fn struct_unpack_ints(fmt: str, data: List<int>) -> List<int> {
+fn struct_unpack_ints(fmt: str, data: list<int>) -> list<int> {
     var expected: int = _struct_expected_count(fmt, true, false, false);
     _struct_validate_bytes(data);
     var size: int = struct_calcsize(fmt);
@@ -696,7 +696,7 @@ fn struct_unpack_ints(fmt: str, data: List<int>) -> List<int> {
         raise ValueError("unpack requires a buffer of " + int_to_str(size) + " bytes");
     }
     var big: bool = _struct_big_endian(fmt);
-    var out: List<int> = [];
+    var out: list<int> = [];
     var pos: int = 0;
     var i: int = _struct_start_index(fmt);
     while i < len(fmt) {
@@ -727,7 +727,7 @@ fn struct_unpack_ints(fmt: str, data: List<int>) -> List<int> {
     return out;
 }
 
-fn struct_unpack_floats(fmt: str, data: List<int>) -> List<float> {
+fn struct_unpack_floats(fmt: str, data: list<int>) -> list<float> {
     var expected: int = _struct_expected_count(fmt, false, true, false);
     _struct_validate_bytes(data);
     var size: int = struct_calcsize(fmt);
@@ -735,7 +735,7 @@ fn struct_unpack_floats(fmt: str, data: List<int>) -> List<float> {
         raise ValueError("unpack requires a buffer of " + int_to_str(size) + " bytes");
     }
     var big: bool = _struct_big_endian(fmt);
-    var out: List<float> = [];
+    var out: list<float> = [];
     var pos: int = 0;
     var i: int = _struct_start_index(fmt);
     while i < len(fmt) {
@@ -773,34 +773,34 @@ fn struct_unpack_floats(fmt: str, data: List<int>) -> List<float> {
 
 # --- CPython-exact primary names (typed struct_* forms kept) ---
 fn calcsize(fmt: str) -> int { return struct_calcsize(fmt); }
-fn pack(fmt: str, values: List<int>) -> List<int> { return struct_pack_ints(fmt, values); }
-fn unpack(fmt: str, data: List<int>) -> List<int> { return struct_unpack_ints(fmt, data); }
-fn pack_floats(fmt: str, values: List<float>) -> List<int> { return struct_pack_floats(fmt, values); }
-fn unpack_floats(fmt: str, data: List<int>) -> List<float> { return struct_unpack_floats(fmt, data); }
-fn pack_str(fmt: str, text: str) -> List<int> { return struct_pack_str(fmt, text); }
-fn unpack_from(fmt: str, data: List<int>, offset: int = 0) -> List<int> {
-    var sub: List<int> = [];
+fn pack(fmt: str, values: list<int>) -> list<int> { return struct_pack_ints(fmt, values); }
+fn unpack(fmt: str, data: list<int>) -> list<int> { return struct_unpack_ints(fmt, data); }
+fn pack_floats(fmt: str, values: list<float>) -> list<int> { return struct_pack_floats(fmt, values); }
+fn unpack_floats(fmt: str, data: list<int>) -> list<float> { return struct_unpack_floats(fmt, data); }
+fn pack_str(fmt: str, text: str) -> list<int> { return struct_pack_str(fmt, text); }
+fn unpack_from(fmt: str, data: list<int>, offset: int = 0) -> list<int> {
+    var sub: list<int> = [];
     var i: int = offset;
     while i < len(data) { list_append(sub, data[i]); i += 1; }
     return struct_unpack_ints(fmt, sub);
 }
-fn pack_into(fmt: str, buf: List<int>, offset: int, values: List<int>) -> bool {
-    var packed: List<int> = struct_pack_ints(fmt, values);
+fn pack_into(fmt: str, buf: list<int>, offset: int, values: list<int>) -> bool {
+    var packed: list<int> = struct_pack_ints(fmt, values);
     var i: int = 0;
     while i < len(packed) { buf[offset + i] = packed[i]; i += 1; }
     return true;
 }
-fn iter_unpack(fmt: str, data: List<int>) -> List<int> {
+fn iter_unpack(fmt: str, data: list<int>) -> list<int> {
     var size: int = struct_calcsize(fmt);
     if size <= 0 { raise ValueError("iter_unpack requires a non-empty format"); }
     if len(data) % size != 0 { raise ValueError("data length is not a multiple of format size"); }
-    var out: List<int> = [];
+    var out: list<int> = [];
     var pos: int = 0;
     while pos < len(data) {
-        var chunk: List<int> = [];
+        var chunk: list<int> = [];
         var k: int = 0;
         while k < size { list_append(chunk, data[pos + k]); k += 1; }
-        var vals: List<int> = struct_unpack_ints(fmt, chunk);
+        var vals: list<int> = struct_unpack_ints(fmt, chunk);
         var j: int = 0;
         while j < len(vals) { list_append(out, vals[j]); j += 1; }
         pos += size;
@@ -811,8 +811,8 @@ class Struct {
     var fmt: str;
     fn __init__(self, fmt: str) { self.fmt = fmt; }
     fn calcsize(self) -> int { return struct_calcsize(self.fmt); }
-    fn pack(self, values: List<int>) -> List<int> { return struct_pack_ints(self.fmt, values); }
-    fn unpack(self, data: List<int>) -> List<int> { return struct_unpack_ints(self.fmt, data); }
+    fn pack(self, values: list<int>) -> list<int> { return struct_pack_ints(self.fmt, values); }
+    fn unpack(self, data: list<int>) -> list<int> { return struct_unpack_ints(self.fmt, data); }
 }
 
 # CPython `struct.error` exception class (name parity). Existing

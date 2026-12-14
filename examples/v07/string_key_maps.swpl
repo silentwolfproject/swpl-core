@@ -1,7 +1,7 @@
 from collections import set_str, contains_str, remove_str, contains_key, remove_int
 
 fn main() -> int {
-    var headers: Map<str, int> = {"Content-Type": 1};
+    var headers: dict<str, int> = {"Content-Type": 1};
     headers["Accept"] = 2;
     let joined = "X-" + "Token";
     headers[joined] = 3;
@@ -15,7 +15,7 @@ fn main() -> int {
     assert(remove_str(headers, "Accept"));
     assert(!contains_str(headers, "Accept"));
     assert(contains_key(headers, "Content-Type"));
-    var counts: Map<int, int> = {200: 5};
+    var counts: dict<int, int> = {200: 5};
     assert(contains_key(counts, 200));
     assert(remove_int(counts, 200));
     assert(!contains_key(counts, 200));

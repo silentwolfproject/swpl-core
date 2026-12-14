@@ -29,11 +29,11 @@ var RUSAGE_THREAD: int = 1;
 # effect (documented divergence). getpagesize matches the Linux default.
 
 fn getpagesize() -> int { return 4096; }
-fn getrlimit(res: int) -> List<int> { return [-1, -1]; }
-fn setrlimit(res: int, limits: List<int>) -> bool { return true; }
-fn prlimit(pid: int, res: int, limits: List<int>) -> bool { return true; }
-fn getrusage(who: int) -> List<float> {
-    var out: List<float> = [];
+fn getrlimit(res: int) -> list<int> { return [-1, -1]; }
+fn setrlimit(res: int, limits: list<int>) -> bool { return true; }
+fn prlimit(pid: int, res: int, limits: list<int>) -> bool { return true; }
+fn getrusage(who: int) -> list<float> {
+    var out: list<float> = [];
     var i: int = 0;
     while i < 16 { list_append(out, 0.0); i += 1; }
     return out;

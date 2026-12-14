@@ -8,7 +8,7 @@
 # - `GzipFile` buffers in memory (SWPL has no stream object); `close()`
 #   writes the file, `read()` loads and decompresses it.
 
-fn _gzip_crc32(data: List<int>) -> int {
+fn _gzip_crc32(data: list<int>) -> int {
     var crc: int = 4294967295;
     var i: int = 0;
     while i < len(data) {
@@ -23,28 +23,28 @@ fn _gzip_crc32(data: List<int>) -> int {
     return (crc ^ 4294967295) & 4294967295;
 }
 
-fn _gzip_u16le(out: List<int>, v: int) -> void {
+fn _gzip_u16le(out: list<int>, v: int) -> void {
     list_append(out, v & 255);
     list_append(out, (v >> 8) & 255);
 }
 
-fn _gzip_u32le(out: List<int>, v: int) -> void {
+fn _gzip_u32le(out: list<int>, v: int) -> void {
     list_append(out, v & 255);
     list_append(out, (v >> 8) & 255);
     list_append(out, (v >> 16) & 255);
     list_append(out, (v >> 24) & 255);
 }
 
-fn _gzip_rd16(data: List<int>, pos: int) -> int {
+fn _gzip_rd16(data: list<int>, pos: int) -> int {
     return (data[pos] & 255) | ((data[pos + 1] & 255) << 8);
 }
 
-fn _gzip_rd32(data: List<int>, pos: int) -> int {
+fn _gzip_rd32(data: list<int>, pos: int) -> int {
     return (data[pos] & 255) | ((data[pos + 1] & 255) << 8) | ((data[pos + 2] & 255) << 16) | ((data[pos + 3] & 255) << 24);
 }
 
-fn compress(data: List<int>) -> List<int> {
-    var out: List<int> = [];
+fn compress(data: list<int>) -> list<int> {
+    var out: list<int> = [];
     list_append(out, 31);
     list_append(out, 139);
     list_append(out, 8);
@@ -79,7 +79,7 @@ fn compress(data: List<int>) -> List<int> {
     return out;
 }
 
-fn decompress(data: List<int>) -> List<int> {
+fn decompress(data: list<int>) -> list<int> {
     if len(data) < 18 { raise ValueError("truncated gzip stream"); }
     if (data[0] & 255) != 31 or (data[1] & 255) != 139 { raise ValueError("bad gzip magic"); }
     if (data[2] & 255) != 8 { raise ValueError("unknown gzip compression method"); }
@@ -100,7 +100,7 @@ fn decompress(data: List<int>) -> List<int> {
     if (flg & 2) != 0 {
         pos += 2;
     }
-    var out: List<int> = [];
+    var out: list<int> = [];
     var done: bool = false;
     while not done {
         if pos + 5 > len(data) { raise ValueError("truncated DEFLATE block"); }
@@ -130,30 +130,30 @@ fn decompress(data: List<int>) -> List<int> {
     return out;
 }
 
-fn compress_text(text: str) -> List<int> {
+fn compress_text(text: str) -> list<int> {
     return compress(str_to_bytes(text));
 }
 
-fn decompress_text(data: List<int>) -> str {
+fn decompress_text(data: list<int>) -> str {
     return bytes_to_str(decompress(data));
 }
 
-fn write_gzip(path: str, data: List<int>) -> bool {
+fn write_gzip(path: str, data: list<int>) -> bool {
     return file_write_bytes(path, compress(data));
 }
 
-fn read_gzip(path: str) -> List<int> {
+fn read_gzip(path: str) -> list<int> {
     return decompress(file_read_bytes(path));
 }
 
 class GzipFile {
     var _path: str;
-    var _buffer: List<int>;
+    var _buffer: list<int>;
     fn __init__(self, path: str = "") {
         self._path = path;
         self._buffer = [];
     }
-    fn write(self, data: List<int>) -> int {
+    fn write(self, data: list<int>) -> int {
         var i: int = 0;
         while i < len(data) { list_append(self._buffer, data[i] & 255); i += 1; }
         return len(data);
@@ -166,7 +166,7 @@ class GzipFile {
         if len(self._path) == 0 { return false; }
         return write_gzip(self._path, self._buffer);
     }
-    fn read(self) -> List<int> {
+    fn read(self) -> list<int> {
         if len(self._path) == 0 { return []; }
         return read_gzip(self._path);
     }

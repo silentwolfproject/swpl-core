@@ -8,7 +8,7 @@ import secrets
 from fernet import Fernet, generate_key, MultiFernet
 from secrets import token_bytes
 
-fn bytes_eq(a: List<int>, b: List<int>) -> bool {
+fn bytes_eq(a: list<int>, b: list<int>) -> bool {
     if len(a) != len(b) {
         return false;
     }
@@ -41,11 +41,11 @@ fn main() {
     print("hashlib ok");
 
     # pbkdf2 (verified against Python hashlib.pbkdf2_hmac below in shell)
-    var dk: List<int> = hashlib.pbkdf2_hmac("sha256", str_to_bytes("password"), str_to_bytes("salt"), 1000, 32);
+    var dk: list<int> = hashlib.pbkdf2_hmac("sha256", str_to_bytes("password"), str_to_bytes("salt"), 1000, 32);
     print(len(dk));
     var i: int = 0;
     var hexs: str = "";
-    var digits: List<str> = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"];
+    var digits: list<str> = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"];
     while i < len(dk) {
         hexs = hexs + digits[dk[i] // 16] + digits[dk[i] % 16];
         i += 1;
@@ -107,18 +107,18 @@ fn main() {
     assert(mf.decrypt_text(token_text) == "top secret");
     print("fernet ok");
     # deterministic Fernet (fixed timestamp + IV): round-trip and TTL expiry
-    var iv: List<int> = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
-    var det_token: List<int> = f.encrypt_at(str_to_bytes("deterministic"), 1700000000, iv);
+    var iv: list<int> = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+    var det_token: list<int> = f.encrypt_at(str_to_bytes("deterministic"), 1700000000, iv);
     assert(bytes_to_str(f.decrypt_at(det_token, 60, 1700000030)) == "deterministic");
     var expired: bool = false;
     try {
-        var _late: List<int> = f.decrypt_at(det_token, 60, 1700000061);
+        var _late: list<int> = f.decrypt_at(det_token, 60, 1700000061);
     } except InvalidToken {
         expired = true;
     }
     assert(expired);
     print("fernet ttl ok");
-    var tb: List<int> = token_bytes(4);
+    var tb: list<int> = token_bytes(4);
     assert(len(tb) == 4);
 
     # Leak-free stress: 20k hash+HMAC+Fernet rounds must return the GC

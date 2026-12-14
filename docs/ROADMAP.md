@@ -19,6 +19,35 @@ record is `CHANGELOG.md`.
 - [ ] CFG-based definite assignment and return analysis; unreachable code; full source spans on every AST node (today diagnostics locate the line by name search).
 - [ ] Complete operator semantics and backend parity, including short-circuit boolean operators (now supported by direct scalar lowering).
 - [ ] Consistent type inference, optional types, generic constraints and class method typing.
+- [x] Generic instance methods: concrete return typing for all value
+  kinds (int/str/float/bool/list/map/class), inherited and unbound
+  spellings, `self`-calls, generic methods calling generic functions/
+  methods, multiple type parameters, generic methods on generic
+  classes, and annotated generic-class receivers (`var b: Box<int>`)
+  — verified identically by `check`/`run`/`build` (18-case probe +
+  unit tests + `examples/v07/generic_library_e2e.swpl`).
+  Non-inferable calls fail closed in all modes. Remaining inference
+  work above stays open.
+- [x] Canonical Python collection spellings: `list`/`dict` (with legacy
+  `List`/`Map` aliases) and bracket generics (`list[int]`, `dict[str, int]`,
+  `class Box[T]`, `fn identity[T]`) lower to the existing native collection
+  types, including `from collections import list as L` / `dict as D` type
+  imports; pinned by `examples/v07/python_type_alias_probe.swpl` in
+  `scripts/check-all.sh`. Any remaining diagnostic-name and literal-checking
+  tails are tracked in `TODO.local.md`.
+- [x] Finalization parity sweep: check/build/run agreement audited over
+  67 snippets (including negative indexing, scalar `Optional` rejection,
+  reserved builtin names, exception-in-collection-literal unwind, and
+  generic `>=` parsing); `bash scripts/check-all.sh` green, with
+  `examples/v07/production_e2e.swpl` as the complex-program proof. The
+  open items above and in `TODO.local.md` (bound-method sub-gaps, remaining
+  bind-first dynamic-`any` forms, stdlib parity tails, full Python closure
+  cells — captured variables are creation-time snapshots, see
+  `docs/LANGUAGE_SPEC.md` — and next-release Termux verification)
+  remain open and are not claimed by this sweep. Windows
+  spawned-process pipes (`os_spawn_argv` + read/write/wait/kill via
+  CreateProcess) are implemented and MinGW cross-compile-checked, but
+  remain runtime-unverified until a hosted Windows smoke exists.
 
 ## Stage B — complete native execution foundations
 - [ ] Complete native lowering for `for`, `break`, `continue`, list/map literals, indexing and mutation; the direct Typed-HIR slice now supports recursively nested lists/maps with int/string map keys and scalar/class/container values, alongside integer ranges, indexing, iteration (including `for x in obj.field`, `for x in xs[i]`, and `for x in make()`), parameter passing, and function returns. Other collection key types and iterator forms remain unsupported.
@@ -34,7 +63,7 @@ record is `CHANGELOG.md`.
 ## Stage C — production standard library and language facilities
 - [ ] `Result<T,E>`, `Option<T>`, error propagation, panic and source-aware stack traces.
 - [x] String foundations: Unicode-codepoint `len`, indexing, and iteration with strict UTF-8 validation; byte-sequence search, split/join/replace and source-level wrappers remain distinct APIs, and broader Python-compatible Unicode behavior is still open.
-- [x] Filesystem/path, process, environment, time, collections and strings foundations (`fs`, `pathlib`, `os`, `sys`, `time`, `datetime`, `collections`, `strings`, `string`, `random`, `base64`, `urllib`, `statistics`, and `math` modules exist and are smoke-tested, with explicit typed variants where generics are unavailable); broader Python-module parity (e.g. `os.replace` naming, `datetime` tzinfo, `random` choice over arbitrary lists) remains open.
+- [x] Filesystem/path, process, environment, time, collections and strings foundations (`fs`, `pathlib`, `os`, `sys`, `time`, `datetime`, `collections`, `strings`, `string`, `random`, `base64`, `urllib`, `statistics`, and `math` modules exist and are smoke-tested, with explicit typed variants where generics are unavailable); the `datetime` `date`/`time`/`datetime`/`timedelta`/`timezone`/`tzinfo` class surface is pinned by `examples/v07/stdlib_datetime_probe.swpl`, while broader Python-module parity tails (e.g. `os.replace` naming, `random` choice over arbitrary lists, remaining `datetime`/`time` methods) remain open in `TODO.local.md`.
 - [x] CPython 3.14 stdlib parity harness (`scripts/check_stdlib_parity.py --strict`, wired into `scripts/check-all.sh`): 122 SWPL stdlib modules classified exact/renamed/missing against CPython public names, with a REQUIRED map that fails the gate when a closable Python name is absent under its exact spelling. Batch-6 added `traceback`, `mmap`, `fileinput`, `optparse`, `cmd`, and `socket` (IPv4 subset over `net`) with documented divergences; the full CPython surface (297 top-level modules, most private/platform/tooling) remains honestly open per `TODO.local.md` sections O/Q/R — a missing REQUIRED name fails, a documented divergence does not pretend to be parity.
 - [x] JSON and regex foundations: native `json_*` parser/dumper and POSIX-ERE `re_*` engine with `stdlib/json.swpl` and `stdlib/re.swpl` wrappers; CSV, XML, TOML and broader serialization remain open. Regex is POSIX ERE, not PCRE (no lookaround/backreferences).
 - [x] HTTP client foundation beyond the raw primitive: stdlib `http` keeps the raw GET/POST primitive with OpenSSL certificate/hostname verification; Transfer-Encoding chunk decoding is implemented in the runtime HTTP reader (verified against chunked servers, including abrupt TLS close after a complete body). Higher-level HTTP clients are third-party packages with their own repositories and documentation (see `docs/LIBRARIES.md`) and are not tracked here. Server APIs, TLS server/client certificates, and broader cross-platform TLS validation remain open.
@@ -96,6 +125,17 @@ supported direct subset. List/map collection arguments are kept in temporary GC 
 remaining arguments and the callee execute. Remaining gaps are breadth
 (unsupported HIR variants hard-error) rather than a compatibility
 fallback.
+
+Parity rule: a construct Typed-HIR cannot lower (indexing a typed
+collection with an `any` key, `any` range bounds, printing a raw function
+value, map keys other than `int`/`str`) is rejected during Typed-HIR
+lowering with a bind-first remedy — the same stage `check`, `build`, and
+`run` all execute — so the three modes never disagree. Supported dynamic
+forms (length/index/iteration/member/method/call on `any`, `if`/`while`
+over `any`, storing function values in `List<any>`, and assignment
+traversing a call result to an index/member target such as
+`b.get()[0] = 9`) lower through runtime tag dispatch / widening at the
+conversion boundary instead.
 
 ## Platform support policy
 

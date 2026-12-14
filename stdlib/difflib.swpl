@@ -1,15 +1,15 @@
 # Textual diffs, modeled on Python's `difflib` module (LCS-based).
 # Documented divergences:
 # - `SequenceMatcher.get_matching_blocks()` returns a flat
-#   List<int> [i, j, size, i, j, size, ...] (CPython: list of triples).
-# - `unified_diff`/`ndiff` take List<str> line lists and return lines
+#   list<int> [i, j, size, i, j, size, ...] (CPython: list of triples).
+# - `unified_diff`/`ndiff` take list<str> line lists and return lines
 #   without trailing newlines; context is the full change runs with a
 #   single @@ hunk header (no context trimming/merging heuristics).
 # - No autojunk heuristic; ratios use the standard 2*M/T formula.
 
-fn _difflib_lcs_lengths(a: List<str>, b: List<str>) -> List<int> {
+fn _difflib_lcs_lengths(a: list<str>, b: list<str>) -> list<int> {
     var cols: int = len(b) + 1;
-    var dp: List<int> = [];
+    var dp: list<int> = [];
     var i: int = 0;
     while i < (len(a) + 1) * cols { list_append(dp, 0); i += 1; }
     var x: int = 1;
@@ -30,29 +30,29 @@ fn _difflib_lcs_lengths(a: List<str>, b: List<str>) -> List<int> {
     return dp;
 }
 
-fn _difflib_match_count(a: List<str>, b: List<str>) -> int {
-    var dp: List<int> = _difflib_lcs_lengths(a, b);
+fn _difflib_match_count(a: list<str>, b: list<str>) -> int {
+    var dp: list<int> = _difflib_lcs_lengths(a, b);
     return dp[len(a) * (len(b) + 1) + len(b)];
 }
 
-fn _difflib_ratio(a: List<str>, b: List<str>) -> float {
+fn _difflib_ratio(a: list<str>, b: list<str>) -> float {
     var total: int = len(a) + len(b);
     if total == 0 { return 1.0; }
     var matches: int = _difflib_match_count(a, b);
     return 2.0 * matches * 1.0 / total * 1.0;
 }
 
-fn _difflib_split_chars(text: str) -> List<str> {
-    var out: List<str> = [];
+fn _difflib_split_chars(text: str) -> list<str> {
+    var out: list<str> = [];
     var i: int = 0;
     while i < len(text) { list_append(out, text[i]); i += 1; }
     return out;
 }
 
 class SequenceMatcher {
-    var a: List<str>;
-    var b: List<str>;
-    fn __init__(self, a: List<str>, b: List<str>) {
+    var a: list<str>;
+    var b: list<str>;
+    fn __init__(self, a: list<str>, b: list<str>) {
         self.a = a;
         self.b = b;
     }
@@ -69,10 +69,10 @@ class SequenceMatcher {
         if len(self.b) < smaller { smaller = len(self.b); }
         return 2.0 * smaller * 1.0 / total * 1.0;
     }
-    fn get_matching_blocks(self) -> List<int> {
+    fn get_matching_blocks(self) -> list<int> {
         var cols: int = len(self.b) + 1;
-        var dp: List<int> = _difflib_lcs_lengths(self.a, self.b);
-        var out: List<int> = [];
+        var dp: list<int> = _difflib_lcs_lengths(self.a, self.b);
+        var out: list<int> = [];
         var x: int = len(self.a);
         var y: int = len(self.b);
         var run_i: int = 0;
@@ -109,7 +109,7 @@ class SequenceMatcher {
         list_append(out, len(self.a));
         list_append(out, len(self.b));
         list_append(out, 0);
-        var rev: List<int> = [];
+        var rev: list<int> = [];
         var k: int = len(out) - 3;
         while k >= 0 {
             list_append(rev, out[k]);
@@ -121,9 +121,9 @@ class SequenceMatcher {
     }
 }
 
-fn get_close_matches(word: str, possibilities: List<str>, n: int = 3, cutoff: float = 0.6) -> List<str> {
-    var scored: List<str> = [];
-    var scores: List<float> = [];
+fn get_close_matches(word: str, possibilities: list<str>, n: int = 3, cutoff: float = 0.6) -> list<str> {
+    var scored: list<str> = [];
+    var scores: list<float> = [];
     var i: int = 0;
     while i < len(possibilities) {
         var r: float = _difflib_ratio(_difflib_split_chars(word), _difflib_split_chars(possibilities[i]));
@@ -151,7 +151,7 @@ fn get_close_matches(word: str, possibilities: List<str>, n: int = 3, cutoff: fl
         }
         j += 1;
     }
-    var out: List<str> = [];
+    var out: list<str> = [];
     var m: int = 0;
     while m < len(scored) and m < n {
         list_append(out, scored[m]);
@@ -160,10 +160,10 @@ fn get_close_matches(word: str, possibilities: List<str>, n: int = 3, cutoff: fl
     return out;
 }
 
-fn _difflib_op_lines(a: List<str>, b: List<str>) -> List<str> {
+fn _difflib_op_lines(a: list<str>, b: list<str>) -> list<str> {
     var cols: int = len(b) + 1;
-    var dp: List<int> = _difflib_lcs_lengths(a, b);
-    var ops: List<str> = [];
+    var dp: list<int> = _difflib_lcs_lengths(a, b);
+    var ops: list<str> = [];
     var x: int = len(a);
     var y: int = len(b);
     while x > 0 or y > 0 {
@@ -179,19 +179,19 @@ fn _difflib_op_lines(a: List<str>, b: List<str>) -> List<str> {
             x -= 1;
         }
     }
-    var rev: List<str> = [];
+    var rev: list<str> = [];
     var k: int = len(ops) - 1;
     while k >= 0 { list_append(rev, ops[k]); k -= 1; }
     return rev;
 }
 
-fn unified_diff(a: List<str>, b: List<str>, from_file: str = "a", to_file: str = "b") -> List<str> {
-    var out: List<str> = [];
+fn unified_diff(a: list<str>, b: list<str>, from_file: str = "a", to_file: str = "b") -> list<str> {
+    var out: list<str> = [];
     list_append(out, "--- " + from_file);
     list_append(out, "+++ " + to_file);
     var has: bool = false;
     var i: int = 0;
-    var lines: List<str> = _difflib_op_lines(a, b);
+    var lines: list<str> = _difflib_op_lines(a, b);
     while i < len(lines) {
         if lines[i][0] != " " { has = true; }
         i += 1;
@@ -203,9 +203,9 @@ fn unified_diff(a: List<str>, b: List<str>, from_file: str = "a", to_file: str =
     return out;
 }
 
-fn ndiff(a: List<str>, b: List<str>) -> List<str> {
-    var out: List<str> = [];
-    var lines: List<str> = _difflib_op_lines(a, b);
+fn ndiff(a: list<str>, b: list<str>) -> list<str> {
+    var out: list<str> = [];
+    var lines: list<str> = _difflib_op_lines(a, b);
     var use_b: bool = true;
     var i: int = 0;
     while i < len(lines) {
@@ -232,6 +232,6 @@ fn _difflib_rest(line: str) -> str {
     return out;
 }
 
-fn ratio(a: List<str>, b: List<str>) -> float {
+fn ratio(a: list<str>, b: list<str>) -> float {
     return _difflib_ratio(a, b);
 }

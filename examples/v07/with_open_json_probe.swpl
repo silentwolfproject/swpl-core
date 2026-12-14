@@ -1,0 +1,52 @@
+# Python file-workflow pattern (Sec. U verification): `with` + io.open +
+# TextFile context-manager protocol + json.loads bind-first.
+#   * `with io.open(path, "r") as f {}` enters/exits TextFile and always
+#     closes the handle on block exit (see with_context_manager.swpl for
+#     the generic __enter__/__exit__ protocol).
+#   * `from io import open` gives the bare Python spelling `open(...)`.
+#   * `f.read()` with no argument means read-all (Python default -1);
+#     `read_all()` remains the explicit spelling.
+#   * json.loads returns `any`; bind it first to dict<str, any> before
+#     indexing. Mode "w" truncates and is not readable (same as Python:
+#     reading raises OSError here instead of UnsupportedOperation).
+# Prints WITH_OPEN_JSON_OK.
+import io
+import json
+
+from io import open
+
+fn main() {
+    var path: str = "/tmp/swpl_with_open_probe.json";
+    assert(write_text(path, "{\"name\":\"swpl\",\"count\":7,\"items\":[1,2,3]}"));
+
+    # Qualified form: with + io.open + f.read() (all remaining text).
+    var text: str = "";
+    with io.open(path, "r") as f {
+        text = f.read();
+    }
+    assert(len(text) > 0);
+
+    # json.loads(any) -> bind-first to dict<str, any>, nested binds too.
+    var data: dict<str, any> = json.loads(text);
+    assert(data["name"] == "swpl");
+    var count: int = data["count"];
+    assert(count == 7);
+    var items: list<any> = data["items"];
+    assert(items[0] + items[1] + items[2] == 6);
+
+    # Bare Python spelling via from-import, plus explicit read_all().
+    var again: str = "";
+    with open(path, "r") as f {
+        again = f.read_all();
+    }
+    assert(again == text);
+
+    # Write mode round-trip through the same with-statement.
+    var wpath: str = "/tmp/swpl_with_open_probe.txt";
+    with io.open(wpath, "w") as f {
+        f.write("hello");
+    }
+    assert(read_text(wpath) == "hello");
+
+    print("WITH_OPEN_JSON_OK");
+}

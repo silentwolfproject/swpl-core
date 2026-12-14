@@ -69,11 +69,11 @@ class BreakerState {
 # derives from ordered comparison.
 class VectorClock {
     var node_id: str;
-    var counters: Map<str, int>;
+    var counters: dict<str, int>;
 
     fn __init__(self, node_id: str) {
         self.node_id = node_id;
-        var empty: Map<str, int> = {};
+        var empty: dict<str, int> = {};
         self.counters = empty;
     }
 
@@ -260,13 +260,13 @@ class LWWPolicy(WritePolicy) {
 # EngineMeta wrapped every public callable in a HookDescriptor; here
 # ClusterNode methods emit their own hook name explicitly.
 class HookRegistry {
-    var counts: Map<str, int>;
-    var log: List<str>;
+    var counts: dict<str, int>;
+    var log: list<str>;
 
     fn __init__(self) {
-        var empty_counts: Map<str, int> = {};
+        var empty_counts: dict<str, int> = {};
         self.counts = empty_counts;
-        var empty_log: List<str> = [];
+        var empty_log: list<str> = [];
         self.log = empty_log;
     }
 
@@ -290,10 +290,10 @@ class HookRegistry {
 # compile/exec + sys.modules synthesis adaptation: policies are
 # registered objects resolved by name at runtime.
 class PolicyRegistry {
-    var policies: Map<str, WritePolicy>;
+    var policies: dict<str, WritePolicy>;
 
     fn __init__(self) {
-        var empty: Map<str, WritePolicy> = {};
+        var empty: dict<str, WritePolicy> = {};
         self.policies = empty;
     }
 
@@ -314,15 +314,15 @@ class PolicyRegistry {
 # get_node() is a pure function of the key: same key, same owner,
 # regardless of which node asks (the Python invariant).
 class ConsistentHashRing {
-    var node_ids: List<str>;
-    var positions: List<int>;
-    var owners: List<str>;
+    var node_ids: list<str>;
+    var positions: list<int>;
+    var owners: list<str>;
     var replicas: int;
 
     fn __init__(self, replicas: int) {
-        var empty_nodes: List<str> = [];
-        var empty_positions: List<int> = [];
-        var empty_owners: List<str> = [];
+        var empty_nodes: list<str> = [];
+        var empty_positions: list<int> = [];
+        var empty_owners: list<str> = [];
         self.node_ids = empty_nodes;
         self.positions = empty_positions;
         self.owners = empty_owners;
@@ -331,7 +331,7 @@ class ConsistentHashRing {
 
     fn _position_of(self, token: str) -> int {
         var h: Hash = hashlib.sha256(str_to_bytes(token));
-        var digest: List<int> = h.digest();
+        var digest: list<int> = h.digest();
         var value: int = 0;
         var i: int = 0;
         while i < 7 {
@@ -395,17 +395,17 @@ class ConsistentHashRing {
 class SlidingWindowRateLimiter {
     var limit: int;
     var window_ms: int;
-    var hits: List<int>;
+    var hits: list<int>;
 
     fn __init__(self, limit: int, window_ms: int) {
         self.limit = limit;
         self.window_ms = window_ms;
-        var empty_hits: List<int> = [];
+        var empty_hits: list<int> = [];
         self.hits = empty_hits;
     }
 
     fn allow(self, now_ms: int) -> bool {
-        var kept: List<int> = [];
+        var kept: list<int> = [];
         var i: int = 0;
         while i < len(self.hits) {
             if self.hits[i] > now_ms - self.window_ms {
@@ -498,11 +498,11 @@ class ExecutionFrame {
 # .send(env) calls and a .close(); the SWPL feed class keeps the
 # push/close contract without yield.
 class EnvelopeSink {
-    var collected: List<Envelope>;
+    var collected: list<Envelope>;
     var closed_flag: bool;
 
     fn __init__(self) {
-        var empty: List<Envelope> = [];
+        var empty: list<Envelope> = [];
         self.collected = empty;
         self.closed_flag = false;
     }
@@ -522,10 +522,10 @@ class EnvelopeSink {
 # weakref-descriptor adaptation: id-keyed strong registry for the
 # simulation scope (documented divergence from WeakKeyDictionary).
 class NodeRegistry {
-    var nodes: Map<str, ClusterNode>;
+    var nodes: dict<str, ClusterNode>;
 
     fn __init__(self) {
-        var empty: Map<str, ClusterNode> = {};
+        var empty: dict<str, ClusterNode> = {};
         self.nodes = empty;
     }
 
@@ -546,10 +546,10 @@ class ClusterNode {
     var id: str;
     var clock: VectorClock;
     var lamport: int;
-    var registers: Map<str, LWWRegister>;
-    var inbox: List<Envelope>;
-    var outbox: List<Envelope>;
-    var peers: List<ClusterNode>;
+    var registers: dict<str, LWWRegister>;
+    var inbox: list<Envelope>;
+    var outbox: list<Envelope>;
+    var peers: list<ClusterNode>;
     var policy: WritePolicy;
     var hooks: HookRegistry;
     var down: bool;
@@ -558,13 +558,13 @@ class ClusterNode {
         self.id = id;
         self.clock = VectorClock(id);
         self.lamport = 0;
-        var empty_registers: Map<str, LWWRegister> = {};
+        var empty_registers: dict<str, LWWRegister> = {};
         self.registers = empty_registers;
-        var empty_inbox: List<Envelope> = [];
+        var empty_inbox: list<Envelope> = [];
         self.inbox = empty_inbox;
-        var empty_outbox: List<Envelope> = [];
+        var empty_outbox: list<Envelope> = [];
         self.outbox = empty_outbox;
-        var empty_peers: List<ClusterNode> = [];
+        var empty_peers: list<ClusterNode> = [];
         self.peers = empty_peers;
         self.policy = policy;
         self.hooks = hooks;
@@ -617,7 +617,7 @@ class ClusterNode {
             }
             i += 1;
         }
-        var drained: List<Envelope> = [];
+        var drained: list<Envelope> = [];
         self.inbox = drained;
         return applied;
     }
@@ -675,12 +675,12 @@ class ClusterNode {
 # Scenario driver: builds the cluster, injects chaos (node down),
 # heals it, and proves convergence of every key on every node.
 class Orchestrator {
-    var nodes: List<ClusterNode>;
+    var nodes: list<ClusterNode>;
     var registry: NodeRegistry;
     var ring: ConsistentHashRing;
 
     fn __init__(self) {
-        var empty_nodes: List<ClusterNode> = [];
+        var empty_nodes: list<ClusterNode> = [];
         self.nodes = empty_nodes;
         self.registry = NodeRegistry();
         self.ring = ConsistentHashRing(32);

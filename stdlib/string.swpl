@@ -194,8 +194,8 @@ fn lower(text: str) -> str {
 }
 
 fn capwords(text: str) -> str {
-    var words: List<str> = str_split(text, " ");
-    var kept: List<str> = [];
+    var words: list<str> = str_split(text, " ");
+    var kept: list<str> = [];
     var i: int = 0;
     while i < len(words) {
         if len(words[i]) > 0 {
@@ -234,7 +234,7 @@ class Template {
     fn __init__(self, template: str = "") {
         self.template = template;
     }
-    fn substitute(self, values: Map<str, str>) -> str {
+    fn substitute(self, values: dict<str, str>) -> str {
         var result: str = "";
         var t: str = self.template;
         var i: int = 0;
@@ -283,7 +283,7 @@ class Template {
         }
         return result;
     }
-    fn safe_substitute(self, values: Map<str, str>) -> str {
+    fn safe_substitute(self, values: dict<str, str>) -> str {
         var result: str = "";
         var t: str = self.template;
         var i: int = 0;
@@ -334,7 +334,7 @@ class Template {
     }
 }
 
-fn format_text(template: str, values: List<str>) -> str {
+fn format_text(template: str, values: list<str>) -> str {
     var result: str = "";
     var auto_index: int = 0;
     var i: int = 0;
@@ -391,10 +391,10 @@ fn format_text(template: str, values: List<str>) -> str {
 
 class Formatter {
     fn __init__(self) {}
-    fn format(self, template: str, values: List<str>) -> str {
+    fn format(self, template: str, values: list<str>) -> str {
         return format_text(template, values);
     }
-    fn vformat(self, template: str, values: List<str>) -> str {
+    fn vformat(self, template: str, values: list<str>) -> str {
         return format_text(template, values);
     }
 }

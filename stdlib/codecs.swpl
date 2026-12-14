@@ -1,8 +1,8 @@
 # Text encoding/decoding, modeled on Python's `codecs` module.
 # Documented divergences: only utf-8 (native str<->bytes), ascii, latin-1,
 # hex, base64 and rot-id are implemented; unknown encodings raise
-# ValueError instead of LookupError. encode() returns List<int> bytes
-# (CPython returns (bytes, length)); decode() takes List<int>.
+# ValueError instead of LookupError. encode() returns list<int> bytes
+# (CPython returns (bytes, length)); decode() takes list<int>.
 
 fn _codecs_normalize(encoding: str) -> str {
     var lowered: str = str_lower(encoding);
@@ -39,7 +39,7 @@ fn _codecs_hex_digit(v: int) -> str {
     return "f";
 }
 
-fn _codecs_hex_encode(data: List<int>) -> str {
+fn _codecs_hex_encode(data: list<int>) -> str {
     var out: str = "";
     var i: int = 0;
     while i < len(data) {
@@ -58,9 +58,9 @@ fn _codecs_hex_value(ch: str) -> int {
     return -1;
 }
 
-fn _codecs_hex_decode(text: str) -> List<int> {
+fn _codecs_hex_decode(text: str) -> list<int> {
     if len(text) % 2 != 0 { raise ValueError("odd-length hex string"); }
-    var out: List<int> = [];
+    var out: list<int> = [];
     var i: int = 0;
     while i < len(text) {
         var hi: int = _codecs_hex_value(text[i]);
@@ -74,7 +74,7 @@ fn _codecs_hex_decode(text: str) -> List<int> {
 
 var _CODECS_B64: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-fn _codecs_b64_encode(data: List<int>) -> str {
+fn _codecs_b64_encode(data: list<int>) -> str {
     var out: str = "";
     var i: int = 0;
     while i < len(data) {
@@ -102,8 +102,8 @@ fn _codecs_b64_value(ch: str) -> int {
     return -1;
 }
 
-fn _codecs_b64_decode(text: str) -> List<int> {
-    var vals: List<int> = [];
+fn _codecs_b64_decode(text: str) -> list<int> {
+    var vals: list<int> = [];
     var i: int = 0;
     while i < len(text) {
         var ch: str = text[i];
@@ -114,7 +114,7 @@ fn _codecs_b64_decode(text: str) -> List<int> {
         }
         i += 1;
     }
-    var out: List<int> = [];
+    var out: list<int> = [];
     var j: int = 0;
     while j + 4 <= len(vals) {
         var n: int = (vals[j] << 18) | (vals[j + 1] << 12) | (vals[j + 2] << 6) | vals[j + 3];
@@ -152,12 +152,12 @@ fn rot13(text: str) -> str {
     return out;
 }
 
-fn encode(text: str, encoding: str = "utf-8") -> List<int> {
+fn encode(text: str, encoding: str = "utf-8") -> list<int> {
     var name: str = lookup(encoding);
     if name == "utf-8" { return str_to_bytes(text); }
     if name == "ascii" {
-        var out: List<int> = [];
-        var bytes: List<int> = str_to_bytes(text);
+        var out: list<int> = [];
+        var bytes: list<int> = str_to_bytes(text);
         var i: int = 0;
         while i < len(bytes) {
             if bytes[i] > 127 { raise ValueError("ascii codec cannot encode"); }
@@ -174,7 +174,7 @@ fn encode(text: str, encoding: str = "utf-8") -> List<int> {
     return [];
 }
 
-fn decode(data: List<int>, encoding: str = "utf-8") -> str {
+fn decode(data: list<int>, encoding: str = "utf-8") -> str {
     var name: str = lookup(encoding);
     if name == "utf-8" or name == "latin-1" { return bytes_to_str(data); }
     if name == "ascii" {
@@ -192,5 +192,5 @@ fn decode(data: List<int>, encoding: str = "utf-8") -> str {
     return "";
 }
 
-fn utf8_encode(text: str) -> List<int> { return str_to_bytes(text); }
-fn utf8_decode(data: List<int>) -> str { return bytes_to_str(data); }
+fn utf8_encode(text: str) -> list<int> { return str_to_bytes(text); }
+fn utf8_decode(data: list<int>) -> str { return bytes_to_str(data); }

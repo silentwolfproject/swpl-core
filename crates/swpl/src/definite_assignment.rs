@@ -72,9 +72,13 @@ mod tests {
         assert!(check(&module).is_ok());
     }
 }
-fn expr(e: &Expr, a: &HashSet<String>, errors: &mut Vec<Diagnostic>) {
+fn expr(e: &Expr, a: &mut HashSet<String>, errors: &mut Vec<Diagnostic>) {
     match e {
         Expr::Name(n) => {
+            // Internal desugar callees are not variables.
+            if n.starts_with("__swpl_") {
+                return;
+            }
             if !a.contains(n) {
                 errors.push(Diagnostic::error(format!(
                     "'{}' may be used before initialization",
@@ -82,7 +86,7 @@ fn expr(e: &Expr, a: &HashSet<String>, errors: &mut Vec<Diagnostic>) {
                 )));
             }
         }
-        Expr::List(xs) => {
+        Expr::List(xs) | Expr::Tuple(xs) => {
             for x in xs {
                 expr(x, a, errors);
             }
@@ -103,16 +107,25 @@ fn expr(e: &Expr, a: &HashSet<String>, errors: &mut Vec<Diagnostic>) {
             expr(left, a, errors);
             expr(right, a, errors);
         }
-        Expr::Assign { target, value, .. } => {
+        Expr::Assign { target, op, value } => {
             if !matches!(target.as_ref(), Expr::Name(_)) {
                 expr(target, a, errors);
             }
             expr(value, a, errors);
+            // `=` and walrus `:=` initialize a Name target where they
+            // appear (even nested in a condition), so later reads in the
+            // same flow are definitely assigned.
+            if op == "=" || op == ":=" {
+                if let Expr::Name(n) = target.as_ref() {
+                    a.insert(n.clone());
+                }
+            }
         }
         Expr::Call {
             callee,
             args,
             kwargs,
+            type_args: _,
         } => {
             expr(callee, a, errors);
             for x in args {
@@ -136,6 +149,11 @@ fn expr(e: &Expr, a: &HashSet<String>, errors: &mut Vec<Diagnostic>) {
             expr(then_expr, a, errors);
             expr(condition, a, errors);
             expr(else_expr, a, errors);
+        }
+        Expr::ChainCompare { operands, .. } => {
+            for op in operands {
+                expr(op, a, errors);
+            }
         }
         Expr::Literal(_) => {}
     }

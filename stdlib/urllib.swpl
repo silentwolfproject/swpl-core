@@ -63,7 +63,7 @@ fn _urllib_is_unreserved(byte: int) -> bool {
     return false;
 }
 
-fn _urllib_byte_in_safe(byte: int, safe_bytes: List<int>) -> bool {
+fn _urllib_byte_in_safe(byte: int, safe_bytes: list<int>) -> bool {
     var i: int = 0;
     while i < len(safe_bytes) {
         if safe_bytes[i] == byte {
@@ -74,8 +74,8 @@ fn _urllib_byte_in_safe(byte: int, safe_bytes: List<int>) -> bool {
     return false;
 }
 
-fn _urllib_quote_bytes_impl(bytes: List<int>, plus_for_space: bool, safe: str) -> str {
-    var safe_bytes: List<int> = str_to_bytes(safe);
+fn _urllib_quote_bytes_impl(bytes: list<int>, plus_for_space: bool, safe: str) -> str {
+    var safe_bytes: list<int> = str_to_bytes(safe);
     var result: str = "";
     var i: int = 0;
     while i < len(bytes) {
@@ -115,13 +115,13 @@ fn quote_plus_with_safe(text: str, safe: str) -> str {
 }
 
 # Python urllib.parse.quote_from_bytes(bytes, safe='/').
-fn quote_from_bytes(data: List<int>) -> str {
+fn quote_from_bytes(data: list<int>) -> str {
     return _urllib_quote_bytes_impl(data, false, "/");
 }
 
 fn _urllib_unquote_impl(text: str, plus_as_space: bool) -> str {
-    var bytes: List<int> = str_to_bytes(text);
-    var out: List<int> = [];
+    var bytes: list<int> = str_to_bytes(text);
+    var out: list<int> = [];
     var i: int = 0;
     while i < len(bytes) {
         var byte: int = bytes[i];
@@ -178,7 +178,7 @@ fn _urllib_any_to_str(value: any) -> str {
     return "";
 }
 
-fn urlencode_map(data: Map<str, str>) -> str {
+fn urlencode_map(data: dict<str, str>) -> str {
     var result: str = "";
     var first: bool = true;
     for key in data {
@@ -191,7 +191,7 @@ fn urlencode_map(data: Map<str, str>) -> str {
     return result;
 }
 
-fn urlencode_any_map(data: Map<str, any>) -> str {
+fn urlencode_any_map(data: dict<str, any>) -> str {
     var result: str = "";
     var first: bool = true;
     for key in data {
@@ -219,8 +219,8 @@ fn _urllib_slice(text: str, start: int, stop: int) -> str {
 }
 
 fn _urllib_lower(text: str) -> str {
-    var bytes: List<int> = str_to_bytes(text);
-    var out: List<int> = [];
+    var bytes: list<int> = str_to_bytes(text);
+    var out: list<int> = [];
     var i: int = 0;
     while i < len(bytes) {
         var byte: int = bytes[i];
@@ -286,8 +286,8 @@ fn _urllib_remove_dot_segments(path: str) -> str {
     if len(path) > 0 and path[len(path) - 1] == "/" {
         trailing = true;
     }
-    var pieces: List<str> = str_split(path, "/");
-    var kept: List<str> = [];
+    var pieces: list<str> = str_split(path, "/");
+    var kept: list<str> = [];
     var i: int = 0;
     while i < len(pieces) {
         var piece: str = pieces[i];
@@ -595,19 +595,19 @@ fn without_fragment(url: str) -> str {
 }
 
 # Python urllib.parse.urlencode(query: Mapping) spelling.
-fn urlencode(data: Map<str, str>) -> str {
+fn urlencode(data: dict<str, str>) -> str {
     return urlencode_map(data);
 }
 
-fn urlencode_any(data: Map<str, any>) -> str {
+fn urlencode_any(data: dict<str, any>) -> str {
     return urlencode_any_map(data);
 }
 
 # Python urllib.parse.parse_qsl(qs, keep_blank_values=False): ordered
 # [key, value] pairs as two-element lists (SWPL has no tuples).
-fn parse_qsl(query: str, keep_blank: bool = false) -> List<List<str> > {
-    var result: List<List<str> > = [];
-    var pairs: List<str> = str_split(query, "&");
+fn parse_qsl(query: str, keep_blank: bool = false) -> list<list<str> > {
+    var result: list<list<str> > = [];
+    var pairs: list<str> = str_split(query, "&");
     var i: int = 0;
     while i < len(pairs) {
         var pair: str = pairs[i];
@@ -643,19 +643,19 @@ fn parse_qsl(query: str, keep_blank: bool = false) -> List<List<str> > {
 }
 
 # Python urllib.parse.parse_qs(qs, keep_blank_values=False):
-# Map<key, List<value>> (values keep arrival order).
-fn parse_qs(query: str, keep_blank: bool = false) -> Map<str, List<str> > {
-    var result: Map<str, List<str> > = {};
-    var pairs: List<List<str> > = parse_qsl(query, keep_blank);
+# dict<key, list<value>> (values keep arrival order).
+fn parse_qs(query: str, keep_blank: bool = false) -> dict<str, list<str> > {
+    var result: dict<str, list<str> > = {};
+    var pairs: list<list<str> > = parse_qsl(query, keep_blank);
     var i: int = 0;
     while i < len(pairs) {
         var key: str = pairs[i][0];
         var value: str = pairs[i][1];
         if map_contains(result, key) {
-            var existing: List<str> = result[key];
+            var existing: list<str> = result[key];
             list_append(existing, value);
         } else {
-            var fresh: List<str> = [value];
+            var fresh: list<str> = [value];
             result[key] = fresh;
         }
         i += 1;
@@ -663,9 +663,9 @@ fn parse_qs(query: str, keep_blank: bool = false) -> Map<str, List<str> > {
     return result;
 }
 
-fn parse_query(query: str) -> Map<str, str> {
-    var result: Map<str, str> = {};
-    var pairs: List<str> = str_split(query, "&");
+fn parse_query(query: str) -> dict<str, str> {
+    var result: dict<str, str> = {};
+    var pairs: list<str> = str_split(query, "&");
     var i: int = 0;
     while i < len(pairs) {
         var pair: str = pairs[i];

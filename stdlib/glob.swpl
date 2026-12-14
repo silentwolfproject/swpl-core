@@ -12,7 +12,7 @@
 # - `translate` ports CPython 3.14's default (`recursive=False`,
 #   `include_hidden=False`, separator `/`); the `recursive` keyword
 #   and `**` spanning segments stay unsupported (documented).
-# - Results are `List<str>`, sorted bytewise, matching CPython's
+# - Results are `list<str>`, sorted bytewise, matching CPython's
 #   `glob.glob` (which returns its matches sorted).
 # - Matching is component-wise: the pattern is split on `/`, the
 #   walk starts at `/` for absolute patterns or the current
@@ -33,7 +33,7 @@
 # - `**` (recursive globbing) is unsupported: a `**` component is
 #   treated exactly like `*` (one directory level), as are all
 #   other components. There is no `recursive=True` option.
-# - `iglob` is an eager alias returning the same sorted `List<str>`
+# - `iglob` is an eager alias returning the same sorted `list<str>`
 #   as `glob` (SWPL has no lazy iterator to hand back here).
 # - Options such as `root_dir`, `dir_fd`, `include_hidden` and
 #   `follow_symlinks` are not provided; use absolute patterns or
@@ -70,8 +70,8 @@ fn _glob_class_matches(pat: str, start: int, end: int, ch: str) -> bool {
         negated = true;
         lo += 1;
     }
-    var chars: List<str> = [];
-    var escaped: List<bool> = [];
+    var chars: list<str> = [];
+    var escaped: list<bool> = [];
     var i: int = lo;
     while i < hi {
         if pat[i] == "\\" && i + 1 < hi {
@@ -200,8 +200,8 @@ fn _glob_str_lt(a: str, b: str) -> bool {
     return len(a) < len(b);
 }
 
-fn _glob_sort(values: List<str>) -> List<str> {
-    var out: List<str> = [];
+fn _glob_sort(values: list<str>) -> list<str> {
+    var out: list<str> = [];
     var i: int = 0;
     while i < len(values) {
         list_append(out, values[i]);
@@ -222,14 +222,14 @@ fn _glob_sort(values: List<str>) -> List<str> {
     return out;
 }
 
-fn glob(pattern: str) -> List<str> {
+fn glob(pattern: str) -> list<str> {
     if pattern == "" {
         return [];
     }
     var absolute: bool = str_starts_with(pattern, "/");
-    var parts: List<str> = str_split(pattern, "/");
+    var parts: list<str> = str_split(pattern, "/");
     var trailing_slash: bool = str_ends_with(pattern, "/") && len(pattern) > 1;
-    var paths: List<str> = [];
+    var paths: list<str> = [];
     if absolute {
         list_append(paths, "/");
     } else {
@@ -245,7 +245,7 @@ fn glob(pattern: str) -> List<str> {
             # trailing slash is re-attached below.)
             continue;
         }
-        var next_paths: List<str> = [];
+        var next_paths: list<str> = [];
         var magic: bool = _glob_has_magic(comp);
         var p: int = 0;
         while p < len(paths) {
@@ -256,7 +256,7 @@ fn glob(pattern: str) -> List<str> {
             }
             if magic {
                 if is_dir(dir_to_list) {
-                    var names: List<str> = os_listdir(dir_to_list);
+                    var names: list<str> = os_listdir(dir_to_list);
                     var n: int = 0;
                     while n < len(names) {
                         var entry: str = names[n];
@@ -284,7 +284,7 @@ fn glob(pattern: str) -> List<str> {
         }
     }
     if trailing_slash {
-        var fixed: List<str> = [];
+        var fixed: list<str> = [];
         var i: int = 0;
         while i < len(paths) {
             var item: str = paths[i];
@@ -299,7 +299,7 @@ fn glob(pattern: str) -> List<str> {
     return _glob_sort(paths);
 }
 
-fn iglob(pattern: str) -> List<str> {
+fn iglob(pattern: str) -> list<str> {
     return glob(pattern);
 }
 
@@ -414,8 +414,8 @@ fn _glob_find_char(text: str, ch: str, start: int, stop: int) -> int {
     return -1;
 }
 
-fn _glob_list_delete(items: List<str>, at: int) -> List<str> {
-    var out: List<str> = [];
+fn _glob_list_delete(items: list<str>, at: int) -> list<str> {
+    var out: list<str> = [];
     var i: int = 0;
     while i < len(items) {
         if i != at {
@@ -467,7 +467,7 @@ fn _glob_translate_part(pat: str, star: str, question_mark: str) -> str {
                 if !has_dash {
                     stuff = _glob_double_backslash(stuff);
                 } else {
-                    var chunks: List<str> = [];
+                    var chunks: list<str> = [];
                     var k: int = 0;
                     if pat[i] == "!" {
                         k = i + 2;
@@ -537,8 +537,8 @@ fn _glob_translate_part(pat: str, star: str, question_mark: str) -> str {
     return out;
 }
 
-fn _glob_split_slash(pat: str) -> List<str> {
-    var parts: List<str> = [];
+fn _glob_split_slash(pat: str) -> list<str> {
+    var parts: list<str> = [];
     var cur: str = "";
     var i: int = 0;
     while i < len(pat) {
@@ -560,7 +560,7 @@ fn _glob_split_slash(pat: str) -> List<str> {
 # go through the fnmatch translation with `[^/]*` / `[^/]`, and a
 # leading `*`/`?` in a segment gets the `(?!\.)` hidden-file guard.
 fn translate(pat: str) -> str {
-    var parts: List<str> = _glob_split_slash(pat);
+    var parts: list<str> = _glob_split_slash(pat);
     var last_idx: int = len(parts) - 1;
     var res: str = "";
     var idx: int = 0;

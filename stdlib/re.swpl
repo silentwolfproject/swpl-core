@@ -10,7 +10,7 @@
 #   Match object or None); use `find`/`findall`/`groups` for matched text.
 # - `finditer` returns the matched strings (same as `findall`); CPython
 #   yields Match objects.
-# - `subn` returns List<str> [result_text, count_as_str] (CPython returns
+# - `subn` returns list<str> [result_text, count_as_str] (CPython returns
 #   a (str, int) tuple).
 # - Flags: IGNORECASE/I is honoured by lowercasing pattern and text.
 #   DOTALL/S, MULTILINE/M, VERBOSE/X, ASCII/A, LOCALE/L, UNICODE/U and
@@ -65,15 +65,15 @@ fn find(pattern: str, text: str, flags: int = 0) -> str {
     return re_find(_re_case_pattern(pattern, flags), _re_case_text(text, flags));
 }
 
-fn findall(pattern: str, text: str, flags: int = 0) -> List<str> {
+fn findall(pattern: str, text: str, flags: int = 0) -> list<str> {
     return re_find_all(_re_case_pattern(pattern, flags), _re_case_text(text, flags));
 }
 
-fn finditer(pattern: str, text: str, flags: int = 0) -> List<str> {
+fn finditer(pattern: str, text: str, flags: int = 0) -> list<str> {
     return findall(pattern, text, flags);
 }
 
-fn groups(pattern: str, text: str, flags: int = 0) -> List<str> {
+fn groups(pattern: str, text: str, flags: int = 0) -> list<str> {
     return re_groups(_re_case_pattern(pattern, flags), _re_case_text(text, flags));
 }
 
@@ -81,13 +81,13 @@ fn sub(pattern: str, replacement: str, text: str, flags: int = 0) -> str {
     return re_sub(_re_case_pattern(pattern, flags), _re_case_text(text, flags), replacement);
 }
 
-fn subn(pattern: str, replacement: str, text: str, flags: int = 0) -> List<str> {
+fn subn(pattern: str, replacement: str, text: str, flags: int = 0) -> list<str> {
     var count: int = len(findall(pattern, text, flags));
     var result: str = sub(pattern, replacement, text, flags);
     return [result, str(count)];
 }
 
-fn split(pattern: str, text: str, flags: int = 0) -> List<str> {
+fn split(pattern: str, text: str, flags: int = 0) -> list<str> {
     return re_split(_re_case_pattern(pattern, flags), _re_case_text(text, flags));
 }
 
@@ -122,7 +122,7 @@ class Match {
     fn end(self) -> int {
         return len(self._matched);
     }
-    fn span(self) -> List<int> {
+    fn span(self) -> list<int> {
         return [0, len(self._matched)];
     }
 }
@@ -165,15 +165,15 @@ class Pattern {
         return find(self.pattern, text, self.flags);
     }
 
-    fn findall(self, text: str) -> List<str> {
+    fn findall(self, text: str) -> list<str> {
         return findall(self.pattern, text, self.flags);
     }
 
-    fn finditer(self, text: str) -> List<str> {
+    fn finditer(self, text: str) -> list<str> {
         return findall(self.pattern, text, self.flags);
     }
 
-    fn groups(self, text: str) -> List<str> {
+    fn groups(self, text: str) -> list<str> {
         return groups(self.pattern, text, self.flags);
     }
 
@@ -181,11 +181,11 @@ class Pattern {
         return sub(self.pattern, replacement, text, self.flags);
     }
 
-    fn subn(self, replacement: str, text: str) -> List<str> {
+    fn subn(self, replacement: str, text: str) -> list<str> {
         return subn(self.pattern, replacement, text, self.flags);
     }
 
-    fn split(self, text: str) -> List<str> {
+    fn split(self, text: str) -> list<str> {
         return split(self.pattern, text, self.flags);
     }
 }

@@ -36,11 +36,15 @@
 #include <direct.h>
 #include <process.h>
 #include <io.h>
+#include <fcntl.h>
 typedef SOCKET SwplSocket;
 #define SWPL_INVALID_SOCKET INVALID_SOCKET
 #else
 #include <unistd.h>
 #include <sys/types.h>
+/* pthread declarations (e.g. pthread_getcpuclockid) are used directly
+   below, not only by the pthread coroutine backend. */
+#include <pthread.h>
 /* Coroutines use ucontext on POSIX, except on Apple platforms (where
  * getcontext/makecontext/swapcontext are deprecated since macOS 10.6 and
  * unavailable on arm64) and on Android (where bionic does not provide
@@ -107,9 +111,9 @@ static StringEntry *swpl_string_entry_new(void){
   }
   return &swpl_string_entry_blocks->entries[swpl_string_entry_block_used++];
 }
-typedef struct SwplNativeList { int64_t *items; size_t len,cap; uint64_t magic; unsigned char marked; struct SwplNativeList *next; } SwplNativeList;
+typedef struct SwplNativeList { int64_t *items; size_t len,cap; uint64_t magic; unsigned char marked,elem_kind,is_tuple; struct SwplNativeList *next; } SwplNativeList;
 typedef struct SwplMapEntry { int64_t key,value; unsigned char used; } SwplMapEntry;
-typedef struct SwplNativeMap { SwplMapEntry *entries; size_t len,cap; uint64_t magic; unsigned char marked,key_kind; struct SwplNativeMap *next; } SwplNativeMap;
+typedef struct SwplNativeMap { SwplMapEntry *entries; size_t len,cap; uint64_t magic; unsigned char marked,key_kind,value_kind; struct SwplNativeMap *next; } SwplNativeMap;
 typedef struct SwplAnyValue { int64_t tag,payload; uint64_t magic; unsigned char marked; struct SwplAnyValue *next; } SwplAnyValue;
 typedef struct SwplFileHandle { int64_t id; FILE *stream; struct SwplFileHandle *next; } SwplFileHandle;
 typedef struct SwplTcpHandle {
@@ -492,9 +496,11 @@ static SWPL_ALWAYS_INLINE int swpl_ptr_plausible(const void *ptr){
 #endif
   return 1;
 }
-static int swpl_ptrset_grow(SwplPtrSet *set,size_t need){
-  size_t cap=set->cap?set->cap:1024;
-  while(cap<need){if(cap>SIZE_MAX/2){cap=need;break;}cap*=2;}
+/* Rebuild the table at exactly `cap` slots (power of two), dropping
+ * tombstones left by removals. On allocation failure the old table is
+ * kept and 0 is returned. */
+static int swpl_ptrset_rehash(SwplPtrSet *set,size_t cap){
+  if(cap<1024)cap=1024;
   if(cap>SIZE_MAX/sizeof(void*))return 0;
   const void **slots=(const void**)calloc(cap,sizeof(*slots));
   if(!slots)return 0;
@@ -509,6 +515,14 @@ static int swpl_ptrset_grow(SwplPtrSet *set,size_t need){
   free((void*)set->slots);
   set->slots=slots;set->cap=cap;set->used=set->len;
   return 1;
+}
+/* Smallest power-of-two capacity holding `len` live entries at <=50% load. */
+static size_t swpl_ptrset_fit_cap(size_t len){
+  size_t want=len+1;
+  want=want>SIZE_MAX/2?SIZE_MAX:want*2;
+  size_t cap=1024;
+  while(cap<want){if(cap>SIZE_MAX/2){cap=want;break;}cap*=2;}
+  return cap;
 }
 static SWPL_ALWAYS_INLINE int swpl_ptrset_contains(const SwplPtrSet *set,const void *ptr){
   if(!ptr||!set->cap)return 0;
@@ -525,9 +539,14 @@ static void swpl_ptrset_insert(SwplPtrSet *set,const void *ptr){
   if(!ptr)return;
   if(!set->complete)return;
   if(!set->cap||(set->used+1)*10>=set->cap*7){
-    size_t need=set->cap?set->cap*2:1024;
-    if(need<set->len+1)need=set->len+1;
-    if(!swpl_ptrset_grow(set,need)){set->complete=0;return;}
+    /* Tombstones from removals inflate `used` without bound across
+     * allocation epochs. If the live set still fits at <=50% load,
+     * rehash at the same capacity to drop tombstones instead of
+     * doubling the table for entries that no longer exist; grow only
+     * when the live set itself needs the room. */
+    size_t cap=swpl_ptrset_fit_cap(set->len);
+    if(set->cap&&cap<set->cap)cap=set->cap;
+    if(!swpl_ptrset_rehash(set,cap)){set->complete=0;return;}
   }
   size_t mask=set->cap-1;
   size_t at=(size_t)(swpl_ptrset_hash(ptr)&(uint64_t)mask);
@@ -805,6 +824,8 @@ int64_t swpl_any_unary(int64_t value,int64_t op){
   }
   swpl_exception_raise_named("TypeError","unsupported unary operator for dynamic value");return 0;
 }
+int64_t swpl_percent_format_any(int64_t fmt_id,int64_t value);
+int64_t swpl_percent_format_list(int64_t fmt_id,void *container,int64_t mode);
 int64_t swpl_any_binary(int64_t left,int64_t right,int64_t op){
   SwplAnyValue*a=swpl_require_any(left),*b=swpl_require_any(right);if(!a||!b)return 0;
   if(op==8||op==9){
@@ -823,6 +844,18 @@ int64_t swpl_any_binary(int64_t left,int64_t right,int64_t op){
   if(a->tag==SWPL_ANY_STR&&b->tag==SWPL_ANY_STR&&op>=10&&op<=13){
     const char*x=swpl_string_lookup(a->payload),*y=swpl_string_lookup(b->payload);int c=strcmp(x,y);
     return op==10?c<0:op==11?c<=0:op==12?c>0:c>=0;
+  }
+  if(op==6&&a->tag==SWPL_ANY_STR){
+    /* Python %-formatting with a dynamic format string: `fmt % args`
+     * where the format arrived through `any`. Lists act as the
+     * argument tuple and maps as mapping arguments, mirroring the
+     * statically typed paths in codegen. */
+    int64_t formatted;
+    if(b->tag==SWPL_ANY_LIST)formatted=swpl_percent_format_list(a->payload,(void*)(uintptr_t)(uint64_t)b->payload,0);
+    else if(b->tag==SWPL_ANY_MAP)formatted=swpl_percent_format_list(a->payload,(void*)(uintptr_t)(uint64_t)b->payload,5);
+    else formatted=swpl_percent_format_any(a->payload,right);
+    if(formatted<0||swpl_exception_pending())return 0;
+    return swpl_any_box(SWPL_ANY_STR,formatted);
   }
   double x,y;int64_t ix,iy;int fx,fy;
   if(!swpl_any_number(a,&x,&ix,&fx)||!swpl_any_number(b,&y,&iy,&fy)){
@@ -846,6 +879,12 @@ int64_t swpl_any_binary(int64_t left,int64_t right,int64_t op){
   else if(op==5){return swpl_any_box(SWPL_ANY_INT,swpl_floor_div_i64(ix,iy));}
   else if(op==6){return swpl_any_box(SWPL_ANY_INT,swpl_floor_mod_i64(ix,iy));}
   else if(op==7){return swpl_any_box(SWPL_ANY_INT,swpl_pow_i64(ix,iy));}
+  else if(op==14||op==15||op==16){int64_t r=op==14?(ix&iy):op==15?(ix|iy):(ix^iy);return swpl_any_box(SWPL_ANY_INT,r);}
+  else if(op==17||op==18){
+    if(iy<0){swpl_exception_raise_named("ValueError","negative shift count");return 0;}
+    if(iy>=64){return swpl_any_box(SWPL_ANY_INT,op==17?0:(ix<0?-1:0));}
+    return swpl_any_box(SWPL_ANY_INT,op==17?(ix<<(unsigned)iy):(ix>>(unsigned)iy));
+  }
   else{swpl_exception_raise_named("TypeError","unsupported dynamic integer operator");return 0;}
   if(swpl_exception_pending())return 0;
   return swpl_any_box(SWPL_ANY_INT,result);
@@ -937,6 +976,12 @@ void swpl_gc_collect(void){
   SwplObject **link=&heap_head;size_t bytes=0;
   while(*link){SwplObject*o=*link;if(o->marked){o->marked=0;bytes+=sizeof(*o)+o->klass->instance_size;link=&o->next;}else{*link=o->next;swpl_ptrset_remove(&swpl_object_index,o);free(o);live_count--;}}
   allocated_bytes=bytes;next_gc=allocated_bytes>SIZE_MAX/2?SIZE_MAX:allocated_bytes*2;if(next_gc<1024u*1024u)next_gc=1024u*1024u;
+  /* If the object index grew far beyond the surviving live set (tombstone
+   * pressure across allocation epochs), shrink it so retained memory
+   * tracks the live heap instead of the historical allocation peak. */
+  if(swpl_object_index.cap>16384&&swpl_object_index.len<swpl_object_index.cap/8){
+    (void)swpl_ptrset_rehash(&swpl_object_index,swpl_ptrset_fit_cap(swpl_object_index.len));
+  }
 }
 size_t swpl_gc_live_objects(void){return live_count;}
 int64_t swpl_object_call(SwplObject*o,const char*name,const int64_t*args,size_t argc){
@@ -1008,9 +1053,9 @@ void *swpl_list_new(void){swpl_register_shutdown();SwplNativeList*l=swpl_list_al
 void swpl_list_push(void *p,int64_t value){SwplNativeList*l=(SwplNativeList*)p;if(!l){swpl_exception_raise_named("TypeError","list operation on null value");return;}if(l->len==l->cap){if(l->cap>SIZE_MAX/2/sizeof(int64_t)){swpl_exception_raise_named("OverflowError","list capacity overflow");return;}size_t c=l->cap?l->cap*2:8;int64_t*n=(int64_t*)realloc(l->items,c*sizeof(int64_t));if(!n){swpl_exception_raise_named("MemoryError","unable to grow list");return;}l->items=n;l->cap=c;}SwplObject*object=swpl_find_heap_object((const void*)(uintptr_t)(uint64_t)value);if(object&&!swpl_object_retain(object))return;l->items[l->len++]=value;}
 int64_t swpl_list_pop(void*p){SwplNativeList*l=(SwplNativeList*)p;if(!l){swpl_exception_raise_named("TypeError","list operation on null value");return 0;}if(!l->len){swpl_exception_raise_named("IndexError","pop from empty list");return 0;}return l->items[--l->len];}
 int64_t swpl_list_len(void*p){SwplNativeList*l=(SwplNativeList*)p;return l?(int64_t)l->len:0;}
-void swpl_print_int_list(void*p){SwplNativeList*l=(SwplNativeList*)p;if(!l){swpl_exception_raise_named("TypeError","cannot print a null list");return;}putchar('[');for(size_t i=0;i<l->len;i++){if(i)fputs(", ",stdout);printf("%" PRId64,l->items[i]);}puts("]");}
-int64_t swpl_list_get(void*p,int64_t i){SwplNativeList*l=(SwplNativeList*)p;if(!l){swpl_exception_raise_named("TypeError","list operation on null value");return 0;}if(i<0||(uint64_t)i>=l->len){swpl_exception_raise_named("IndexError","list index out of range");return 0;}int64_t value=l->items[(size_t)i];SwplObject*object=swpl_find_heap_object((const void*)(uintptr_t)(uint64_t)value);if(object&&!swpl_object_retain(object))return 0;return value;}
-void swpl_list_set(void*p,int64_t i,int64_t value){SwplNativeList*l=(SwplNativeList*)p;if(!l){swpl_exception_raise_named("TypeError","list operation on null value");return;}if(i<0||(uint64_t)i>=l->len){swpl_exception_raise_named("IndexError","list index out of range");return;}size_t at=(size_t)i;int64_t old=l->items[at];if(old==value)return;SwplObject*next=swpl_find_heap_object((const void*)(uintptr_t)(uint64_t)value);if(next&&!swpl_object_retain(next))return;l->items[at]=value;SwplObject*previous=swpl_find_heap_object((const void*)(uintptr_t)(uint64_t)old);if(previous&&previous->ref_count)previous->ref_count--; }
+void swpl_print_int_list(void*p){SwplNativeList*l=(SwplNativeList*)p;if(!l){swpl_exception_raise_named("TypeError","cannot print a null list");return;}putchar(l->is_tuple?'(':'[');for(size_t i=0;i<l->len;i++){if(i)fputs(", ",stdout);printf("%" PRId64,l->items[i]);}if(l->is_tuple&&l->len==1)putchar(',');puts(l->is_tuple?")":"]");}
+int64_t swpl_list_get(void*p,int64_t i){SwplNativeList*l=(SwplNativeList*)p;if(!l){swpl_exception_raise_named("TypeError","list operation on null value");return 0;}if(i<0)i+=(int64_t)l->len;if(i<0||(uint64_t)i>=l->len){swpl_exception_raise_named("IndexError","list index out of range");return 0;}int64_t value=l->items[(size_t)i];SwplObject*object=swpl_find_heap_object((const void*)(uintptr_t)(uint64_t)value);if(object&&!swpl_object_retain(object))return 0;return value;}
+void swpl_list_set(void*p,int64_t i,int64_t value){SwplNativeList*l=(SwplNativeList*)p;if(!l){swpl_exception_raise_named("TypeError","list operation on null value");return;}if(i<0)i+=(int64_t)l->len;if(i<0||(uint64_t)i>=l->len){swpl_exception_raise_named("IndexError","list index out of range");return;}size_t at=(size_t)i;int64_t old=l->items[at];if(old==value)return;SwplObject*next=swpl_find_heap_object((const void*)(uintptr_t)(uint64_t)value);if(next&&!swpl_object_retain(next))return;l->items[at]=value;SwplObject*previous=swpl_find_heap_object((const void*)(uintptr_t)(uint64_t)old);if(previous&&previous->ref_count)previous->ref_count--; }
 void *swpl_range_list(int64_t start,int64_t end,int64_t inclusive){
   void *list=swpl_list_new();if(!list)return NULL;
   if(start>end||(!inclusive&&start==end))return list;
@@ -1019,6 +1064,22 @@ void *swpl_range_list(int64_t start,int64_t end,int64_t inclusive){
     if(swpl_exception_pending()||value==end||value==INT64_MAX)break;
     if(!inclusive&&value+1==end)break;
     value++;
+  }
+  return list;
+}
+/* Python `range(start, stop, step)`: exclusive stop, either direction.
+ * Separate entry point so the historical `swpl_range_list` ABI (whose
+ * third argument is an inclusive flag for `a..=b`) is unchanged. */
+void *swpl_range_list_step(int64_t start,int64_t end,int64_t step){
+  if(step==0){swpl_exception_raise_named("ValueError","range() arg 3 must not be zero");return NULL;}
+  void *list=swpl_list_new();if(!list)return NULL;
+  int64_t value=start;
+  while(step>0?value<end:value>end){
+    swpl_list_push(list,value);
+    if(swpl_exception_pending())break;
+    if(step>0&&value>INT64_MAX-step)break;
+    if(step<0&&value<INT64_MIN-step)break;
+    value+=step;
   }
   return list;
 }
@@ -1066,6 +1127,89 @@ static int64_t swpl_convert_copied_value(int64_t value,int64_t mode,int64_t src_
     return value;
   }
   return value;
+}
+/* Collection element representations (Sec. U any<->collection audit):
+ * a list/map stores elements either raw (concrete tag 1..9) or as
+ * tagged dynamic values (kind SWPL_ELEM_KIND_ANY; distinct from the
+ * older SWPL_ELEM_* mode enum near swpl_box_elem). Typed code binds a
+ * List<Node> through `any` to List<any> (or the reverse) must rebox
+ * every element, otherwise raw object pointers are read where tagged
+ * boxes are expected (and vice versa). elem_kind/value_kind record
+ * the stored representation; 0 = unknown (runtime-built lists), where
+ * pointer-kind elements are classified by registry probe and scalar
+ * slots keep their bits (int is the scalar default when boxing).
+ * swpl_list_rebox/swpl_map_rebox return the SAME container when no
+ * element needs conversion (identity/aliasing preserved). */
+#define SWPL_ELEM_KIND_ANY 10
+void swpl_list_set_elem_kind(void *p,int64_t kind){SwplNativeList*l=swpl_find_native_list(p);if(l&&(kind>=1&&kind<=SWPL_ELEM_KIND_ANY))l->elem_kind=(unsigned char)kind;}
+void swpl_list_note_elem_kind(void *p,int64_t kind){SwplNativeList*l=swpl_find_native_list(p);if(l&&!l->elem_kind&&kind>=1&&kind<=SWPL_ELEM_KIND_ANY)l->elem_kind=(unsigned char)kind;}
+void swpl_map_set_value_kind(void *p,int64_t kind){SwplNativeMap*m=swpl_find_native_map(p);if(m&&(kind>=1&&kind<=SWPL_ELEM_KIND_ANY))m->value_kind=(unsigned char)kind;}
+void swpl_map_note_value_kind(void *p,int64_t kind){SwplNativeMap*m=swpl_find_native_map(p);if(m&&!m->value_kind&&kind>=1&&kind<=SWPL_ELEM_KIND_ANY)m->value_kind=(unsigned char)kind;}
+static int swpl_probe_raw_tag(int64_t v){
+  const void *ptr=(const void*)(uintptr_t)(uint64_t)v;
+  if(swpl_find_heap_object(ptr))return SWPL_ANY_OBJECT;
+  if(swpl_find_native_list(ptr))return SWPL_ANY_LIST;
+  if(swpl_find_native_map(ptr))return SWPL_ANY_MAP;
+  return 0;
+}
+static int64_t swpl_rebox_value(int64_t v,int src_kind,int dst_kind,int *changed){
+  const void *ptr=(const void*)(uintptr_t)(uint64_t)v;
+  if(src_kind==SWPL_ELEM_KIND_ANY||(src_kind==0&&swpl_find_any_value(ptr))){
+    if(dst_kind==SWPL_ELEM_KIND_ANY)return v;
+    *changed=1;return swpl_any_unbox(v,dst_kind);
+  }
+  if(src_kind!=0&&src_kind==dst_kind)return v;
+  if(dst_kind==SWPL_ELEM_KIND_ANY){
+    int tag=src_kind?src_kind:swpl_probe_raw_tag(v);
+    if(!tag)tag=SWPL_ANY_INT;
+    *changed=1;return swpl_any_box(tag,v);
+  }
+  if(src_kind!=0){*changed=1;return swpl_convert_copied_value(v,3,src_kind,dst_kind);}
+  int probe=swpl_probe_raw_tag(v);
+  if(probe&&probe!=dst_kind){swpl_exception_raise_named("TypeError","dynamic value has an incompatible type");*changed=1;return 0;}
+  return v;
+}
+void *swpl_list_rebox(void *p,int64_t dst_kind){
+  SwplNativeList *l=swpl_find_native_list(p);
+  if(!l){swpl_exception_raise_named("TypeError","list operation on null value");return NULL;}
+  if(dst_kind<1||dst_kind>SWPL_ELEM_KIND_ANY){swpl_exception_raise_named("TypeError","invalid list element kind");return NULL;}
+  int src=l->elem_kind;
+  if(src==(int)dst_kind)return p;
+  if(!l->len){if(!src)l->elem_kind=(unsigned char)dst_kind;return p;}
+  int64_t *copy=(int64_t*)malloc(l->len*sizeof(int64_t));
+  if(!copy){swpl_exception_raise_named("MemoryError","unable to copy list");return NULL;}
+  memcpy(copy,l->items,l->len*sizeof(int64_t));
+  int changed=0;
+  for(size_t i=0;i<l->len;i++){int c=0;copy[i]=swpl_rebox_value(copy[i],src,(int)dst_kind,&c);changed|=c;if(swpl_exception_pending()){free(copy);return NULL;}}
+  if(!changed){free(copy);if(!src)l->elem_kind=(unsigned char)dst_kind;return p;}
+  void *out=swpl_list_new();if(!out){free(copy);return NULL;}
+  SwplNativeList *o=(SwplNativeList*)out;o->elem_kind=(unsigned char)dst_kind;
+  for(size_t i=0;i<l->len;i++){swpl_list_push(out,copy[i]);if(swpl_exception_pending()){free(copy);return NULL;}}
+  free(copy);return out;
+}
+void *swpl_map_rebox(void *p,int64_t dst_key_tag,int64_t dst_val_kind){
+  SwplNativeMap *m=swpl_find_native_map(p);
+  if(!m){swpl_exception_raise_named("TypeError","map operation on null value");return NULL;}
+  if(dst_val_kind<1||dst_val_kind>SWPL_ELEM_KIND_ANY){swpl_exception_raise_named("TypeError","invalid map value kind");return NULL;}
+  if(!m->len){if(!m->value_kind)m->value_kind=(unsigned char)dst_val_kind;return p;}
+  int src_val=m->value_kind;
+  int src_key_tag=m->key_kind==1?SWPL_ANY_INT:m->key_kind==2?SWPL_ANY_STR:0;
+  SwplMapEntry *saved=(SwplMapEntry*)malloc(m->cap*sizeof(SwplMapEntry));
+  if(!saved){swpl_exception_raise_named("MemoryError","unable to copy map");return NULL;}
+  size_t n=0;for(size_t i=0;i<m->cap;i++)if(m->entries[i].used)saved[n++]=m->entries[i];
+  int changed=0;int key_target=(dst_key_tag==SWPL_ELEM_KIND_ANY)?src_key_tag:(int)dst_key_tag;
+  if(dst_key_tag!=SWPL_ELEM_KIND_ANY&&dst_key_tag!=0&&src_key_tag!=0&&src_key_tag!=(int)dst_key_tag)changed=1;
+  for(size_t i=0;i<n;i++){
+    int c=0;
+    if(dst_key_tag!=SWPL_ELEM_KIND_ANY){saved[i].key=swpl_rebox_value(saved[i].key,src_key_tag,key_target,&c);changed|=c;if(swpl_exception_pending()){free(saved);return NULL;}}
+    c=0;saved[i].value=swpl_rebox_value(saved[i].value,src_val,(int)dst_val_kind,&c);changed|=c;if(swpl_exception_pending()){free(saved);return NULL;}
+  }
+  if(!changed){free(saved);if(!m->value_kind)m->value_kind=(unsigned char)dst_val_kind;return p;}
+  void *out=swpl_map_new();if(!out){free(saved);return NULL;}
+  SwplNativeMap *o=(SwplNativeMap*)out;o->value_kind=(unsigned char)dst_val_kind;
+  unsigned char set_kind=key_target==SWPL_ANY_STR?2:key_target==SWPL_ANY_INT?1:(m->key_kind?m->key_kind:1);
+  for(size_t i=0;i<n;i++){swpl_map_set_key(o,saved[i].key,saved[i].value,set_kind);if(swpl_exception_pending()){free(saved);return NULL;}}
+  free(saved);return out;
 }
 void swpl_map_update_mode(void*p,void*other,int64_t mode,int64_t src_tag,int64_t dst_tag){SwplNativeMap*m=(SwplNativeMap*)p;SwplNativeMap*o=(SwplNativeMap*)other;if(!m||!o){swpl_exception_raise_named("TypeError","map.update requires two maps");return;}if(m->key_kind&&o->key_kind&&m->key_kind!=o->key_kind){swpl_exception_raise_named("TypeError","map.update key types do not match");return;}if(!m->key_kind)m->key_kind=o->key_kind;size_t count=o->len;if(!count)return;SwplMapEntry*saved=(SwplMapEntry*)malloc(count*sizeof(*saved));if(!saved){swpl_exception_raise_named("MemoryError","unable to allocate map.update snapshot");return;}size_t n=0;for(size_t i=0;i<o->cap&&n<count;i++)if(o->entries[i].used)saved[n++]=o->entries[i];for(size_t i=0;i<n;i++){int64_t converted=swpl_convert_copied_value(saved[i].value,mode,src_tag,dst_tag);if(swpl_exception_pending())break;swpl_map_set_key(m,saved[i].key,converted,o->key_kind?o->key_kind:m->key_kind);}free(saved);}
 int64_t swpl_map_len(void*p){SwplNativeMap*m=(SwplNativeMap*)p;return m?(int64_t)m->len:0;}
@@ -1166,11 +1310,378 @@ int64_t swpl_str_index_id(int64_t id,int64_t index){
   return swpl_string_store_borrowed_len(character,width);
 }
 
+/* Dynamic `any` access: len/index/iteration dispatch on the boxed tag.
+ * Results are boxed `any` values; on error an exception is raised and
+ * 0 (NULL) is returned so callers route to the enclosing handler. */
+static const char *swpl_any_tag_name(int tag){
+  switch(tag){case SWPL_ANY_INT:return "int";case SWPL_ANY_FLOAT:return "float";case SWPL_ANY_BOOL:return "bool";case SWPL_ANY_STR:return "str";case SWPL_ANY_NONE:return "NoneType";case SWPL_ANY_OBJECT:return "object";case SWPL_ANY_LIST:return "list";case SWPL_ANY_MAP:return "map";case SWPL_ANY_FUNCTION:return "function";default:return "value";}
+}
+static int64_t swpl_dynamic_element_box(int64_t raw,int stored_kind){
+  if(swpl_exception_pending())return 0;
+  int changed=0;int64_t boxed=swpl_rebox_value(raw,stored_kind,SWPL_ELEM_KIND_ANY,&changed);
+  if(swpl_exception_pending())return 0;
+  return boxed;
+}
+int64_t swpl_dynamic_any_len(int64_t value){
+  SwplAnyValue*v=swpl_find_any_value((const void*)(uintptr_t)(uint64_t)value);
+  if(!v){swpl_exception_raise_named("TypeError","len() argument is not a dynamic value");return 0;}
+  switch(v->tag){
+    case SWPL_ANY_STR:return swpl_str_len_id(v->payload);
+    case SWPL_ANY_LIST:return swpl_list_len((void*)(uintptr_t)(uint64_t)v->payload);
+    case SWPL_ANY_MAP:return swpl_map_len((void*)(uintptr_t)(uint64_t)v->payload);
+    default:{char msg[96];snprintf(msg,sizeof msg,"object of type '%s' has no len()",swpl_any_tag_name(v->tag));swpl_exception_raise_named("TypeError",msg);return 0;}
+  }
+}
+static int64_t swpl_dynamic_any_index_int(int64_t value,int64_t index){
+  SwplAnyValue*v=swpl_find_any_value((const void*)(uintptr_t)(uint64_t)value);
+  if(!v){swpl_exception_raise_named("TypeError","value is not indexable");return 0;}
+  if(v->tag==SWPL_ANY_LIST){
+    SwplNativeList*l=(SwplNativeList*)(uintptr_t)(uint64_t)v->payload;
+    if(!l){swpl_exception_raise_named("TypeError","list operation on null value");return 0;}
+    int64_t at=index;if(at<0)at+=(int64_t)l->len;
+    if(at<0||(uint64_t)at>=(uint64_t)l->len){swpl_exception_raise_named("IndexError","list index out of range");return 0;}
+    return swpl_dynamic_element_box(swpl_list_get(l,at),l->elem_kind);
+  }
+  if(v->tag==SWPL_ANY_STR){
+    int64_t id=swpl_str_index_id(v->payload,index);
+    if(swpl_exception_pending())return 0;
+    return swpl_any_box(SWPL_ANY_STR,id);
+  }
+  if(v->tag==SWPL_ANY_MAP){
+    SwplNativeMap*m=(SwplNativeMap*)(uintptr_t)(uint64_t)v->payload;
+    if(!m){swpl_exception_raise_named("TypeError","map operation on null value");return 0;}
+    if(m->key_kind==2){swpl_exception_raise_named("TypeError","map keys are strings, not int");return 0;}
+    int64_t raw=swpl_map_get(m,index);
+    if(swpl_exception_pending())return 0;
+    return swpl_dynamic_element_box(raw,m->value_kind);
+  }
+  {char msg[96];snprintf(msg,sizeof msg,"'%s' object is not subscriptable",swpl_any_tag_name(v->tag));swpl_exception_raise_named("TypeError",msg);return 0;}
+}
+static int64_t swpl_dynamic_any_index_str(int64_t value,int64_t key_id){
+  SwplAnyValue*v=swpl_find_any_value((const void*)(uintptr_t)(uint64_t)value);
+  if(!v){swpl_exception_raise_named("TypeError","value is not indexable");return 0;}
+  if(v->tag==SWPL_ANY_MAP){
+    SwplNativeMap*m=(SwplNativeMap*)(uintptr_t)(uint64_t)v->payload;
+    if(!m){swpl_exception_raise_named("TypeError","map operation on null value");return 0;}
+    if(m->key_kind==1){swpl_exception_raise_named("TypeError","map keys are integers, not str");return 0;}
+    int64_t raw=swpl_map_get_str(m,key_id);
+    if(swpl_exception_pending())return 0;
+    return swpl_dynamic_element_box(raw,m->value_kind);
+  }
+  {char msg[96];snprintf(msg,sizeof msg,"'%s' object is not subscriptable with a string key",swpl_any_tag_name(v->tag));swpl_exception_raise_named("TypeError",msg);return 0;}
+}
+int64_t swpl_dynamic_any_subscript(int64_t value,int64_t key){
+  SwplAnyValue*k=swpl_find_any_value((const void*)(uintptr_t)(uint64_t)key);
+  if(!k){swpl_exception_raise_named("TypeError","indices must be integers or strings");return 0;}
+  if(k->tag==SWPL_ANY_INT)return swpl_dynamic_any_index_int(value,k->payload);
+  if(k->tag==SWPL_ANY_STR)return swpl_dynamic_any_index_str(value,k->payload);
+  swpl_exception_raise_named("TypeError","indices must be integers or strings");return 0;
+}
+int64_t swpl_dynamic_any_set_item(int64_t value,int64_t key,int64_t val){
+  SwplAnyValue*v=swpl_find_any_value((const void*)(uintptr_t)(uint64_t)value);
+  SwplAnyValue*k=swpl_find_any_value((const void*)(uintptr_t)(uint64_t)key);
+  if(!v){swpl_exception_raise_named("TypeError","value does not support item assignment");return 0;}
+  if(!k){swpl_exception_raise_named("TypeError","indices must be integers or strings");return 0;}
+  if(v->tag==SWPL_ANY_LIST){
+    SwplNativeList*l=(SwplNativeList*)(uintptr_t)(uint64_t)v->payload;
+    if(!l){swpl_exception_raise_named("TypeError","list operation on null value");return 0;}
+    if(k->tag!=SWPL_ANY_INT){swpl_exception_raise_named("TypeError","list indices must be integers or slices, not str");return 0;}
+    int64_t at=k->payload;if(at<0)at+=(int64_t)l->len;
+    if(at<0||(uint64_t)at>=(uint64_t)l->len){swpl_exception_raise_named("IndexError","list assignment index out of range");return 0;}
+    /* Store into the list's own element representation: an `any` value
+     * is reboxed to elem_kind (or kept boxed when the kind is unknown). */
+    int changed=0;int64_t raw=swpl_rebox_value(val,SWPL_ELEM_KIND_ANY,l->elem_kind?(int)l->elem_kind:SWPL_ELEM_KIND_ANY,&changed);
+    if(swpl_exception_pending())return 0;
+    swpl_list_set(l,at,raw);return 1;
+  }
+  if(v->tag==SWPL_ANY_MAP){
+    SwplNativeMap*m=(SwplNativeMap*)(uintptr_t)(uint64_t)v->payload;
+    if(!m){swpl_exception_raise_named("TypeError","map operation on null value");return 0;}
+    if(k->tag==SWPL_ANY_INT){
+      if(m->key_kind==2){swpl_exception_raise_named("TypeError","map keys are strings, not int");return 0;}
+      int changed=0;int64_t raw=swpl_rebox_value(val,SWPL_ELEM_KIND_ANY,m->value_kind?(int)m->value_kind:SWPL_ELEM_KIND_ANY,&changed);
+      if(swpl_exception_pending())return 0;
+      swpl_map_set(m,k->payload,raw);return 1;
+    }
+    if(k->tag==SWPL_ANY_STR){
+      if(m->key_kind==1){swpl_exception_raise_named("TypeError","map keys are integers, not str");return 0;}
+      int changed=0;int64_t raw=swpl_rebox_value(val,SWPL_ELEM_KIND_ANY,m->value_kind?(int)m->value_kind:SWPL_ELEM_KIND_ANY,&changed);
+      if(swpl_exception_pending())return 0;
+      swpl_map_set_str(m,k->payload,raw);return 1;
+    }
+    swpl_exception_raise_named("TypeError","indices must be integers or strings");return 0;
+  }
+  {char msg[96];snprintf(msg,sizeof msg,"'%s' object does not support item assignment",swpl_any_tag_name(v->tag));swpl_exception_raise_named("TypeError",msg);return 0;}
+}
+int64_t swpl_dynamic_any_next(int64_t value,int64_t index){
+  SwplAnyValue*v=swpl_find_any_value((const void*)(uintptr_t)(uint64_t)value);
+  if(!v){swpl_exception_raise_named("TypeError","value is not iterable");return 0;}
+  if(index<0){swpl_exception_raise_named("IndexError","iteration index out of range");return 0;}
+  if(v->tag==SWPL_ANY_LIST){
+    SwplNativeList*l=(SwplNativeList*)(uintptr_t)(uint64_t)v->payload;
+    if(!l){swpl_exception_raise_named("TypeError","list operation on null value");return 0;}
+    if((uint64_t)index>=(uint64_t)l->len){swpl_exception_raise_named("IndexError","list index out of range");return 0;}
+    return swpl_dynamic_element_box(swpl_list_get(l,index),l->elem_kind);
+  }
+  if(v->tag==SWPL_ANY_MAP){
+    SwplNativeMap*m=(SwplNativeMap*)(uintptr_t)(uint64_t)v->payload;
+    if(!m){swpl_exception_raise_named("TypeError","map operation on null value");return 0;}
+    if((uint64_t)index>=(uint64_t)m->len){swpl_exception_raise_named("IndexError","map iteration index out of range");return 0;}
+    int64_t key=swpl_map_key_at(m,index);
+    if(swpl_exception_pending())return 0;
+    if(m->key_kind==2)return swpl_any_box(SWPL_ANY_STR,key);
+    return swpl_any_box(SWPL_ANY_INT,key);
+  }
+  if(v->tag==SWPL_ANY_STR){
+    int64_t id=swpl_str_index_id(v->payload,index);
+    if(swpl_exception_pending())return 0;
+    return swpl_any_box(SWPL_ANY_STR,id);
+  }
+  {char msg[96];snprintf(msg,sizeof msg,"'%s' object is not iterable",swpl_any_tag_name(v->tag));swpl_exception_raise_named("TypeError",msg);return 0;}
+}
+
 static SWPL_ALWAYS_INLINE const char *swpl_string_lookup(int64_t id){if(id>=0&&(uint64_t)id<string_by_id_cap&&string_by_id[id])return string_by_id[id];for(StringEntry*e=strings;e;e=e->next)if(e->id==id)return e->value;return NULL;}
 int64_t swpl_object_call_id(SwplObject*object,int64_t method_name_id,const int64_t*args,size_t argc){
   const char *name=swpl_string_lookup(method_name_id);
   if(!name){swpl_exception_raise_named("AttributeError","invalid method-name string id");return 0;}
   return swpl_object_call(object,name,args,argc);
+}
+/* ---- Callable objects (bound methods, lambdas, nested fns) and
+ * dynamic `any` member access. A callable wraps a function address
+ * plus a context pointer: the receiver for a bound method, or the
+ * capture-environment list (`List<any>`) for a lambda/nested fn. The
+ * wrapped entry point takes the context as its first argument, so a
+ * single indirect-call shape (`call fn(ctx, user_args...)`) serves
+ * both. Plain function values stay raw addresses; generated indirect
+ * calls ask `swpl_callable_is` (a heap-index probe, never a wild
+ * dereference) which shape a callee value has. The context slot is
+ * the one GC-traced payload field; the function-address slot is
+ * deliberately untraced (code is not a heap object). */
+#define SWPL_CALLABLE_TYPE_ID 4294967280u
+#define SWPL_CALLABLE_MAGIC UINT64_C(0x5357504c43414c31) /* "SWPLCAL1" */
+static const SwplClass *swpl_callable_class(void){
+  static const size_t offsets[1]={16};
+  static const SwplClass *klass;
+  if(!klass)klass=swpl_class_register(SWPL_CALLABLE_TYPE_ID,"__SwplCallable",0,32,offsets,1,NULL,NULL,0);
+  return klass;
+}
+static SwplObject *swpl_as_callable(int64_t value){
+  SwplObject*o=swpl_find_heap_object((const void*)(uintptr_t)(uint64_t)value);
+  if(!o||!o->klass||o->klass->type_id!=SWPL_CALLABLE_TYPE_ID)return NULL;
+  uint64_t magic=0;memcpy(&magic,o->payload,sizeof(magic));
+  return magic==SWPL_CALLABLE_MAGIC?o:NULL;
+}
+int64_t swpl_callable_new_m(int64_t context,int64_t function,int64_t method_code){
+  const SwplClass *klass=swpl_callable_class();
+  if(!klass){swpl_exception_raise_named("TypeError","callable class registration failed");return 0;}
+  SwplObject*o=swpl_object_alloc(klass);
+  if(!o)return 0;
+  uint64_t magic=SWPL_CALLABLE_MAGIC;memcpy(o->payload,&magic,sizeof(magic));
+  memcpy(o->payload+8,&function,sizeof(function));
+  /* Through the field-setter so a heap-object context is retained. */
+  swpl_object_field_set(o,16,context);
+  /* method_code: 0 = closure (call fn(ctx,args...)); >0 = bound
+   * instance method dispatch code `method_name_string_id + 1`;
+   * -1 = static/unbound (call fn(args...) directly, no ctx). */
+  memcpy(o->payload+24,&method_code,sizeof(method_code));
+  return (int64_t)(uintptr_t)o;
+}
+int64_t swpl_callable_new(int64_t context,int64_t function){return swpl_callable_new_m(context,function,0);}
+int64_t swpl_callable_is(int64_t value){return swpl_as_callable(value)?1:0;}
+int64_t swpl_callable_fn(int64_t value){
+  SwplObject*o=swpl_as_callable(value);if(!o)return value;
+  int64_t fn=0;memcpy(&fn,o->payload+8,sizeof(fn));return fn;
+}
+int64_t swpl_callable_ctx(int64_t value){
+  SwplObject*o=swpl_as_callable(value);if(!o)return 0;
+  int64_t ctx=0;memcpy(&ctx,o->payload+16,sizeof(ctx));return ctx;
+}
+int64_t swpl_callable_method_code(int64_t value){
+  SwplObject*o=swpl_as_callable(value);if(!o)return 0;
+  int64_t code=0;memcpy(&code,o->payload+24,sizeof(code));return code;
+}
+/* Class field registry for dynamic `any` member access: generated
+ * code registers every declared field's (class, name, offset, any
+ * tag) at module init; tag 0 means the field is `any`-typed and its
+ * stored payload is already a boxed dynamic value. */
+typedef struct SwplFieldReg { char *class_name,*field_name; size_t offset; int64_t tag; struct SwplFieldReg *next; } SwplFieldReg;
+static SwplFieldReg *swpl_field_regs;
+static char *swpl_dup_cstr(const char *s){size_t n=strlen(s)+1;char*p=(char*)malloc(n);if(p)memcpy(p,s,n);return p;}
+void swpl_class_field_register(const char *class_name,const char *field_name,int64_t offset,int64_t tag){
+  if(!class_name||!field_name||offset<0)return;
+  for(SwplFieldReg*r=swpl_field_regs;r;r=r->next)if(!strcmp(r->class_name,class_name)&&!strcmp(r->field_name,field_name))return;
+  SwplFieldReg*r=(SwplFieldReg*)calloc(1,sizeof(*r));if(!r)return;
+  r->class_name=swpl_dup_cstr(class_name);r->field_name=swpl_dup_cstr(field_name);
+  if(!r->class_name||!r->field_name){free(r->class_name);free(r->field_name);free(r);return;}
+  r->offset=(size_t)offset;r->tag=tag;r->next=swpl_field_regs;swpl_field_regs=r;
+}
+static SwplFieldReg *swpl_find_field(SwplObject*o,const char *field){
+  for(const SwplClass*k=o?o->klass:NULL;k;k=k->base){
+    if(!k->name)continue;
+    for(SwplFieldReg*r=swpl_field_regs;r;r=r->next)if(!strcmp(r->class_name,k->name)&&!strcmp(r->field_name,field))return r;
+  }
+  return NULL;
+}
+static SwplObject *swpl_any_as_object(int64_t receiver){
+  SwplAnyValue*v=swpl_find_any_value((const void*)(uintptr_t)(uint64_t)receiver);
+  if(v){
+    if(v->tag!=SWPL_ANY_OBJECT){swpl_exception_raise_named("TypeError","member access on a non-object dynamic value");return NULL;}
+    return swpl_find_heap_object((const void*)(uintptr_t)(uint64_t)v->payload);
+  }
+  return swpl_find_heap_object((const void*)(uintptr_t)(uint64_t)receiver);
+}
+int64_t swpl_any_member_get(int64_t receiver,int64_t field_id){
+  /* `a.call` on a dynamic value holding a function/callable is the
+   * value itself (explicit call spelling), for both raw function
+   * addresses (tag FUNCTION) and callable objects (bound methods /
+   * closures). Checked before the object-field path, which would
+   * raise "member access on a non-object" for tag FUNCTION. */
+  {
+    const char *call_name=swpl_string_lookup(field_id);
+    if(call_name&&!strcmp(call_name,"call")){
+      SwplAnyValue*v=swpl_find_any_value((const void*)(uintptr_t)(uint64_t)receiver);
+      int64_t payload=v?v->payload:receiver;
+      if((v&&v->tag==SWPL_ANY_FUNCTION)||swpl_as_callable(payload)){
+        return v?receiver:swpl_any_box(SWPL_ANY_FUNCTION,payload);
+      }
+    }
+  }
+  SwplObject*o=swpl_any_as_object(receiver);
+  if(!o){if(!swpl_exception_pending())swpl_exception_raise_named("TypeError","member access on a value that is not an object");return 0;}
+  const char *field=swpl_string_lookup(field_id);
+  if(!field){swpl_exception_raise_named("AttributeError","invalid field-name string id");return 0;}
+  SwplFieldReg*r=swpl_find_field(o,field);
+  if(!r){
+    /* Method name: return a bound-method callable boxed as `any`, so
+     * `var f = a.get; f()` and `a.get()` both dispatch polymorphically
+     * through the vtable (code = field_id + 1). */
+    for(const SwplClass*k=o->klass;k;k=k->base){
+      const SwplVTable*vt=k->vtable;
+      if(!vt||!vt->method_names)continue;
+      for(size_t i=0;i<vt->method_count;i++)if(vt->method_names[i]&&!strcmp(vt->method_names[i],field)){
+        int64_t callable=swpl_callable_new_m((int64_t)(uintptr_t)o,0,field_id+1);
+        if(!callable)return 0;
+        return swpl_any_box(SWPL_ANY_FUNCTION,callable);
+      }
+    }
+    char message[256];(void)snprintf(message,sizeof(message),"'%s' object has no attribute '%s'",o->klass&&o->klass->name?o->klass->name:"<unknown>",field);
+    swpl_exception_raise_named("AttributeError",message);return 0;
+  }
+  int64_t raw=swpl_object_field_get(o,r->offset);
+  if(swpl_exception_pending())return 0;
+  if(r->tag==0)return raw; /* any-typed field: payload is already boxed */
+  return swpl_any_box(r->tag,raw);
+}
+int64_t swpl_any_member_set(int64_t receiver,int64_t field_id,int64_t value){
+  SwplObject*o=swpl_any_as_object(receiver);
+  if(!o){if(!swpl_exception_pending())swpl_exception_raise_named("TypeError","member assignment on a value that is not an object");return 0;}
+  const char *field=swpl_string_lookup(field_id);
+  if(!field){swpl_exception_raise_named("AttributeError","invalid field-name string id");return 0;}
+  SwplFieldReg*r=swpl_find_field(o,field);
+  if(!r){
+    char message[256];(void)snprintf(message,sizeof(message),"'%s' object has no attribute '%s'",o->klass&&o->klass->name?o->klass->name:"<unknown>",field);
+    swpl_exception_raise_named("AttributeError",message);return 0;
+  }
+  int64_t raw=value;
+  if(r->tag!=0){
+    SwplAnyValue*v=swpl_find_any_value((const void*)(uintptr_t)(uint64_t)value);
+    if(v)raw=swpl_any_unbox(value,r->tag);
+  }
+  if(swpl_exception_pending())return 0;
+  swpl_object_field_set(o,r->offset,raw);
+  return value;
+}
+int64_t swpl_any_payload(int64_t value){
+  SwplAnyValue*v=swpl_find_any_value((const void*)(uintptr_t)(uint64_t)value);
+  return v?v->payload:value;
+}
+/* Method/function return-tag registries let dynamic calls box their
+ * raw result correctly. Tag 10 is the sentinel for "declared -> any"
+ * (the thunk already returned a boxed pointer); tag 0 is unknown. */
+typedef struct SwplMethodTag { char *class_name,*method_name; int64_t tag; struct SwplMethodTag *next; } SwplMethodTag;
+static SwplMethodTag *swpl_method_tags;
+void swpl_method_return_register(const char *class_name,const char *method_name,int64_t tag){
+  if(!class_name||!method_name)return;
+  for(SwplMethodTag*r=swpl_method_tags;r;r=r->next)if(!strcmp(r->class_name,class_name)&&!strcmp(r->method_name,method_name))return;
+  SwplMethodTag*r=(SwplMethodTag*)calloc(1,sizeof(*r));if(!r)return;
+  r->class_name=swpl_dup_cstr(class_name);r->method_name=swpl_dup_cstr(method_name);
+  if(!r->class_name||!r->method_name){free(r->class_name);free(r->method_name);free(r);return;}
+  r->tag=tag;r->next=swpl_method_tags;swpl_method_tags=r;
+}
+static int64_t swpl_find_method_tag(SwplObject*o,const char *method){
+  for(const SwplClass*k=o?o->klass:NULL;k;k=k->base){
+    if(!k->name)continue;
+    for(SwplMethodTag*r=swpl_method_tags;r;r=r->next)if(!strcmp(r->class_name,k->name)&&!strcmp(r->method_name,method))return r->tag;
+  }
+  return -1;
+}
+int64_t swpl_box_by_tag(int64_t tag,int64_t raw){
+  if(tag==10)return raw;
+  if(tag==SWPL_ANY_NONE)return swpl_any_box(SWPL_ANY_NONE,0);
+  if(tag<SWPL_ANY_INT||tag>SWPL_ANY_FUNCTION){swpl_exception_raise_named("TypeError","cannot determine the result type of a dynamic call");return 0;}
+  return swpl_any_box(tag,raw);
+}
+int64_t swpl_object_call_id_any(SwplObject *object,int64_t method_name_id,const int64_t *args,size_t argc){
+  const char *name=swpl_string_lookup(method_name_id);
+  if(!name){swpl_exception_raise_named("AttributeError","invalid method-name string id");return 0;}
+  int64_t raw=swpl_object_call(object,name,args,argc);
+  if(swpl_exception_pending())return 0;
+  return swpl_box_by_tag(swpl_find_method_tag(object,name),raw);
+}
+typedef struct SwplFnTag { int64_t fn,tag; struct SwplFnTag *next; } SwplFnTag;
+static SwplFnTag *swpl_fn_tags;
+void swpl_function_return_register(int64_t fn,int64_t tag){
+  if(!fn)return;
+  for(SwplFnTag*r=swpl_fn_tags;r;r=r->next)if(r->fn==fn)return;
+  SwplFnTag*r=(SwplFnTag*)calloc(1,sizeof(*r));if(!r)return;
+  r->fn=fn;r->tag=tag;r->next=swpl_fn_tags;swpl_fn_tags=r;
+}
+int64_t swpl_function_return_tag(int64_t fn){
+  for(SwplFnTag*r=swpl_fn_tags;r;r=r->next)if(r->fn==fn)return r->tag;
+  return 0;
+}
+/* Parameter representation masks, the argument-side counterpart of the
+ * return-tag registries above. Bit j set means the callee expects
+ * argument j in boxed `any` representation (its declared parameter
+ * type is `any`); clear means the raw slot representation every
+ * concrete parameter type uses. Dynamic dispatch (`callee: any`)
+ * cannot know the callee signature statically, so generated code
+ * asks the registry for the mask and adapts each argument (box a
+ * concrete value, or payload-extract a boxed `any`) before the
+ * indirect call. Unknown callees default to mask 0 (raw), matching
+ * the pre-registry behaviour. */
+typedef struct SwplFnParamMask { int64_t fn,mask; struct SwplFnParamMask *next; } SwplFnParamMask;
+static SwplFnParamMask *swpl_fn_param_masks;
+void swpl_function_param_register(int64_t fn,int64_t mask){
+  if(!fn)return;
+  for(SwplFnParamMask*r=swpl_fn_param_masks;r;r=r->next)if(r->fn==fn)return;
+  SwplFnParamMask*r=(SwplFnParamMask*)calloc(1,sizeof(*r));if(!r)return;
+  r->fn=fn;r->mask=mask;r->next=swpl_fn_param_masks;swpl_fn_param_masks=r;
+}
+int64_t swpl_function_param_mask(int64_t fn){
+  for(SwplFnParamMask*r=swpl_fn_param_masks;r;r=r->next)if(r->fn==fn)return r->mask;
+  return 0;
+}
+typedef struct SwplMethodParamMask { char *class_name,*method_name; int64_t mask; struct SwplMethodParamMask *next; } SwplMethodParamMask;
+static SwplMethodParamMask *swpl_method_param_masks;
+void swpl_method_param_register(const char *class_name,const char *method_name,int64_t mask){
+  if(!class_name||!method_name)return;
+  for(SwplMethodParamMask*r=swpl_method_param_masks;r;r=r->next)if(!strcmp(r->class_name,class_name)&&!strcmp(r->method_name,method_name))return;
+  SwplMethodParamMask*r=(SwplMethodParamMask*)calloc(1,sizeof(*r));if(!r)return;
+  r->class_name=swpl_dup_cstr(class_name);r->method_name=swpl_dup_cstr(method_name);
+  if(!r->class_name||!r->method_name){free(r->class_name);free(r->method_name);free(r);return;}
+  r->mask=mask;r->next=swpl_method_param_masks;swpl_method_param_masks=r;
+}
+int64_t swpl_object_method_param_mask(int64_t receiver,int64_t method_name_id){
+  SwplObject*o=swpl_find_heap_object((const void*)(uintptr_t)(uint64_t)receiver);
+  if(!o)return 0;
+  const char *name=swpl_string_lookup(method_name_id);
+  if(!name)return 0;
+  for(const SwplClass*k=o->klass;k;k=k->base){
+    if(!k->name)continue;
+    for(SwplMethodParamMask*r=swpl_method_param_masks;r;r=r->next)if(!strcmp(r->class_name,k->name)&&!strcmp(r->method_name,name))return r->mask;
+  }
+  return 0;
 }
 int swpl_exception_report(void){
   if(swpl_current_exception_type<0)return 0;
@@ -1502,10 +2013,12 @@ static char **swpl_argv_from_list(void *list_value){
   return argv;
 }
 #if defined(_WIN32)
-/* Windows has no fork/execvp. exec/spawn go through the CRT spawn family
+/* Windows has no fork/execvp. exec goes through the CRT spawn family
    (still no shell); capture quotes each argument for _popen's command
-   line, which the CRT then parses back apart. Interactive spawned
-   processes (stdin/stdout pipes) are POSIX-only for now. */
+   line, which the CRT then parses back apart. Interactive spawn uses
+   CreateProcess with inheritable stdin/stdout pipes, mirroring the
+   POSIX fork/execvp version below: the child's stderr is inherited and
+   writes to a dead child fail instead of raising an exception. */
 int64_t swpl_os_exec_argv(void *list_value){
   char **argv=swpl_argv_from_list(list_value);
   if(!argv)return -1;
@@ -1540,18 +2053,180 @@ int64_t swpl_os_popen_argv(void *list_value){
   buf[len2]='\0';
   return swpl_string_store_owned(buf);
 }
-typedef struct SwplProcess { int64_t id; int64_t pid; FILE *in,*out; int waited; int64_t status; struct SwplProcess *next; } SwplProcess;
+typedef struct SwplProcess { int64_t id; int64_t pid; HANDLE hprocess; HANDLE hthread; FILE *in,*out; int waited; int64_t status; struct SwplProcess *next; } SwplProcess;
 static SwplProcess *swpl_processes; static int64_t swpl_next_process_id=1;
 static SwplProcess *swpl_process_lookup(int64_t id){for(SwplProcess*p=swpl_processes;p;p=p->next)if(p->id==id)return p;return NULL;}
-int64_t swpl_os_spawn_argv(void *list_value){
-  (void)list_value;
-  swpl_exception_raise_named("OSError","interactive spawned processes are not available on Windows yet");
-  return -1;
+static SwplProcess *swpl_process_require(int64_t id){
+  SwplProcess *p=swpl_process_lookup(id);
+  if(!p)swpl_exception_raise_named("ValueError","invalid process handle");
+  return p;
 }
-int64_t swpl_os_process_read_line(int64_t handle){(void)handle;swpl_exception_raise_named("ValueError","invalid process handle");return swpl_string_store_borrowed_len("",0);}
-int64_t swpl_os_process_write(int64_t handle,int64_t text_id){(void)handle;(void)text_id;return 0;}
-int64_t swpl_os_process_wait(int64_t handle){SwplProcess*p=swpl_process_lookup(handle);return p?p->status:-1;}
-int64_t swpl_os_process_kill(int64_t handle){(void)handle;return 0;}
+static int swpl_cmdline_append(char **buf,size_t *cap,size_t *len,char c){
+  if(*len+2>*cap){
+    if(*cap>SIZE_MAX/2)return 0;
+    size_t nc=*cap*2;char *nb=(char *)realloc(*buf,nc);
+    if(!nb)return 0;
+    *buf=nb;*cap=nc;
+  }
+  (*buf)[(*len)++]=c;
+  return 1;
+}
+/* Quote argv for CreateProcess using the standard CRT rules: wrap in
+   double quotes, double a run of backslashes that precedes a quote or
+   the closing quote, and backslash-escape embedded quotes. */
+static char *swpl_windows_command_line(char **argv){
+  size_t cap=256,len=0;char *buf=(char *)malloc(cap);
+  if(!buf)return NULL;
+  for(size_t i=0;argv[i];i++){
+    if(i&&!swpl_cmdline_append(&buf,&cap,&len,' ')){free(buf);return NULL;}
+    if(!swpl_cmdline_append(&buf,&cap,&len,'"')){free(buf);return NULL;}
+    const char *p=argv[i];
+    while(*p){
+      if(*p=='\\'){
+        size_t run=0;while(p[run]=='\\')run++;
+        const char *next=p+run;
+        size_t emit=(*next=='"'||*next=='\0')?run*2:run;
+        for(size_t k=0;k<emit;k++)if(!swpl_cmdline_append(&buf,&cap,&len,'\\')){free(buf);return NULL;}
+        p=next;
+        continue;
+      }
+      if(*p=='"'){
+        if(!swpl_cmdline_append(&buf,&cap,&len,'\\')||!swpl_cmdline_append(&buf,&cap,&len,'"')){free(buf);return NULL;}
+        p++;
+        continue;
+      }
+      if(!swpl_cmdline_append(&buf,&cap,&len,*p)){free(buf);return NULL;}
+      p++;
+    }
+    if(!swpl_cmdline_append(&buf,&cap,&len,'"')){free(buf);return NULL;}
+  }
+  buf[len]='\0';
+  return buf;
+}
+int64_t swpl_os_spawn_argv(void *list_value){
+  char **argv=swpl_argv_from_list(list_value);
+  if(!argv)return -1;
+  char *cmdline=swpl_windows_command_line(argv);
+  if(!cmdline){free(argv);swpl_exception_raise_named("MemoryError","unable to allocate command line");return -1;}
+  SECURITY_ATTRIBUTES sa;
+  sa.nLength=sizeof(sa);sa.lpSecurityDescriptor=NULL;sa.bInheritHandle=TRUE;
+  HANDLE in_read=NULL,in_write=NULL,out_read=NULL,out_write=NULL;
+  if(!CreatePipe(&in_read,&in_write,&sa,0)||!CreatePipe(&out_read,&out_write,&sa,0)){
+    if(in_read)CloseHandle(in_read);
+    if(in_write)CloseHandle(in_write);
+    if(out_read)CloseHandle(out_read);
+    if(out_write)CloseHandle(out_write);
+    free(cmdline);free(argv);
+    swpl_exception_raise_named("OSError","unable to create pipes");
+    return -1;
+  }
+  /* Only the child's ends (in_read/out_write) stay inheritable. */
+  SetHandleInformation(in_write,HANDLE_FLAG_INHERIT,0);
+  SetHandleInformation(out_read,HANDLE_FLAG_INHERIT,0);
+  STARTUPINFOA si;ZeroMemory(&si,sizeof(si));
+  si.cb=sizeof(si);
+  si.dwFlags=STARTF_USESTDHANDLES;
+  si.hStdInput=in_read;
+  si.hStdOutput=out_write;
+  si.hStdError=GetStdHandle(STD_ERROR_HANDLE);
+  PROCESS_INFORMATION pi;ZeroMemory(&pi,sizeof(pi));
+  fflush(stdout);fflush(stderr);
+  BOOL ok=CreateProcessA(NULL,cmdline,NULL,NULL,TRUE,0,NULL,NULL,&si,&pi);
+  free(cmdline);free(argv);
+  CloseHandle(in_read);CloseHandle(out_write);
+  if(!ok){
+    CloseHandle(in_write);CloseHandle(out_read);
+    swpl_exception_raise_named("OSError","unable to start process");
+    return -1;
+  }
+  SwplProcess *proc=(SwplProcess *)calloc(1,sizeof(SwplProcess));
+  if(!proc){
+    CloseHandle(in_write);CloseHandle(out_read);
+    TerminateProcess(pi.hProcess,1);
+    CloseHandle(pi.hProcess);CloseHandle(pi.hThread);
+    swpl_exception_raise_named("MemoryError","unable to register process");
+    return -1;
+  }
+  proc->id=swpl_next_process_id++;
+  proc->pid=(int64_t)pi.dwProcessId;
+  proc->hprocess=pi.hProcess;
+  proc->hthread=pi.hThread;
+  int in_fd=_open_osfhandle((intptr_t)in_write,_O_TEXT);
+  if(in_fd>=0){
+    proc->in=_fdopen(in_fd,"w");
+    if(!proc->in)_close(in_fd);
+  }else{
+    CloseHandle(in_write);
+  }
+  int out_fd=_open_osfhandle((intptr_t)out_read,_O_TEXT);
+  if(out_fd>=0){
+    proc->out=_fdopen(out_fd,"r");
+    if(!proc->out)_close(out_fd);
+  }else{
+    CloseHandle(out_read);
+  }
+  if(!proc->in||!proc->out){
+    if(proc->in)fclose(proc->in);
+    if(proc->out)fclose(proc->out);
+    TerminateProcess(pi.hProcess,1);
+    CloseHandle(pi.hProcess);CloseHandle(pi.hThread);
+    free(proc);
+    swpl_exception_raise_named("OSError","unable to open process pipes");
+    return -1;
+  }
+  proc->next=swpl_processes;swpl_processes=proc;
+  return proc->id;
+}
+int64_t swpl_os_process_read_line(int64_t handle){
+  SwplProcess *proc=swpl_process_require(handle);
+  if(!proc||!proc->out)return swpl_string_store_borrowed_len("",0);
+  size_t cap=128,len=0;char *buf=(char *)malloc(cap);
+  if(!buf)return swpl_string_store_borrowed_len("",0);
+  int c;int any=0;
+  while((c=fgetc(proc->out))!=EOF){
+    any=1;
+    if(c=='\n')break;
+    if(len+2>cap){
+      if(cap>SIZE_MAX/2){free(buf);return swpl_string_store_borrowed_len("",0);}
+      size_t nc=cap*2;char *nb=(char *)realloc(buf,nc);
+      if(!nb){free(buf);return swpl_string_store_borrowed_len("",0);}
+      buf=nb;cap=nc;
+    }
+    buf[len++]=(char)c;
+  }
+  if(!any){free(buf);return swpl_string_store_borrowed_len("",0);}
+  if(len&&buf[len-1]=='\r')len--;
+  int64_t id=swpl_string_store_borrowed_len(buf,len);
+  free(buf);
+  return id;
+}
+int64_t swpl_os_process_write(int64_t handle,int64_t text_id){
+  SwplProcess *proc=swpl_process_require(handle);
+  const char *text=swpl_string_lookup(text_id);
+  if(!proc||!text||!proc->in){if(text&&proc)swpl_exception_raise_named("ValueError","process stdin is closed");return 0;}
+  size_t len=swpl_cached_bytelen(text_id,text);
+  return fwrite(text,1,len,proc->in)==len&&fflush(proc->in)==0?1:0;
+}
+int64_t swpl_os_process_wait(int64_t handle){
+  SwplProcess *proc=swpl_process_require(handle);
+  if(!proc)return -1;
+  if(proc->in){fclose(proc->in);proc->in=NULL;}
+  if(!proc->waited){
+    if(proc->hprocess){
+      DWORD code=0;
+      if(WaitForSingleObject(proc->hprocess,INFINITE)==WAIT_OBJECT_0&&GetExitCodeProcess(proc->hprocess,&code))proc->status=(int64_t)code;
+      else proc->status=-1;
+      CloseHandle(proc->hprocess);proc->hprocess=NULL;
+    }
+    if(proc->hthread){CloseHandle(proc->hthread);proc->hthread=NULL;}
+    proc->waited=1;
+  }
+  return proc->status;
+}
+int64_t swpl_os_process_kill(int64_t handle){
+  SwplProcess *proc=swpl_process_require(handle);
+  return proc&&proc->hprocess&&TerminateProcess(proc->hprocess,1)?1:0;
+}
 #else
 typedef struct SwplProcess { int64_t id; pid_t pid; FILE *in,*out; int waited; int64_t status; struct SwplProcess *next; } SwplProcess;
 static SwplProcess *swpl_processes; static int64_t swpl_next_process_id=1;
@@ -3968,6 +4643,78 @@ int64_t swpl_str_slice_ids(int64_t text_id,int64_t start,int64_t stop){
   memcpy(copy,text+(size_t)lo,count);copy[count]='\0';
   return swpl_string_store_owned(copy);
 }
+/* Python slice semantics for `obj[start:stop:step]`: flags bit0/1/2 mark
+ * start/stop/step as given (absent parts arrive as None and clear the
+ * bit). Bounds are normalized with CPython's algorithm: negative values
+ * wrap by `length`, then clamp into [lower, upper] where the window
+ * depends on the step sign. Step 0 is a ValueError. */
+static int swpl_slice_bounds(int64_t length,int64_t flags,int64_t start,int64_t stop,int64_t step,int64_t*lo,int64_t*hi,int64_t*st){
+  int64_t step_value=(flags&4)?step:1;
+  if(step_value==0){swpl_exception_raise_named("ValueError","slice step cannot be zero");return 0;}
+  int64_t lower=step_value>0?0:-1;
+  int64_t upper=step_value>0?length:length-1;
+  int64_t a=(flags&1)?start:(step_value>0?lower:upper);
+  if(flags&1){if(a<0){a+=length;if(a<lower)a=lower;}else if(a>upper)a=upper;}
+  int64_t b=(flags&2)?stop:(step_value>0?upper:lower);
+  if(flags&2){if(b<0){b+=length;if(b<lower)b=lower;}else if(b>upper)b=upper;}
+  *lo=a;*hi=b;*st=step_value;return 1;
+}
+int64_t swpl_slice_str_id(int64_t text_id,int64_t flags,int64_t start,int64_t stop,int64_t step){
+  const char*text=swpl_string_lookup(text_id);
+  if(!text){swpl_exception_raise_named("ValueError","slice expects a valid string");return -1;}
+  size_t length=strlen(text);
+  int64_t lo,hi,st;
+  if(!swpl_slice_bounds((int64_t)length,flags,start,stop,step,&lo,&hi,&st))return -1;
+  size_t count=0;
+  if(st>0){for(int64_t i=lo;i<hi;i+=st)count++;}
+  else{for(int64_t i=lo;i>hi;i+=st)count++;}
+  char*copy=(char*)malloc(count+1);
+  if(!copy){swpl_exception_raise_named("MemoryError","unable to allocate string slice");return -1;}
+  size_t at=0;
+  if(st>0){for(int64_t i=lo;i<hi;i+=st)copy[at++]=text[(size_t)i];}
+  else{for(int64_t i=lo;i>hi;i+=st)copy[at++]=text[(size_t)i];}
+  copy[at]='\0';
+  return swpl_string_store_owned(copy);
+}
+int64_t swpl_slice_list_id(int64_t list,int64_t flags,int64_t start,int64_t stop,int64_t step){
+  SwplNativeList*l=swpl_find_native_list((const void*)(uintptr_t)(uint64_t)list);
+  if(!l){swpl_exception_raise_named("TypeError","list operation on null value");return 0;}
+  int64_t lo,hi,st;
+  if(!swpl_slice_bounds((int64_t)l->len,flags,start,stop,step,&lo,&hi,&st))return 0;
+  void*out=swpl_list_new();if(!out)return 0;
+  ((SwplNativeList*)out)->elem_kind=l->elem_kind;
+  /* Flag bit 8 (parser starred-target desugar): result is a plain
+   * list even when slicing a tuple-flagged list, matching Python
+   * where `a, *rest = t` binds a list. Plain slices keep the flag. */
+  ((SwplNativeList*)out)->is_tuple=(flags&8)?0:l->is_tuple;
+  if(st>0){for(int64_t i=lo;i<hi;i+=st){swpl_list_push(out,l->items[(size_t)i]);if(swpl_exception_pending())return 0;}}
+  else{for(int64_t i=lo;i>hi;i+=st){swpl_list_push(out,l->items[(size_t)i]);if(swpl_exception_pending())return 0;}}
+  return (int64_t)(uintptr_t)out;
+}
+int64_t swpl_slice_any_id(int64_t box,int64_t flags,int64_t start,int64_t stop,int64_t step){
+  SwplAnyValue*v=swpl_require_any(box);if(!v)return 0;
+  if(v->tag==SWPL_ANY_STR){
+    int64_t sliced=swpl_slice_str_id(v->payload,flags,start,stop,step);
+    if(swpl_exception_pending())return 0;
+    return swpl_any_box(SWPL_ANY_STR,sliced);
+  }
+  if(v->tag==SWPL_ANY_LIST){
+    int64_t sliced=swpl_slice_list_id(v->payload,flags,start,stop,step);
+    if(swpl_exception_pending())return 0;
+    return swpl_any_box(SWPL_ANY_LIST,sliced);
+  }
+  swpl_exception_raise_named("TypeError","value is not sliceable (expected str or List)");
+  return 0;
+}
+/* Packs a dynamic slice bound: INT64_MIN for None (omitted), the payload
+ * for int/bool boxes, TypeError otherwise. */
+int64_t swpl_any_bound_value(int64_t box){
+  SwplAnyValue*v=swpl_require_any(box);if(!v)return 0;
+  if(v->tag==SWPL_ANY_NONE)return INT64_MIN;
+  if(v->tag==SWPL_ANY_INT||v->tag==SWPL_ANY_BOOL)return v->payload;
+  swpl_exception_raise_named("TypeError","slice indices must be integers or None");
+  return 0;
+}
 /* ---- shared dynamic buffer (regex and JSON) ---- */
 typedef struct SwplStrBuf { char *buf; size_t len,cap; } SwplStrBuf;
 static SWPL_ALWAYS_INLINE int swpl_sb_reserve(SwplStrBuf *b,size_t extra){
@@ -5106,6 +5853,11 @@ int64_t swpl_ord_id(int64_t text_id){
   const unsigned char *text=(const unsigned char*)swpl_string_lookup(text_id);
   if(!text){swpl_exception_raise_named("ValueError","ord() expects a valid string");return 0;}
   if(!*text){swpl_exception_raise_named("TypeError","ord() expected a character, but string of length 0 found");return 0;}
+  { /* Python ord() requires exactly one character. */
+    size_t total=0,pos=0;const unsigned char *s=text;
+    while(s[pos]){size_t w=swpl_utf8_codepoint_width(s+pos);if(!w)break;pos+=w;total++;}
+    if(total!=1){char msg[96];snprintf(msg,sizeof(msg),"ord() expected a character, but string of length %zu found",total);swpl_exception_raise_named("TypeError",msg);return 0;}
+  }
   size_t width=swpl_utf8_codepoint_width(text);
   if(!width){swpl_exception_raise_named("UnicodeError","string contains invalid UTF-8");return 0;}
   int64_t cp;
@@ -5177,18 +5929,37 @@ static int64_t swpl_object_dispatch_text(SwplObject *o,int prefer_str){
   return result;
 }
 static int64_t swpl_any_py_str_inner(int64_t value,int depth);
+/* Elements of a raw (unboxed) list/map that reach the any printers were
+ * never boxed (e.g. enumerate()/zip() pass-through pairs over typed
+ * lists): a raw 0 there is the int 0, not None — genuine None elements
+ * are boxed with the NONE tag and dispatch by tag. Unboxed scalars
+ * render as ints; boxed values and heap pointers recurse normally. */
+static int swpl_is_raw_scalar(int64_t value){
+  const void *p=(const void*)(uintptr_t)(uint64_t)value;
+  return !swpl_find_any_value(p)&&!swpl_find_native_list(p)&&!swpl_find_native_map(p)&&!swpl_find_heap_object(p);
+}
+static int64_t swpl_repr_any_inner(int64_t value,int64_t ascii_flag,int depth);
+static int64_t swpl_raw_elem_py_str(int64_t value,int depth){
+  if(swpl_is_raw_scalar(value)){char buf[32];snprintf(buf,sizeof(buf),"%" PRId64,value);return swpl_store_cstr(buf);}
+  return swpl_any_py_str_inner(value,depth);
+}
+static int64_t swpl_raw_elem_repr(int64_t value,int64_t ascii_flag,int depth){
+  if(swpl_is_raw_scalar(value)){char buf[32];snprintf(buf,sizeof(buf),"%" PRId64,value);return swpl_store_cstr(buf);}
+  return swpl_repr_any_inner(value,ascii_flag,depth);
+}
 static int64_t swpl_any_py_str_inner(int64_t value,int depth){
   SwplAnyValue *v=swpl_find_any_value((const void*)(uintptr_t)(uint64_t)value);
   if(!v){
     SwplNativeList *rl=swpl_find_native_list((const void*)(uintptr_t)(uint64_t)value);
     if(rl&&depth<=100){
-      SwplStrBuf b={0};if(!swpl_sb_putc(&b,'[')){free(b.buf);return -1;}
+      SwplStrBuf b={0};if(!swpl_sb_putc(&b,rl->is_tuple?'(':'[')){free(b.buf);return -1;}
       for(size_t i=0;i<rl->len;i++){
         if(i&&!swpl_sb_puts(&b,", ")){free(b.buf);return -1;}
-        int64_t part=swpl_any_py_str_inner(rl->items[i],depth+1);if(part<0){free(b.buf);return -1;}
+        int64_t part=swpl_raw_elem_py_str(rl->items[i],depth+1);if(part<0){free(b.buf);return -1;}
         const char *ps=swpl_string_lookup(part);if(!ps||!swpl_sb_puts(&b,ps)){free(b.buf);return -1;}
       }
-      if(!swpl_sb_putc(&b,']')){free(b.buf);return -1;}
+      if(rl->is_tuple&&rl->len==1&&!swpl_sb_putc(&b,',')){free(b.buf);return -1;}
+      if(!swpl_sb_putc(&b,rl->is_tuple?')':']')){free(b.buf);return -1;}
       return swpl_sb_store(&b);
     }
     SwplNativeMap *rm=swpl_find_native_map((const void*)(uintptr_t)(uint64_t)value);
@@ -5203,7 +5974,7 @@ static int64_t swpl_any_py_str_inner(int64_t value,int depth){
         else{char kb[32];snprintf(kb,sizeof(kb),"%" PRId64,rm->entries[i].key);kid=swpl_store_cstr(kb);}
         if(kid<0){free(b.buf);return -1;}
         const char *ks=swpl_string_lookup(kid);if(!ks||!swpl_sb_puts(&b,ks)||!swpl_sb_puts(&b,": ")){free(b.buf);return -1;}
-        int64_t part=swpl_any_py_str_inner(rm->entries[i].value,depth+1);if(part<0){free(b.buf);return -1;}
+        int64_t part=swpl_raw_elem_py_str(rm->entries[i].value,depth+1);if(part<0){free(b.buf);return -1;}
         const char *ps=swpl_string_lookup(part);if(!ps||!swpl_sb_puts(&b,ps)){free(b.buf);return -1;}
       }
       if(!swpl_sb_putc(&b,'}')){free(b.buf);return -1;}
@@ -5236,19 +6007,20 @@ static int64_t swpl_any_py_str_inner(int64_t value,int depth){
       buf[0]='\0';
       /* helper macro via goto-free inline code */
       {
-        const char *open="[";size_t olen=1;
+        const char *open=l&&l->is_tuple?"(":"[";size_t olen=1;
         if(len+olen+1>cap){cap=(len+olen+1)*2;char *nb=(char*)realloc(buf,cap);if(!nb){free(buf);swpl_exception_raise_named("MemoryError","unable to allocate string");return -1;}buf=nb;}
         memcpy(buf+len,open,olen);len+=olen;buf[len]='\0';
       }
       for(size_t i=0;i<l->len;i++){
         if(i){const char *sep=", ";size_t sl=2;if(len+sl+1>cap){cap=(len+sl+1)*2;char *nb=(char*)realloc(buf,cap);if(!nb){free(buf);swpl_exception_raise_named("MemoryError","unable to allocate string");return -1;}buf=nb;}memcpy(buf+len,sep,sl);len+=sl;buf[len]='\0';}
-        int64_t part=swpl_any_py_str_inner(l->items[i],depth+1);
+        int64_t part=swpl_raw_elem_py_str(l->items[i],depth+1);
         if(part<0){free(buf);return -1;}
         const char *ps=swpl_string_lookup(part);size_t pl=strlen(ps);
         if(len+pl+1>cap){size_t nc=cap;while(nc<len+pl+1)nc*=2;char *nb=(char*)realloc(buf,nc);if(!nb){free(buf);swpl_exception_raise_named("MemoryError","unable to allocate string");return -1;}buf=nb;cap=nc;}
         memcpy(buf+len,ps,pl);len+=pl;buf[len]='\0';
       }
-      {const char *close="]";if(len+2>cap){char *nb=(char*)realloc(buf,cap*2);if(!nb){free(buf);swpl_exception_raise_named("MemoryError","unable to allocate string");return -1;}buf=nb;}memcpy(buf+len,close,2);len+=1;}
+      if(l&&l->is_tuple&&l->len==1){const char *comma=",";if(len+2>cap){char *nb=(char*)realloc(buf,cap*2);if(!nb){free(buf);swpl_exception_raise_named("MemoryError","unable to allocate string");return -1;}buf=nb;cap*=2;}memcpy(buf+len,comma,1);len+=1;buf[len]='\0';}
+      {const char *close=l&&l->is_tuple?")":"]";if(len+2>cap){char *nb=(char*)realloc(buf,cap*2);if(!nb){free(buf);swpl_exception_raise_named("MemoryError","unable to allocate string");return -1;}buf=nb;}memcpy(buf+len,close,2);len+=1;}
       return swpl_string_store_owned(buf);
     }
     case SWPL_ANY_MAP:{
@@ -5275,7 +6047,7 @@ static int64_t swpl_any_py_str_inner(int64_t value,int depth){
         }
         if(len+3>cap){cap*=2;char *nb=(char*)realloc(buf,cap);if(!nb){free(buf);swpl_exception_raise_named("MemoryError","unable to allocate string");return -1;}buf=nb;}
         memcpy(buf+len,": ",2);len+=2;buf[len]='\0';
-        int64_t part=swpl_any_py_str_inner(m->entries[i].value,depth+1);
+        int64_t part=swpl_raw_elem_py_str(m->entries[i].value,depth+1);
         if(part<0){free(buf);return -1;}
         const char *ps=swpl_string_lookup(part);size_t pl=strlen(ps);
         while(len+pl+1>cap){cap*=2;char *nb=(char*)realloc(buf,cap);if(!nb){free(buf);swpl_exception_raise_named("MemoryError","unable to allocate string");return -1;}buf=nb;}
@@ -5576,13 +6348,14 @@ static int64_t swpl_repr_any_inner(int64_t value,int64_t ascii_flag,int depth){
        lists and of enumerate()/zip() results; render them recursively. */
     SwplNativeList *rl=swpl_find_native_list((const void*)(uintptr_t)(uint64_t)value);
     if(rl&&depth<=100){
-      SwplStrBuf b={0};if(!swpl_sb_putc(&b,'[')){free(b.buf);return -1;}
+      SwplStrBuf b={0};if(!swpl_sb_putc(&b,rl->is_tuple?'(':'[')){free(b.buf);return -1;}
       for(size_t i=0;i<rl->len;i++){
         if(i&&!swpl_sb_puts(&b,", ")){free(b.buf);return -1;}
-        int64_t part=swpl_repr_any_inner(rl->items[i],ascii_flag,depth+1);if(part<0){free(b.buf);return -1;}
+        int64_t part=swpl_raw_elem_repr(rl->items[i],ascii_flag,depth+1);if(part<0){free(b.buf);return -1;}
         const char *ps=swpl_string_lookup(part);if(!ps||!swpl_sb_puts(&b,ps)){free(b.buf);return -1;}
       }
-      if(!swpl_sb_putc(&b,']')){free(b.buf);return -1;}
+      if(rl->is_tuple&&rl->len==1&&!swpl_sb_putc(&b,',')){free(b.buf);return -1;}
+      if(!swpl_sb_putc(&b,rl->is_tuple?')':']')){free(b.buf);return -1;}
       return swpl_sb_store(&b);
     }
     SwplNativeMap *rm=swpl_find_native_map((const void*)(uintptr_t)(uint64_t)value);
@@ -5597,7 +6370,7 @@ static int64_t swpl_repr_any_inner(int64_t value,int64_t ascii_flag,int depth){
         else{char kb[32];snprintf(kb,sizeof(kb),"%" PRId64,rm->entries[i].key);kid=swpl_store_cstr(kb);}
         if(kid<0){free(b.buf);return -1;}
         const char *ks=swpl_string_lookup(kid);if(!ks||!swpl_sb_puts(&b,ks)||!swpl_sb_puts(&b,": ")){free(b.buf);return -1;}
-        int64_t part=swpl_repr_any_inner(rm->entries[i].value,ascii_flag,depth+1);if(part<0){free(b.buf);return -1;}
+        int64_t part=swpl_raw_elem_repr(rm->entries[i].value,ascii_flag,depth+1);if(part<0){free(b.buf);return -1;}
         const char *ps=swpl_string_lookup(part);if(!ps||!swpl_sb_puts(&b,ps)){free(b.buf);return -1;}
       }
       if(!swpl_sb_putc(&b,'}')){free(b.buf);return -1;}
@@ -5623,13 +6396,14 @@ static int64_t swpl_repr_any_inner(int64_t value,int64_t ascii_flag,int depth){
     case SWPL_ANY_LIST:{
       if(depth>100){swpl_exception_raise_named("ValueError","value is nested too deeply for repr()");return -1;}
       SwplNativeList *l=swpl_find_native_list((const void*)(uintptr_t)(uint64_t)v->payload);
-      SwplStrBuf b={0};if(!swpl_sb_putc(&b,'['))goto fail_list;
+      SwplStrBuf b={0};if(!swpl_sb_putc(&b,l&&l->is_tuple?'(':'['))goto fail_list;
       if(l)for(size_t i=0;i<l->len;i++){
         if(i&&!swpl_sb_puts(&b,", "))goto fail_list;
-        int64_t part=swpl_repr_any_inner(l->items[i],ascii_flag,depth+1);if(part<0){free(b.buf);return -1;}
+        int64_t part=swpl_raw_elem_repr(l->items[i],ascii_flag,depth+1);if(part<0){free(b.buf);return -1;}
         const char *ps=swpl_string_lookup(part);if(!ps||!swpl_sb_putn2(&b,ps,strlen(ps))){free(b.buf);return -1;}
       }
-      if(!swpl_sb_putc(&b,']'))goto fail_list;
+      if(l&&l->is_tuple&&l->len==1&&!swpl_sb_putc(&b,','))goto fail_list;
+      if(!swpl_sb_putc(&b,l&&l->is_tuple?')':']'))goto fail_list;
       return swpl_sb_store(&b);
       fail_list:free(b.buf);swpl_exception_raise_named("MemoryError","unable to allocate string");return -1;
     }
@@ -5645,7 +6419,7 @@ static int64_t swpl_repr_any_inner(int64_t value,int64_t ascii_flag,int depth){
         if(m->key_kind!=2){char kb[32];snprintf(kb,sizeof(kb),"%" PRId64,m->entries[i].key);kid=swpl_store_cstr(kb);}
         if(kid<0){free(b.buf);return -1;}
         const char *ks=swpl_string_lookup(kid);if(!ks||!swpl_sb_puts(&b,ks)||!swpl_sb_puts(&b,": "))goto fail_map;
-        int64_t part=swpl_repr_any_inner(m->entries[i].value,ascii_flag,depth+1);if(part<0){free(b.buf);return -1;}
+        int64_t part=swpl_raw_elem_repr(m->entries[i].value,ascii_flag,depth+1);if(part<0){free(b.buf);return -1;}
         const char *ps=swpl_string_lookup(part);if(!ps||!swpl_sb_puts(&b,ps))goto fail_map;
       }
       if(!swpl_sb_putc(&b,'}'))goto fail_map;
@@ -5663,41 +6437,46 @@ int64_t swpl_repr_any(int64_t value){return swpl_repr_any_inner(value,0,0);}
 int64_t swpl_ascii_any(int64_t value){return swpl_repr_any_inner(value,1,0);}
 int64_t swpl_list_repr_int(void *list){
   SwplNativeList *l=swpl_list_arg(list,"repr() expects a list");if(!l)return -1;
-  SwplStrBuf b={0};if(!swpl_sb_putc(&b,'['))goto fail;
+  SwplStrBuf b={0};if(!swpl_sb_putc(&b,l->is_tuple?'(':'['))goto fail;
   for(size_t i=0;i<l->len;i++){if(i&&!swpl_sb_puts(&b,", "))goto fail;char buf[32];snprintf(buf,sizeof(buf),"%" PRId64,l->items[i]);if(!swpl_sb_puts(&b,buf))goto fail;}
-  if(!swpl_sb_putc(&b,']'))goto fail;
+  if(l->is_tuple&&l->len==1&&!swpl_sb_putc(&b,','))goto fail;
+  if(!swpl_sb_putc(&b,l->is_tuple?')':']'))goto fail;
   return swpl_sb_store(&b);
 fail:free(b.buf);swpl_exception_raise_named("MemoryError","unable to allocate string");return -1;
 }
 int64_t swpl_list_repr_str(void *list){
   SwplNativeList *l=swpl_list_arg(list,"repr() expects a list");if(!l)return -1;
-  SwplStrBuf b={0};if(!swpl_sb_putc(&b,'['))goto fail;
+  SwplStrBuf b={0};if(!swpl_sb_putc(&b,l->is_tuple?'(':'['))goto fail;
   for(size_t i=0;i<l->len;i++){if(i&&!swpl_sb_puts(&b,", "))goto fail;int64_t part=swpl_repr_str_id(l->items[i],0);if(part<0){free(b.buf);return -1;}const char*ps=swpl_string_lookup(part);if(!ps||!swpl_sb_puts(&b,ps)){free(b.buf);return -1;}}
-  if(!swpl_sb_putc(&b,']'))goto fail;
+  if(l->is_tuple&&l->len==1&&!swpl_sb_putc(&b,','))goto fail;
+  if(!swpl_sb_putc(&b,l->is_tuple?')':']'))goto fail;
   return swpl_sb_store(&b);
 fail:free(b.buf);swpl_exception_raise_named("MemoryError","unable to allocate string");return -1;
 }
 int64_t swpl_list_repr_f64(void *list){
   SwplNativeList *l=swpl_list_arg(list,"repr() expects a list");if(!l)return -1;
-  SwplStrBuf b={0};if(!swpl_sb_putc(&b,'['))goto fail;
+  SwplStrBuf b={0};if(!swpl_sb_putc(&b,l->is_tuple?'(':'['))goto fail;
   for(size_t i=0;i<l->len;i++){if(i&&!swpl_sb_puts(&b,", "))goto fail;double d;memcpy(&d,&l->items[i],sizeof(d));int64_t part=swpl_float_to_str_id(d);if(part<0){free(b.buf);return -1;}const char*ps=swpl_string_lookup(part);if(!ps||!swpl_sb_puts(&b,ps)){free(b.buf);return -1;}}
-  if(!swpl_sb_putc(&b,']'))goto fail;
+  if(l->is_tuple&&l->len==1&&!swpl_sb_putc(&b,','))goto fail;
+  if(!swpl_sb_putc(&b,l->is_tuple?')':']'))goto fail;
   return swpl_sb_store(&b);
 fail:free(b.buf);swpl_exception_raise_named("MemoryError","unable to allocate string");return -1;
 }
 int64_t swpl_list_repr_bool(void *list){
   SwplNativeList *l=swpl_list_arg(list,"repr() expects a list");if(!l)return -1;
-  SwplStrBuf b={0};if(!swpl_sb_putc(&b,'['))goto fail;
+  SwplStrBuf b={0};if(!swpl_sb_putc(&b,l->is_tuple?'(':'['))goto fail;
   for(size_t i=0;i<l->len;i++){if(i&&!swpl_sb_puts(&b,", "))goto fail;if(!swpl_sb_puts(&b,l->items[i]?"True":"False"))goto fail;}
-  if(!swpl_sb_putc(&b,']'))goto fail;
+  if(l->is_tuple&&l->len==1&&!swpl_sb_putc(&b,','))goto fail;
+  if(!swpl_sb_putc(&b,l->is_tuple?')':']'))goto fail;
   return swpl_sb_store(&b);
 fail:free(b.buf);swpl_exception_raise_named("MemoryError","unable to allocate string");return -1;
 }
 int64_t swpl_list_repr_str_ascii(void *list){
   SwplNativeList *l=swpl_list_arg(list,"repr() expects a list");if(!l)return -1;
-  SwplStrBuf b={0};if(!swpl_sb_putc(&b,'['))goto fail;
+  SwplStrBuf b={0};if(!swpl_sb_putc(&b,l->is_tuple?'(':'['))goto fail;
   for(size_t i=0;i<l->len;i++){if(i&&!swpl_sb_puts(&b,", "))goto fail;int64_t part=swpl_repr_str_id(l->items[i],1);if(part<0){free(b.buf);return -1;}const char*ps=swpl_string_lookup(part);if(!ps||!swpl_sb_puts(&b,ps)){free(b.buf);return -1;}}
-  if(!swpl_sb_putc(&b,']'))goto fail;
+  if(l->is_tuple&&l->len==1&&!swpl_sb_putc(&b,','))goto fail;
+  if(!swpl_sb_putc(&b,l->is_tuple?')':']'))goto fail;
   return swpl_sb_store(&b);
 fail:free(b.buf);swpl_exception_raise_named("MemoryError","unable to allocate string");return -1;
 }
@@ -5714,20 +6493,22 @@ static int swpl_sb_put_repr_item(SwplStrBuf *b,int64_t item,int64_t mode,int64_t
 }
 int64_t swpl_list_repr_nested_mode(void *outer,int64_t inner_mode,int64_t ascii_flag){
   SwplNativeList *o=swpl_list_arg(outer,"repr() expects a list");if(!o)return -1;
-  SwplStrBuf b={0};if(!swpl_sb_putc(&b,'['))goto fail;
+  SwplStrBuf b={0};if(!swpl_sb_putc(&b,o->is_tuple?'(':'['))goto fail;
   for(size_t i=0;i<o->len;i++){
     if(i&&!swpl_sb_puts(&b,", "))goto fail;
     void *ip=(void*)(uintptr_t)(uint64_t)o->items[i];
     SwplAnyValue *bv=swpl_find_any_value(ip);
     SwplNativeList *inner=(bv&&bv->tag==SWPL_ANY_LIST)?swpl_find_native_list((const void*)(uintptr_t)(uint64_t)bv->payload):swpl_find_native_list(ip);
-    if(!swpl_sb_putc(&b,'['))goto fail;
+    if(!swpl_sb_putc(&b,inner&&inner->is_tuple?'(':'['))goto fail;
     if(inner)for(size_t j=0;j<inner->len;j++){
       if(j&&!swpl_sb_puts(&b,", "))goto fail;
       if(!swpl_sb_put_repr_item(&b,inner->items[j],inner_mode,ascii_flag)){free(b.buf);return -1;}
     }
-    if(!swpl_sb_putc(&b,']'))goto fail;
+    if(inner&&inner->is_tuple&&inner->len==1&&!swpl_sb_putc(&b,','))goto fail;
+    if(!swpl_sb_putc(&b,inner&&inner->is_tuple?')':']'))goto fail;
   }
-  if(!swpl_sb_putc(&b,']'))goto fail;
+  if(o->is_tuple&&o->len==1&&!swpl_sb_putc(&b,','))goto fail;
+  if(!swpl_sb_putc(&b,o->is_tuple?')':']'))goto fail;
   return swpl_sb_store(&b);
 fail:free(b.buf);swpl_exception_raise_named("MemoryError","unable to allocate string");return -1;
 }
@@ -5759,7 +6540,7 @@ int64_t swpl_any_type_name_id(int64_t value){
     case SWPL_ANY_FLOAT:return swpl_store_cstr("float");
     case SWPL_ANY_BOOL:return swpl_store_cstr("bool");
     case SWPL_ANY_STR:return swpl_store_cstr("str");
-    case SWPL_ANY_NONE:return swpl_store_cstr("None");
+    case SWPL_ANY_NONE:return swpl_store_cstr("NoneType");
     case SWPL_ANY_LIST:return swpl_store_cstr("list");
     case SWPL_ANY_MAP:return swpl_store_cstr("dict");
     case SWPL_ANY_FUNCTION:return swpl_store_cstr("function");
@@ -5814,7 +6595,20 @@ int64_t swpl_pow_int(int64_t base,int64_t exponent){
 }
 int64_t swpl_pow_mod(int64_t base,int64_t exponent,int64_t modulus){
   if(modulus==0){swpl_exception_raise_named("ValueError","pow() 3rd argument cannot be 0");return 0;}
-  if(exponent<0){swpl_exception_raise_named("ValueError","pow() negative exponent with modulo is not supported");return 0;}
+  if(exponent<0){
+    /* Python >= 3.8: modular inverse via the extended Euclidean
+       algorithm (all values bounded by 2^63, __int128 intermediates). */
+    __int128 mod=modulus<0?-(__int128)modulus:(__int128)modulus;
+    __int128 b=(((__int128)base)%mod+mod)%mod;
+    __int128 old_r=b,r=mod,old_s=1,s=0;
+    while(r!=0){__int128 q=old_r/r;__int128 t=r;r=old_r-q*r;old_r=t;t=s;s=old_s-q*s;old_s=t;}
+    if(old_r!=1){swpl_exception_raise_named("ValueError","pow() base is not invertible for the given modulus");return 0;}
+    __int128 inv=((old_s%mod)+mod)%mod;
+    __int128 result=1%mod,e=-(__int128)exponent,cur=inv;
+    while(e>0){if(e&1)result=result*cur%mod;cur=cur*cur%mod;e>>=1;}
+    if(modulus<0&&result!=0)result-=mod;
+    return (int64_t)result;
+  }
   __int128 mod=modulus<0?-(__int128)modulus:(__int128)modulus;
   __int128 b=(((__int128)base)%mod+mod)%mod,result=1%mod,e=exponent;
   while(e>0){if(e&1)result=result*b%mod;b=b*b%mod;e>>=1;}
@@ -5828,15 +6622,25 @@ static int swpl_any_numeric(SwplAnyValue *v,int64_t *iv,double *dv,int *is_float
   if(v->tag==SWPL_ANY_FLOAT){memcpy(dv,&v->payload,sizeof(*dv));*iv=0;*is_float=1;return 1;}
   return 0;
 }
+int64_t swpl_pow_int_any(int64_t base,int64_t exponent);
 int64_t swpl_pow_any(int64_t a,int64_t b){
   SwplAnyValue *va=swpl_find_any_value((const void*)(uintptr_t)(uint64_t)a),*vb=swpl_find_any_value((const void*)(uintptr_t)(uint64_t)b);
   int64_t ia,ib;double da,db;int fa,fb;
   if(!swpl_any_numeric(va,&ia,&da,&fa)||!swpl_any_numeric(vb,&ib,&db,&fb)){swpl_exception_raise_named("TypeError","pow() expects numeric arguments");return 0;}
   if(!fa&&!fb){
-    if(ib<0)return swpl_box_float_val(pow(da,db));
+    if(ib<0)return swpl_pow_int_any(ia,ib);
     int64_t r=swpl_pow_int(ia,ib);if(swpl_exception_pending())return 0;return swpl_any_box(SWPL_ANY_INT,r);
   }
   return swpl_box_float_val(pow(da,db));
+}
+/* Static int/int pow: Python returns int for exponent >= 0 and float
+ * for a negative exponent, so the result is dynamically boxed. */
+int64_t swpl_pow_int_any(int64_t base,int64_t exponent){
+  if(exponent<0){
+    if(base==0){swpl_exception_raise_named("ZeroDivisionError","0.0 cannot be raised to a negative power");return 0;}
+    return swpl_box_float_val(pow((double)base,(double)exponent));
+  }
+  int64_t r=swpl_pow_int(base,exponent);if(swpl_exception_pending())return 0;return swpl_any_box(SWPL_ANY_INT,r);
 }
 int64_t swpl_pow_mod_any(int64_t a,int64_t b,int64_t m){
   SwplAnyValue *va=swpl_find_any_value((const void*)(uintptr_t)(uint64_t)a),*vb=swpl_find_any_value((const void*)(uintptr_t)(uint64_t)b),*vm=swpl_find_any_value((const void*)(uintptr_t)(uint64_t)m);
@@ -5844,7 +6648,16 @@ int64_t swpl_pow_mod_any(int64_t a,int64_t b,int64_t m){
   if(!swpl_any_numeric(va,&ia,&da,&fa)||!swpl_any_numeric(vb,&ib,&db,&fb)||!swpl_any_numeric(vm,&im,&dm,&fm)||fa||fb||fm){swpl_exception_raise_named("TypeError","pow() with modulo expects integer arguments");return 0;}
   int64_t r=swpl_pow_mod(ia,ib,im);if(swpl_exception_pending())return 0;return swpl_any_box(SWPL_ANY_INT,r);
 }
-static void *swpl_pair_list(int64_t x,int64_t y){void *l=swpl_list_new();if(!l)return NULL;swpl_list_push(l,x);swpl_list_push(l,y);return l;}
+/* SWPL has no tuple type: tuple-shaped values (enumerate/zip/divmod
+ * pairs, tuple literals) are lists flagged is_tuple so every printer
+ * renders `(a, b)` / `(a,)` / `()` instead of `[a, b]`. All other list
+ * operations (indexing, len, unpacking) see an ordinary list. */
+static void swpl_mark_tuple_list(void *p){SwplNativeList*l=swpl_find_native_list(p);if(l)l->is_tuple=1;}
+void swpl_list_mark_tuple(void *p){swpl_mark_tuple_list(p);}
+/* Internal representation copies (widening/deep-boxing) must not change
+ * the shape: a tuple-flagged source yields a tuple-flagged copy. */
+void swpl_list_inherit_tuple(void *dst,void *src){SwplNativeList*d=swpl_find_native_list(dst);SwplNativeList*s=swpl_find_native_list(src);if(d&&s)d->is_tuple=s->is_tuple;}
+static void *swpl_pair_list(int64_t x,int64_t y){void *l=swpl_list_new();if(!l)return NULL;swpl_list_push(l,x);swpl_list_push(l,y);swpl_mark_tuple_list(l);return l;}
 void *swpl_divmod_int(int64_t a,int64_t b){
   if(!b){swpl_exception_raise_named("ZeroDivisionError","integer division or modulo by zero");return swpl_list_new();}
   int64_t q=swpl_floor_div_i64(a,b),r=swpl_floor_mod_i64(a,b);
@@ -5891,6 +6704,7 @@ void *swpl_enumerate_list(void *list,int64_t mode,int64_t start){
   SwplNativeList*l=swpl_list_arg(list,"enumerate() expects a list");void*outer=swpl_list_new();if(!l||!outer)return outer;
   for(size_t i=0;i<l->len;i++){
     void*inner=swpl_list_new();if(!inner)break;
+    swpl_mark_tuple_list(inner);
     int64_t counter;if(__builtin_add_overflow(start,(int64_t)i,&counter)){swpl_exception_raise_named("OverflowError","enumerate() counter overflow");break;}
     int64_t bi=swpl_box_elem(counter,SWPL_ELEM_INT),bv=swpl_box_elem(l->items[i],(int)mode);
     swpl_list_push(inner,bi);swpl_list_push(inner,bv);swpl_list_push(outer,(int64_t)(uintptr_t)inner);
@@ -5905,6 +6719,7 @@ void *swpl_zip_lists(void *a,void *b,int64_t mode_a,int64_t mode_b,int64_t stric
   size_t n=la->len<lb->len?la->len:lb->len;
   for(size_t i=0;i<n;i++){
     void*inner=swpl_list_new();if(!inner)break;
+    swpl_mark_tuple_list(inner);
     swpl_list_push(inner,swpl_box_elem(la->items[i],(int)mode_a));
     swpl_list_push(inner,swpl_box_elem(lb->items[i],(int)mode_b));
     swpl_list_push(outer,(int64_t)(uintptr_t)inner);
@@ -6240,6 +7055,14 @@ int64_t swpl_round_ndigits_any(int64_t value,int64_t nd){
   if(v->tag==SWPL_ANY_INT||v->tag==SWPL_ANY_BOOL)return swpl_any_box(SWPL_ANY_INT,swpl_round_ndigits_int(v->payload,nd));
   swpl_exception_raise_named("TypeError","round() expects a number");return 0;
 }
+/* round(x) without ndigits on a dynamic value: Python returns int. */
+int64_t swpl_round_any(int64_t value){
+  SwplAnyValue *v=swpl_find_any_value((const void*)(uintptr_t)(uint64_t)value);
+  if(!v){swpl_exception_raise_named("TypeError","round() expects a number");return 0;}
+  if(v->tag==SWPL_ANY_FLOAT){double d;memcpy(&d,&v->payload,sizeof(d));if(isnan(d)){swpl_exception_raise_named("ValueError","cannot convert float NaN to integer");return 0;}if(isinf(d)){swpl_exception_raise_named("OverflowError","cannot convert float infinity to integer");return 0;}return swpl_any_box(SWPL_ANY_INT,(int64_t)nearbyint(d));}
+  if(v->tag==SWPL_ANY_INT||v->tag==SWPL_ANY_BOOL)return swpl_any_box(SWPL_ANY_INT,v->payload);
+  swpl_exception_raise_named("TypeError","round() expects a number");return 0;
+}
 int64_t swpl_round_ndigits_int(int64_t v,int64_t nd){
   if(nd>=0)return v;
   if(nd<-18)return v>0||v<0?0:0;
@@ -6431,6 +7254,14 @@ void swpl_list_extend_raw(void *dst,void *src){
   if(s==d){snapshot=(int64_t*)malloc(n*sizeof(int64_t));if(!snapshot){swpl_exception_raise_named("MemoryError","unable to copy list");return;}memcpy(snapshot,s->items,n*sizeof(int64_t));s->items=snapshot;}
   for(size_t i=0;i<n;i++)swpl_list_push(dst,s==d?snapshot[i]:s->items[i]);
   if(s==d)free(snapshot);
+}
+void *swpl_list_concat_raw(void *a,void *b){
+  void *out=swpl_list_copy_raw(a);if(swpl_exception_pending())return out;
+  swpl_list_extend_raw(out,b);return out;
+}
+void *swpl_map_merge_raw(void *a,void *b){
+  void *out=swpl_map_copy_raw(a);if(swpl_exception_pending())return out;
+  swpl_map_update(out,b);return out;
 }
 void swpl_list_extend_mode(void *dst,void *src,int64_t mode,int64_t src_tag,int64_t dst_tag){
   SwplNativeList *d=swpl_list_arg(dst,"extend() expects a list");
@@ -7244,6 +8075,91 @@ int64_t swpl_time_mktime(int64_t year,int64_t month,int64_t day,int64_t hour,int
   time_t t=mktime(&tmv);
   if(t==(time_t)-1){swpl_exception_raise_named("ValueError","invalid broken-down time for mktime");return -1;}
   return (int64_t)t;
+#endif
+}
+static int64_t swpl_time_store_cstr(const char *s){
+  if(!s)s="";
+  size_t n=strlen(s);char *copy=(char*)malloc(n+1);if(!copy){swpl_exception_raise_named("MemoryError","unable to allocate string");return -1;}
+  memcpy(copy,s,n+1);return swpl_string_store_owned(copy);
+}
+int64_t swpl_time_local_zone_name(int64_t epoch_seconds){
+  time_t t=(time_t)epoch_seconds;struct tm tmv;
+#if defined(_WIN32)
+  if(localtime_s(&tmv,&t)!=0){swpl_exception_raise_named("OSError","unable to convert time");return -1;}
+  const char *name=_tzname[tmv.tm_isdst>0?1:0];
+#else
+  if(!localtime_r(&t,&tmv)){swpl_exception_raise_named("OSError","unable to convert time");return -1;}
+  const char *name=tmv.tm_zone?tmv.tm_zone:(tzname[tmv.tm_isdst>0?1:0]?tzname[tmv.tm_isdst>0?1:0]:"");
+#endif
+  return swpl_time_store_cstr(name?name:"");
+}
+int64_t swpl_time_local_gmtoff(int64_t epoch_seconds){
+  time_t t=(time_t)epoch_seconds;struct tm tmv;
+#if defined(_WIN32)
+  if(localtime_s(&tmv,&t)!=0){swpl_exception_raise_named("OSError","unable to convert time");return 0;}
+#else
+  if(!localtime_r(&t,&tmv)){swpl_exception_raise_named("OSError","unable to convert time");return 0;}
+#endif
+#if defined(_WIN32) || defined(SWPL_NO_TM_GMTOFF)
+  struct tm back=tmv;back.tm_isdst=-1;time_t lt=mktime(&back);
+  if(lt==(time_t)-1)return 0;
+  return (int64_t)(epoch_seconds-(int64_t)lt);
+#else
+  return (int64_t)tmv.tm_gmtoff;
+#endif
+}
+int64_t swpl_time_local_isdst(int64_t epoch_seconds){
+  time_t t=(time_t)epoch_seconds;struct tm tmv;
+#if defined(_WIN32)
+  if(localtime_s(&tmv,&t)!=0){swpl_exception_raise_named("OSError","unable to convert time");return -1;}
+#else
+  if(!localtime_r(&t,&tmv)){swpl_exception_raise_named("OSError","unable to convert time");return -1;}
+#endif
+  return (int64_t)tmv.tm_isdst;
+}
+void *swpl_time_tz_names(void){
+  void *list=swpl_list_new();if(!list)return NULL;
+#if defined(_WIN32)
+  _tzset();
+#else
+  tzset();
+#endif
+#if defined(_WIN32)
+  const char *a=_tzname[0]?_tzname[0]:"";const char *b=_tzname[1]?_tzname[1]:"";
+#else
+  const char *a=tzname[0]?tzname[0]:"";const char *b=tzname[1]?tzname[1]:"";
+#endif
+  int64_t ida=swpl_time_store_cstr(a);if(ida>=0)swpl_list_push(list,ida);
+  if(!swpl_exception_pending()){int64_t idb=swpl_time_store_cstr(b);if(idb>=0)swpl_list_push(list,idb);}
+  return list;
+}
+int64_t swpl_time_clock_settime_ns(int64_t clock_id,int64_t ns){
+#if defined(_WIN32)
+  if(clock_id!=0){swpl_exception_raise_named("OSError","clock_settime not supported for this clock");return 0;}
+  int64_t sec=ns/INT64_C(1000000000);int64_t rem=ns%INT64_C(1000000000);
+  if(rem<0){rem+=INT64_C(1000000000);sec-=1;}
+  time_t tt=(time_t)sec;struct tm tmv;
+  if(sec<0||gmtime_s(&tmv,&tt)!=0){swpl_exception_raise_named("OSError","clock_settime value out of range");return 0;}
+  SYSTEMTIME st;memset(&st,0,sizeof(st));
+  st.wYear=(WORD)(tmv.tm_year+1900);st.wMonth=(WORD)(tmv.tm_mon+1);st.wDay=(WORD)tmv.tm_mday;
+  st.wHour=(WORD)tmv.tm_hour;st.wMinute=(WORD)tmv.tm_min;st.wSecond=(WORD)tmv.tm_sec;
+  st.wMilliseconds=(WORD)(rem/INT64_C(1000000));
+  if(!SetSystemTime(&st)){swpl_exception_raise_named("OSError","unable to set system time");return 0;}
+  return 1;
+#else
+  struct timespec ts;ts.tv_sec=(time_t)(ns/INT64_C(1000000000));ts.tv_nsec=(long)(ns%INT64_C(1000000000));
+  if(ts.tv_nsec<0){ts.tv_nsec+=1000000000L;ts.tv_sec-=1;}
+  if(clock_settime((clockid_t)clock_id,&ts)!=0){swpl_exception_raise_named("OSError","unable to set clock time");return 0;}
+  return 1;
+#endif
+}
+int64_t swpl_time_pthread_getcpuclockid(int64_t thread_id){
+#if defined(_WIN32)
+  (void)thread_id;swpl_exception_raise_named("OSError","pthread_getcpuclockid not supported on this platform");return -1;
+#else
+  clockid_t cid;
+  if(pthread_getcpuclockid((pthread_t)(uintptr_t)thread_id,&cid)!=0){swpl_exception_raise_named("OSError","pthread_getcpuclockid failed");return -1;}
+  return (int64_t)cid;
 #endif
 }
 static int swpl_cmp_str(const void *a,const void *b){

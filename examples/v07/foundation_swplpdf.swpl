@@ -1,5 +1,5 @@
 # Foundation proof: minimal PDF write/read in pure SWPL over
-# List<int> bytes (libraries/swplpdf, the maintainer-named
+# list<int> bytes (libraries/swplpdf, the maintainer-named
 # third-party PDF library). Writes foundation_out.pdf, extracts its text back,
 # removes it. Prints PDF_OK on success.
 from swplpdf import PdfDocument, extract_text_file
@@ -9,7 +9,7 @@ fn main() {
     doc.add_page(["Hello from SWPL", "parens (and) backslash \\ here", "42"]);
     doc.add_page(["Page two"]);
     assert(doc.write_file("foundation_out.pdf"));
-    var bytes: List<int> = doc.to_bytes();
+    var bytes: list<int> = doc.to_bytes();
     assert(len(bytes) > 200);
     var text: str = extract_text_file("foundation_out.pdf");
     assert(str_contains(text, "Hello from SWPL\n"));

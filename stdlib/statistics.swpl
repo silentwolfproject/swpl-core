@@ -1,8 +1,8 @@
 # Basic statistics modeled on Python's `statistics` module, implemented in
-# SWPL over List<float>/List<int>. Empty inputs raise ValueError. stdev is
+# SWPL over list<float>/list<int>. Empty inputs raise ValueError. stdev is
 # the sample standard deviation (n-1 denominator), pstdev the population
 # standard deviation (n denominator), matching Python.
-fn mean_float(values: List<float>) -> float {
+fn mean_float(values: list<float>) -> float {
     if len(values) == 0 {
         raise ValueError("mean requires at least one value");
     }
@@ -13,7 +13,7 @@ fn mean_float(values: List<float>) -> float {
     return total / len(values);
 }
 
-fn mean_int(values: List<int>) -> float {
+fn mean_int(values: list<int>) -> float {
     if len(values) == 0 {
         raise ValueError("mean requires at least one value");
     }
@@ -24,8 +24,8 @@ fn mean_int(values: List<int>) -> float {
     return total / len(values);
 }
 
-fn _statistics_sorted_float(values: List<float>) -> List<float> {
-    var result: List<float> = [];
+fn _statistics_sorted_float(values: list<float>) -> list<float> {
+    var result: list<float> = [];
     for value in values {
         list_append(result, value);
     }
@@ -43,11 +43,11 @@ fn _statistics_sorted_float(values: List<float>) -> List<float> {
     return result;
 }
 
-fn median_float(values: List<float>) -> float {
+fn median_float(values: list<float>) -> float {
     if len(values) == 0 {
         raise ValueError("median requires at least one value");
     }
-    var sorted: List<float> = _statistics_sorted_float(values);
+    var sorted: list<float> = _statistics_sorted_float(values);
     var mid: int = len(sorted) // 2;
     if len(sorted) % 2 == 1 {
         return sorted[mid];
@@ -55,18 +55,18 @@ fn median_float(values: List<float>) -> float {
     return (sorted[mid - 1] + sorted[mid]) / 2.0;
 }
 
-fn median_int(values: List<int>) -> float {
+fn median_int(values: list<int>) -> float {
     if len(values) == 0 {
         raise ValueError("median requires at least one value");
     }
-    var floats: List<float> = [];
+    var floats: list<float> = [];
     for value in values {
         list_append(floats, value);
     }
     return median_float(floats);
 }
 
-fn pvariance_float(values: List<float>) -> float {
+fn pvariance_float(values: list<float>) -> float {
     if len(values) == 0 {
         raise ValueError("pvariance requires at least one value");
     }
@@ -79,7 +79,7 @@ fn pvariance_float(values: List<float>) -> float {
     return total / len(values);
 }
 
-fn variance_float(values: List<float>) -> float {
+fn variance_float(values: list<float>) -> float {
     if len(values) < 2 {
         raise ValueError("variance requires at least two values");
     }
@@ -92,39 +92,39 @@ fn variance_float(values: List<float>) -> float {
     return total / (len(values) - 1);
 }
 
-fn pstdev_float(values: List<float>) -> float {
+fn pstdev_float(values: list<float>) -> float {
     return sqrt(pvariance_float(values));
 }
 
-fn stdev_float(values: List<float>) -> float {
+fn stdev_float(values: list<float>) -> float {
     return sqrt(variance_float(values));
 }
 
-fn pvariance_int(values: List<int>) -> float {
-    var floats: List<float> = [];
+fn pvariance_int(values: list<int>) -> float {
+    var floats: list<float> = [];
     for value in values {
         list_append(floats, value);
     }
     return pvariance_float(floats);
 }
 
-fn variance_int(values: List<int>) -> float {
-    var floats: List<float> = [];
+fn variance_int(values: list<int>) -> float {
+    var floats: list<float> = [];
     for value in values {
         list_append(floats, value);
     }
     return variance_float(floats);
 }
 
-fn pstdev_int(values: List<int>) -> float {
+fn pstdev_int(values: list<int>) -> float {
     return sqrt(pvariance_int(values));
 }
 
-fn stdev_int(values: List<int>) -> float {
+fn stdev_int(values: list<int>) -> float {
     return sqrt(variance_int(values));
 }
 
-fn minimum_float(values: List<float>) -> float {
+fn minimum_float(values: list<float>) -> float {
     if len(values) == 0 {
         raise ValueError("minimum requires at least one value");
     }
@@ -137,7 +137,7 @@ fn minimum_float(values: List<float>) -> float {
     return result;
 }
 
-fn maximum_float(values: List<float>) -> float {
+fn maximum_float(values: list<float>) -> float {
     if len(values) == 0 {
         raise ValueError("maximum requires at least one value");
     }
@@ -150,7 +150,7 @@ fn maximum_float(values: List<float>) -> float {
     return result;
 }
 
-fn minimum_int(values: List<int>) -> int {
+fn minimum_int(values: list<int>) -> int {
     if len(values) == 0 {
         raise ValueError("minimum requires at least one value");
     }
@@ -163,7 +163,7 @@ fn minimum_int(values: List<int>) -> int {
     return result;
 }
 
-fn maximum_int(values: List<int>) -> int {
+fn maximum_int(values: list<int>) -> int {
     if len(values) == 0 {
         raise ValueError("maximum requires at least one value");
     }
@@ -177,36 +177,36 @@ fn maximum_int(values: List<int>) -> int {
 }
 
 # Python-name aliases: `statistics.mean`, `.median`, `.variance`,
-# `.pvariance`, `.stdev`, `.pstdev`. These take List<float>; a List<int>
+# `.pvariance`, `.stdev`, `.pstdev`. These take list<float>; a list<int>
 # argument is accepted and converted element-wise by the caller binding.
-fn mean(values: List<float>) -> float {
+fn mean(values: list<float>) -> float {
     return mean_float(values);
 }
 
-fn median(values: List<float>) -> float {
+fn median(values: list<float>) -> float {
     return median_float(values);
 }
 
-fn variance(values: List<float>) -> float {
+fn variance(values: list<float>) -> float {
     return variance_float(values);
 }
 
-fn pvariance(values: List<float>) -> float {
+fn pvariance(values: list<float>) -> float {
     return pvariance_float(values);
 }
 
-fn stdev(values: List<float>) -> float {
+fn stdev(values: list<float>) -> float {
     return stdev_float(values);
 }
 
-fn pstdev(values: List<float>) -> float {
+fn pstdev(values: list<float>) -> float {
     return pstdev_float(values);
 }
 
 # --- CPython-exact completion ---
-fn fmean(values: List<float>) -> float { return mean_float(values); }
+fn fmean(values: list<float>) -> float { return mean_float(values); }
 
-fn geometric_mean(values: List<float>) -> float {
+fn geometric_mean(values: list<float>) -> float {
     if len(values) == 0 { raise ValueError("geometric_mean requires at least one data point"); }
     var s: float = 0.0;
     var i: int = 0;
@@ -218,7 +218,7 @@ fn geometric_mean(values: List<float>) -> float {
     return math_exp(s / len(values) * 1.0);
 }
 
-fn harmonic_mean(values: List<float>) -> float {
+fn harmonic_mean(values: list<float>) -> float {
     if len(values) == 0 { raise ValueError("harmonic_mean requires at least one data point"); }
     var s: float = 0.0;
     var i: int = 0;
@@ -230,20 +230,20 @@ fn harmonic_mean(values: List<float>) -> float {
     return len(values) * 1.0 / s;
 }
 
-fn median_low(values: List<float>) -> float {
-    var s: List<float> = _statistics_sorted_float(values);
+fn median_low(values: list<float>) -> float {
+    var s: list<float> = _statistics_sorted_float(values);
     if len(s) % 2 == 1 { return s[len(s) // 2]; }
     return s[len(s) // 2 - 1];
 }
 
-fn median_high(values: List<float>) -> float {
-    var s: List<float> = _statistics_sorted_float(values);
+fn median_high(values: list<float>) -> float {
+    var s: list<float> = _statistics_sorted_float(values);
     return s[len(s) // 2];
 }
 
-fn median_grouped(values: List<float>) -> float { return median_float(values); }
+fn median_grouped(values: list<float>) -> float { return median_float(values); }
 
-fn mode(values: List<float>) -> float {
+fn mode(values: list<float>) -> float {
     if len(values) == 0 { raise ValueError("mode requires at least one data point"); }
     var best: float = values[0];
     var best_count: int = 0;
@@ -258,8 +258,8 @@ fn mode(values: List<float>) -> float {
     return best;
 }
 
-fn multimode(values: List<float>) -> List<float> {
-    var out: List<float> = [];
+fn multimode(values: list<float>) -> list<float> {
+    var out: list<float> = [];
     if len(values) == 0 { return out; }
     var top: int = 0;
     var i: int = 0;
@@ -286,9 +286,9 @@ fn multimode(values: List<float>) -> List<float> {
     return out;
 }
 
-fn quantiles(values: List<float>, n: int = 4) -> List<float> {
-    var s: List<float> = _statistics_sorted_float(values);
-    var out: List<float> = [];
+fn quantiles(values: list<float>, n: int = 4) -> list<float> {
+    var s: list<float> = _statistics_sorted_float(values);
+    var out: list<float> = [];
     if len(s) < 2 { raise ValueError("quantiles requires at least two data points"); }
     var j: int = 1;
     while j < n {
@@ -305,7 +305,7 @@ fn quantiles(values: List<float>, n: int = 4) -> List<float> {
     return out;
 }
 
-fn covariance(x: List<float>, y: List<float>) -> float {
+fn covariance(x: list<float>, y: list<float>) -> float {
     if len(x) != len(y) { raise ValueError("covariance requires equal lengths"); }
     if len(x) < 2 { raise ValueError("covariance requires at least two points"); }
     var mx: float = mean_float(x);
@@ -316,7 +316,7 @@ fn covariance(x: List<float>, y: List<float>) -> float {
     return s / (len(x) - 1) * 1.0;
 }
 
-fn correlation(x: List<float>, y: List<float>) -> float {
+fn correlation(x: list<float>, y: list<float>) -> float {
     if len(x) != len(y) { raise ValueError("correlation requires equal lengths"); }
     if len(x) < 2 { raise ValueError("correlation requires at least two points"); }
     var mx: float = mean_float(x);
@@ -337,7 +337,7 @@ fn correlation(x: List<float>, y: List<float>) -> float {
     return sxy / (sqrt(sxx) * sqrt(syy));
 }
 
-fn linear_regression(x: List<float>, y: List<float>) -> List<float> {
+fn linear_regression(x: list<float>, y: list<float>) -> list<float> {
     if len(x) != len(y) { raise ValueError("linear_regression requires equal lengths"); }
     if len(x) < 2 { raise ValueError("linear_regression requires at least two points"); }
     var mx: float = mean_float(x);
@@ -426,8 +426,8 @@ class NormalDist {
 }
 
 class Counter {
-    var keys: List<str>;
-    var counts: List<int>;
+    var keys: list<str>;
+    var counts: list<int>;
     fn __init__(self) {
         self.keys = [];
         self.counts = [];
@@ -477,7 +477,7 @@ fn sqrt(x: float) -> float {
     return g;
 }
 fn fabs(x: float) -> float { if x < 0.0 { return -x; } return x; }
-fn fsum(values: List<float>) -> float {
+fn fsum(values: list<float>) -> float {
     var s: float = 0.0;
     var i: int = 0;
     while i < len(values) { s = s + values[i]; i += 1; }

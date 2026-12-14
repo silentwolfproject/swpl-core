@@ -13,6 +13,14 @@ use std::{
 #[derive(Clone, Debug)]
 pub struct ModuleResolver {
     roots: Vec<PathBuf>,
+    /// Canonical stdlib roots, used to tell implementation modules
+    /// (which may define builtin-named wrappers such as `math.abs`)
+    /// apart from user modules.
+    stdlib_roots: Vec<PathBuf>,
+}
+
+fn canonical_or_self(p: &Path) -> PathBuf {
+    p.canonicalize().unwrap_or_else(|_| p.to_path_buf())
 }
 
 /// Prefixes whose `share/swpl/site-packages` may hold installed packages:
@@ -84,7 +92,7 @@ impl ModuleResolver {
                 roots.push(entry);
             }
         }
-        roots.push(stdlib_root_path);
+        roots.push(stdlib_root_path.clone());
         if let Ok(exe) = env::current_exe() {
             if let Some(bin_dir) = exe.parent() {
                 roots.push(bin_dir.join("..").join("share").join("swpl").join("stdlib"));
@@ -116,7 +124,47 @@ impl ModuleResolver {
                 unique.push(normalized);
             }
         }
-        Self { roots: unique }
+        // Stdlib roots for origin checks: the explicit root, SWPL_STDLIB,
+        // and the exe-/origin-relative locations `new` searched above.
+        // The working-directory `stdlib` fallback is deliberately not
+        // added on its own: the caller passes it as the explicit root
+        // when running from a source checkout (where it is the real
+        // stdlib), and a user project's own `stdlib/` folder must not
+        // silently become "implementation" code.
+        let mut stdlib_roots: Vec<PathBuf> = Vec::new();
+        let mut push_stdlib = |p: PathBuf| {
+            let c = canonical_or_self(&p);
+            if !stdlib_roots.contains(&c) {
+                stdlib_roots.push(c);
+            }
+        };
+        push_stdlib(stdlib_root_path);
+        if let Some(path) = env::var_os("SWPL_STDLIB") {
+            push_stdlib(PathBuf::from(path));
+        }
+        if let Ok(exe) = env::current_exe() {
+            if let Some(bin_dir) = exe.parent() {
+                push_stdlib(bin_dir.join("..").join("share").join("swpl").join("stdlib"));
+                push_stdlib(bin_dir.join("..").join("stdlib"));
+                push_stdlib(bin_dir.join("stdlib"));
+            }
+        }
+        let origin = pm::origin_prefix();
+        push_stdlib(origin.join("share").join("swpl").join("stdlib"));
+        push_stdlib(origin.join("stdlib"));
+        Self {
+            roots: unique,
+            stdlib_roots,
+        }
+    }
+
+    /// True when `path` lives under a known stdlib root (implementation
+    /// modules may define builtin-named wrapper functions).
+    pub fn is_stdlib_path(&self, path: &Path) -> bool {
+        let canonical = canonical_or_self(path);
+        self.stdlib_roots
+            .iter()
+            .any(|root| canonical.starts_with(root) || path.starts_with(root))
     }
 
     pub fn roots(&self) -> &[PathBuf] {
@@ -360,6 +408,7 @@ mod tests {
         fs::write(root.join("net/http/__init__.swpl"), "").unwrap();
         let resolver = ModuleResolver {
             roots: vec![root.clone()],
+            stdlib_roots: vec![],
         };
         let import = ImportDecl {
             module: vec!["net".into(), "http".into()],
@@ -375,7 +424,10 @@ mod tests {
     }
     #[test]
     fn rejects_module_path_traversal() {
-        let resolver = ModuleResolver { roots: vec![] };
+        let resolver = ModuleResolver {
+            roots: vec![],
+            stdlib_roots: vec![],
+        };
         let import = ImportDecl {
             module: vec!["..".into(), "secret".into()],
             names: vec![],

@@ -47,7 +47,7 @@ fn main() {
     assert(boom.has_error);
     assert(str_contains(boom.error, "boom"));
 
-    var tasks: List<Task> = [CountTask(2), asyncio.SleepTask(10), BoomTask()];
+    var tasks: list<Task> = [CountTask(2), asyncio.SleepTask(10), BoomTask()];
     var failures: int = asyncio.run_all(tasks);
     assert(failures == 1);
     assert(asyncio.all_done(tasks));

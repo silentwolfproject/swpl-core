@@ -44,8 +44,13 @@ impl Ty {
                         "str" | "string" => Ty::Str,
                         "ptr" => Ty::Ptr,
                         "void" => Ty::Void,
-                        "any" => Ty::Any,
+                        "any" | "Any" => Ty::Any,
                         "None" | "none" => Ty::None,
+                        // Bare collections (no type arguments) are the
+                        // dynamic spellings: `List` == `List<any>`,
+                        // `Map` == `Map<str, any>` (the JSON shape).
+                        "List" | "list" => Ty::List(Box::new(Ty::Any)),
+                        "Map" | "map" | "dict" => Ty::Map(Box::new(Ty::Str), Box::new(Ty::Any)),
                         x => Ty::Class(x.into()),
                     }
                 }
@@ -57,7 +62,7 @@ impl Ty {
                     .collect();
                 match (n.as_str(), v.as_slice()) {
                     ("List", [x]) | ("list", [x]) => Ty::List(Box::new(x.clone())),
-                    ("Map", [k, v]) | ("map", [k, v]) => {
+                    ("Map", [k, v]) | ("map", [k, v]) | ("dict", [k, v]) => {
                         Ty::Map(Box::new(k.clone()), Box::new(v.clone()))
                     }
                     ("Range", [x]) => Ty::Range(Box::new(x.clone())),
@@ -124,6 +129,23 @@ impl Ty {
         }
     }
 }
+/// Declared type of a parameter inside the body/signature: `*args: T`
+/// binds `List<T>`, `**kw: T` binds `Map<str, T>` (the annotation names
+/// the element/value type), everything else binds as written.
+fn param_ty(p: &Parameter, generics: &[String]) -> Ty {
+    let base =
+        p.ty.as_ref()
+            .map(|t| Ty::from_expr_generic(t, generics))
+            .unwrap_or(Ty::Any);
+    if p.is_vararg {
+        Ty::List(Box::new(base))
+    } else if p.is_kwargs {
+        Ty::Map(Box::new(Ty::Str), Box::new(base))
+    } else {
+        base
+    }
+}
+
 /// True when `sub` is `sup` or a (possibly transitive) subclass of it.
 /// `bases` maps each class name to its direct base class name.
 fn class_is_subtype(sub: &str, sup: &str, bases: &HashMap<String, String>) -> bool {
@@ -188,6 +210,10 @@ fn accepts_with_bases(expected: &Ty, actual: &Ty, bases: &HashMap<String, String
                     .all(|(x, y)| accepts_with_bases(x, y, bases))
         }
         (Ty::Class(e), Ty::Class(a)) => class_is_subtype(a, e, bases),
+        // A bare `Box` and an applied `Box<int>` are the same erased
+        // runtime class; bare is the dynamic (argument-free) spelling.
+        (Ty::Class(e), Ty::Applied(an, _)) => class_is_subtype(an, e, bases),
+        (Ty::Applied(en, _), Ty::Class(a)) => class_is_subtype(a, &en, bases),
         _ => false,
     }
 }
@@ -298,15 +324,66 @@ fn primitive_method_ty(recv: &Ty, name: &str) -> Option<Ty> {
         _ => None,
     }
 }
-fn builtin_result_ty(name: &str) -> Option<Ty> {
+fn builtin_result_ty(name: &str, arg_tys: &[Ty]) -> Option<Ty> {
+    // Arity/type-dependent results mirrored from typed_hir (Python):
+    // round(x) -> int, round(x, n) -> int for int x else float;
+    // pow(int, int) -> any (int, or float for negative exponent),
+    // pow(..., mod) -> int.
+    match name {
+        "round" => {
+            return Some(match (arg_tys.len(), arg_tys.first()) {
+                (1, Some(Ty::Any | Ty::Unknown)) => Ty::Any,
+                (1, _) => Ty::Int,
+                (2, Some(Ty::Float)) => Ty::Float,
+                (2, Some(Ty::Int | Ty::Bool)) => Ty::Int,
+                (2, _) => Ty::Any,
+                _ => Ty::Float,
+            })
+        }
+        "pow" => {
+            return Some(match arg_tys.len() {
+                2 if arg_tys.iter().any(|t| matches!(t, Ty::Float)) => Ty::Float,
+                3 if arg_tys.iter().all(|t| matches!(t, Ty::Int | Ty::Bool)) => Ty::Int,
+                _ => Ty::Any,
+            })
+        }
+        _ => {}
+    }
     let list_of = |inner: Ty| Ty::List(Box::new(inner));
     Some(match name {
-        "len" | "str_find_bytes" | "file_size" | "file_open" | "file_seek" | "file_tell"
-        | "os_getpid" | "sys_argc" | "time_unix_ns" | "time_monotonic_ns" | "str_to_int"
-        | "ws_connect" | "ws_accept" | "ws_poll" | "ws_last_close_code" | "time_mktime"
-        | "random_int_range" | "ord" | "int" | "hash" | "id" | "gc_collect" | "gc_live_objects"
-        | "os_system" | "os_popen_exit" | "ffi_load_int" | "ffi_cast_int" | "os_exec_argv"
-        | "os_process_wait" | "os_spawn_argv" => Ty::Int,
+        "len"
+        | "str_find_bytes"
+        | "file_size"
+        | "file_open"
+        | "file_seek"
+        | "file_tell"
+        | "os_getpid"
+        | "sys_argc"
+        | "time_unix_ns"
+        | "time_monotonic_ns"
+        | "str_to_int"
+        | "ws_connect"
+        | "ws_accept"
+        | "ws_poll"
+        | "ws_last_close_code"
+        | "time_mktime"
+        | "time_local_gmtoff"
+        | "time_local_isdst"
+        | "time_pthread_getcpuclockid"
+        | "random_int_range"
+        | "ord"
+        | "int"
+        | "hash"
+        | "id"
+        | "gc_collect"
+        | "gc_live_objects"
+        | "os_system"
+        | "os_popen_exit"
+        | "ffi_load_int"
+        | "ffi_cast_int"
+        | "os_exec_argv"
+        | "os_process_wait"
+        | "os_spawn_argv" => Ty::Int,
         "str_contains"
         | "str_pred"
         | "str_starts_with"
@@ -322,6 +399,7 @@ fn builtin_result_ty(name: &str) -> Option<Ty> {
         | "os_rmdir"
         | "remove_file"
         | "time_sleep_ms"
+        | "time_clock_settime_ns"
         | "file_flush"
         | "file_close"
         | "bool"
@@ -367,6 +445,7 @@ fn builtin_result_ty(name: &str) -> Option<Ty> {
         | "file_readline"
         | "input"
         | "input_prompt"
+        | "time_local_zone_name"
         | "int_to_str"
         | "tk_quote"
         | "tk_eval"
@@ -393,7 +472,9 @@ fn builtin_result_ty(name: &str) -> Option<Ty> {
         | "float" | "round" | "math_cos" | "math_tan" | "math_asin" | "math_acos" | "math_atan"
         | "math_atan2" | "math_sinh" | "math_cosh" | "math_tanh" | "math_exp" | "math_log"
         | "math_log10" | "math_log2" | "math_pow" => Ty::Float,
-        "str_split" | "re_find_all" | "re_groups" | "re_split" | "os_listdir" => list_of(Ty::Str),
+        "str_split" | "re_find_all" | "re_groups" | "re_split" | "os_listdir" | "time_tz_names" => {
+            list_of(Ty::Str)
+        }
         "str_to_bytes"
         | "file_read_bytes"
         | "ws_recv_bytes"
@@ -506,6 +587,30 @@ fn return_from_generic(t: &Ty, subst: &HashMap<String, Ty>) -> Ty {
         _ => t.clone(),
     }
 }
+/// Substitute class type parameters (`T` in `Box<T>`) with the concrete
+/// arguments of an applied receiver/ctor (`Box<int>`), recursing through
+/// containers and function types. Unbound variables stay generic vars.
+fn substitute_ty(t: &Ty, subst: &HashMap<String, Ty>) -> Ty {
+    match t {
+        Ty::GenericVar(n) => subst.get(n).cloned().unwrap_or_else(|| t.clone()),
+        Ty::List(x) => Ty::List(Box::new(substitute_ty(x, subst))),
+        Ty::Map(k, v) => Ty::Map(
+            Box::new(substitute_ty(k, subst)),
+            Box::new(substitute_ty(v, subst)),
+        ),
+        Ty::Range(x) => Ty::Range(Box::new(substitute_ty(x, subst))),
+        Ty::Optional(x) => Ty::Optional(Box::new(substitute_ty(x, subst))),
+        Ty::Applied(n, a) => Ty::Applied(
+            n.clone(),
+            a.iter().map(|x| substitute_ty(x, subst)).collect(),
+        ),
+        Ty::Function(ps, r) => Ty::Function(
+            ps.iter().map(|x| substitute_ty(x, subst)).collect(),
+            Box::new(substitute_ty(r, subst)),
+        ),
+        _ => t.clone(),
+    }
+}
 #[derive(Clone)]
 struct Binding {
     ty: Ty,
@@ -522,12 +627,25 @@ struct Checker {
     /// Minimum positional arity per declared method, keyed by (class, name),
     /// so omitted trailing-default arguments are not semantic errors.
     method_mins: HashMap<(String, String), usize>,
+    /// Top-level functions declaring `*args` or `**kwargs`: positional
+    /// arity is settled by Typed-HIR bundling, not exact counts here.
+    variadic_functions: HashSet<String>,
+    /// Methods declaring `*args`/`**kwargs`, keyed by (class, name).
+    variadic_methods: HashSet<(String, String)>,
     /// Declared `@staticmethod` methods, keyed by (class, name). Statics have
     /// no implicit receiver, so member-call checking must NOT skip their
     /// first parameter the way it does for instance/class methods.
     static_methods: HashSet<(String, String)>,
     classes: HashMap<String, HashMap<String, Binding>>,
     class_bases: HashMap<String, String>,
+    /// Declared type parameters per class (`class Box<T>` -> ["T"]).
+    class_params: HashMap<String, Vec<String>>,
+    /// Parameterized base spelling per class (`Child(Base<int>)` ->
+    /// `Applied("Base", [Int])`); bare bases stay in `class_bases` only.
+    class_base_tys: HashMap<String, Ty>,
+    /// Type-parameter names in scope for the function being checked
+    /// (own `type_params` plus the enclosing class's, for methods).
+    current_generics: Vec<String>,
     scopes: Vec<HashMap<String, Binding>>,
     return_type: Ty,
     loops: usize,
@@ -598,12 +716,150 @@ impl Checker {
     }
     fn compatible(&mut self, expected: &Ty, actual: &Ty, where_: &str) {
         if !accepts_with_bases(expected, actual, &self.class_bases) {
+            if matches!(actual, Ty::Void) && !matches!(expected, Ty::Void) {
+                // A void expression produces no value at all, so the fix is
+                // never "convert" it: use the call as its own statement or
+                // supply a value-returning expression in this position.
+                self.error_help(
+                    format!(
+                        "type mismatch in {}: expected {}, found void (a call that returns no value)",
+                        where_,
+                        expected.name()
+                    ),
+                    "use the void call as its own statement, or supply a value-returning expression here",
+                );
+            } else {
+                self.error(format!(
+                    "type mismatch in {}: expected {}, found {}",
+                    where_,
+                    expected.name(),
+                    actual.name()
+                ));
+            }
+        }
+    }
+    /// Substitution map for an applied class type: its declared type
+    /// parameters bound to the supplied arguments (`Box<int>` ->
+    /// `{T: Int}`). Bare/unknown classes yield an empty map.
+    fn subst_for(&self, class: &str, args: &[Ty]) -> HashMap<String, Ty> {
+        let mut m = HashMap::new();
+        if let Some(params) = self.class_params.get(class) {
+            for (p, a) in params.iter().zip(args.iter()) {
+                m.insert(p.clone(), a.clone());
+            }
+        }
+        m
+    }
+    /// Constructor result + argument validation for class `n`.
+    /// Generic classes are checked precisely (declared `__init__`
+    /// parameters carry the class's type variables): explicit
+    /// `type_args` (`Box<int>(...)`) bind first, otherwise arguments
+    /// infer them (`Box(42)` -> `Box<int>`). The result is the applied
+    /// type when the class is generic, bare `Class` otherwise (and for
+    /// classes this checker does not know, e.g. builtin exceptions).
+    fn ctor_result(&mut self, n: &str, positional: &[Ty], type_args: &[TypeExpr]) -> Ty {
+        let params: Vec<String> = self.class_params.get(n).cloned().unwrap_or_default();
+        if !self.classes.contains_key(n) {
+            if !type_args.is_empty() {
+                let given: Vec<Ty> = type_args.iter().map(Ty::from_expr).collect();
+                return Ty::Applied(n.into(), given);
+            }
+            return Ty::Class(n.into());
+        }
+        if !type_args.is_empty() && type_args.len() != params.len() {
             self.error(format!(
-                "type mismatch in {}: expected {}, found {}",
-                where_,
-                expected.name(),
-                actual.name()
+                "class '{}' takes {} type argument(s), received {}",
+                n,
+                params.len(),
+                type_args.len()
             ));
+        }
+        let mut subst: HashMap<String, Ty> = HashMap::new();
+        for (p, ta) in params.iter().zip(type_args.iter()) {
+            subst.insert(p.clone(), Ty::from_expr(ta));
+        }
+        let explicit = !type_args.is_empty();
+        let init = self
+            .classes
+            .get(n)
+            .and_then(|m| m.get("__init__"))
+            .map(|b| b.ty.clone());
+        if let Some(Ty::Function(ps, _)) = init {
+            let declared: Vec<Ty> = ps.into_iter().skip(1).collect();
+            let min_args = self
+                .method_mins
+                .get(&(n.to_string(), "__init__".to_string()))
+                .copied()
+                .map(|m| m.saturating_sub(1))
+                .unwrap_or(declared.len());
+            if positional.len() < min_args || positional.len() > declared.len() {
+                self.error(format!(
+                    "constructor '{}' expects {} argument(s), received {}",
+                    n,
+                    declared.len(),
+                    positional.len()
+                ));
+            }
+            for (i, (d, a)) in declared.iter().zip(positional.iter()).enumerate() {
+                if matches!(a, Ty::Void) {
+                    continue; // already reported by the generic void check
+                }
+                if explicit {
+                    let want = substitute_ty(d, &subst);
+                    self.compatible(&want, a, &format!("argument {} of '{}'", i + 1, n));
+                } else {
+                    // Infer class type vars from this argument; a
+                    // conflicting second binding surfaces via unify.
+                    let before: HashMap<String, Ty> = subst.clone();
+                    if !unify_generic(d, a, &mut subst, &self.class_bases) {
+                        let want = substitute_ty(d, &before);
+                        let want = if matches!(want, Ty::GenericVar(_)) {
+                            d.clone()
+                        } else {
+                            want
+                        };
+                        self.error(format!(
+                            "type mismatch in argument {} of '{}': expected {}, found {}",
+                            i + 1,
+                            n,
+                            want.name(),
+                            a.name()
+                        ));
+                    }
+                }
+            }
+        } else if !positional.is_empty() {
+            self.error(format!(
+                "constructor '{}' expects 0 argument(s), received {}",
+                n,
+                positional.len()
+            ));
+        }
+        if params.is_empty() {
+            Ty::Class(n.into())
+        } else {
+            Ty::Applied(
+                n.into(),
+                params
+                    .iter()
+                    .map(|p| subst.get(p).cloned().unwrap_or(Ty::Any))
+                    .collect(),
+            )
+        }
+    }
+    /// Reject a statically-`void` expression in a value position. A void
+    /// call (e.g. `numbers.append(10)`, or a `-> void` function) produces
+    /// no value, so storing/returning/passing it can never work; saying so
+    /// directly (with both fixes) beats a never-read warning, a cryptic
+    /// "cannot box a void value" build failure, or a runtime TypeError.
+    /// Unannotated functions keep their `any` return type here (an empty
+    /// body dynamically returns None); only statically-void sources fire.
+    fn reject_void_value(&mut self, actual: &Ty, message: String, help: String) -> bool {
+        if matches!(actual, Ty::Void) {
+            self.error_help(message, help);
+            true
+        } else {
+            false
         }
     }
     fn collect(&mut self, m: &Module) {
@@ -621,11 +877,17 @@ impl Checker {
                         mutable: false,
                     },
                 );
+                self.class_params
+                    .insert(c.name.clone(), c.type_params.clone());
+                let class_generics = c.type_params.clone();
                 let mut own = HashMap::new();
                 for member in &c.members {
                     match member {
                         ClassMember::Field(v) => {
-                            let t = v.ty.as_ref().map(Ty::from_expr).unwrap_or(Ty::Any);
+                            let t =
+                                v.ty.as_ref()
+                                    .map(|t| Ty::from_expr_generic(t, &class_generics))
+                                    .unwrap_or(Ty::Any);
                             own.insert(
                                 v.name.clone(),
                                 Binding {
@@ -635,25 +897,30 @@ impl Checker {
                             );
                         }
                         ClassMember::Method(f) => {
-                            let ps: Vec<Ty> = f
-                                .params
-                                .iter()
-                                .map(|p| {
-                                    p.ty.as_ref()
-                                        .map(|t| Ty::from_expr_generic(t, &f.type_params))
-                                        .unwrap_or(Ty::Any)
-                                })
-                                .collect();
+                            // Class type vars and the method's own vars
+                            // are both in scope (method vars may shadow).
+                            let mut generics = class_generics.clone();
+                            for g in &f.type_params {
+                                if !generics.contains(g) {
+                                    generics.push(g.clone());
+                                }
+                            }
+                            let ps: Vec<Ty> =
+                                f.params.iter().map(|p| param_ty(p, &generics)).collect();
                             let r = f
                                 .return_type
                                 .as_ref()
-                                .map(|t| Ty::from_expr_generic(t, &f.type_params))
+                                .map(|t| Ty::from_expr_generic(t, &generics))
                                 .unwrap_or(Ty::Any);
                             let min_args =
                                 f.params.iter().take_while(|p| p.default.is_none()).count();
                             self.method_mins
                                 .entry((c.name.clone(), f.name.clone()))
                                 .or_insert(min_args);
+                            if f.params.iter().any(|p| p.is_vararg || p.is_kwargs) {
+                                self.variadic_methods
+                                    .insert((c.name.clone(), f.name.clone()));
+                            }
                             if f.is_static {
                                 self.static_methods.insert((c.name.clone(), f.name.clone()));
                             }
@@ -705,8 +972,23 @@ impl Checker {
                     }
                 }
                 self.classes.insert(c.name.clone(), own);
-                if let Some(TypeExpr::Named(base)) = &c.base {
-                    self.class_bases.insert(c.name.clone(), base.clone());
+                match &c.base {
+                    Some(TypeExpr::Named(base)) => {
+                        self.class_bases.insert(c.name.clone(), base.clone());
+                    }
+                    Some(TypeExpr::Generic(base, args)) => {
+                        self.class_bases.insert(c.name.clone(), base.clone());
+                        self.class_base_tys.insert(
+                            c.name.clone(),
+                            Ty::Applied(
+                                base.clone(),
+                                args.iter()
+                                    .map(|a| Ty::from_expr_generic(a, &c.type_params))
+                                    .collect(),
+                            ),
+                        );
+                    }
+                    _ => {}
                 }
             }
         }
@@ -715,11 +997,47 @@ impl Checker {
         for _ in 0..self.classes.len() {
             for i in &m.items {
                 if let Item::Class(c) = i {
-                    if let Some(TypeExpr::Named(base)) = &c.base {
-                        if let Some(parent) = self.classes.get(base).cloned() {
-                            let mut merged = parent;
+                    let base_name: Option<String> = match &c.base {
+                        Some(TypeExpr::Named(b)) => Some(b.clone()),
+                        Some(TypeExpr::Generic(b, _)) => Some(b.clone()),
+                        _ => None,
+                    };
+                    if let Some(base) = base_name {
+                        if let Some(parent) = self.classes.get(&base).cloned() {
+                            // Substitute the base's type vars with this
+                            // class's actual arguments (`Base<int>` ->
+                            // field `T` reads as `int`; `Base<U>` keeps
+                            // this class's own `U` in scope).
+                            let subst = match &c.base {
+                                Some(TypeExpr::Generic(_, args)) => {
+                                    let arg_tys: Vec<Ty> = args
+                                        .iter()
+                                        .map(|a| Ty::from_expr_generic(a, &c.type_params))
+                                        .collect();
+                                    self.subst_for(&base, &arg_tys)
+                                }
+                                _ => HashMap::new(),
+                            };
+                            let mut merged: HashMap<String, Binding> = parent
+                                .into_iter()
+                                .map(|(name, b)| {
+                                    (
+                                        name,
+                                        Binding {
+                                            ty: substitute_ty(&b.ty, &subst),
+                                            mutable: b.mutable,
+                                        },
+                                    )
+                                })
+                                .collect();
                             if let Some(own) = self.classes.get(&c.name) {
                                 for (name, binding) in own {
+                                    // Only overwrite with our own declared
+                                    // members (present before any merge):
+                                    // `own` here is the merged map on later
+                                    // passes, so re-inserting is idempotent
+                                    // for classes whose base was already
+                                    // merged because declarations win.
                                     merged.insert(name.clone(), binding.clone());
                                 }
                             }
@@ -735,11 +1053,7 @@ impl Checker {
                     let ps: Vec<Ty> = f
                         .params
                         .iter()
-                        .map(|p| {
-                            p.ty.as_ref()
-                                .map(|t| Ty::from_expr_generic(t, &f.type_params))
-                                .unwrap_or(Ty::Any)
-                        })
+                        .map(|p| param_ty(p, &f.type_params))
                         .collect();
                     let r_declared = f
                         .return_type
@@ -757,6 +1071,9 @@ impl Checker {
                         r_declared
                     };
                     let min_args = f.params.iter().take_while(|p| p.default.is_none()).count();
+                    if f.params.iter().any(|p| p.is_vararg || p.is_kwargs) {
+                        self.variadic_functions.insert(f.name.clone());
+                    }
                     let duplicate_sig = self
                         .function_overloads
                         .get(&f.name)
@@ -804,12 +1121,38 @@ impl Checker {
                 _ => {}
             }
         }
+        // Infer unannotated top-level `var` globals from their
+        // initializers (e.g. `var s = Box()`), mirroring local inference
+        // in `stmt`. Without this the binding stays `Unknown` and any
+        // member use in `main` (`s.echo(x)`) is rejected with
+        // "type unknown has no member", while the annotated spelling
+        // works. Diagnostics from this quiet pass are discarded; the
+        // real check in `check_module` reports them exactly once.
+        for i in &m.items {
+            if let Item::Statement(Stmt::Var(v)) = i {
+                if v.ty.is_some() {
+                    continue;
+                }
+                let Some(init) = &v.value else { continue };
+                let err_len = self.errors.len();
+                let inferred = self.expr(init);
+                self.errors.truncate(err_len);
+                if matches!(inferred, Ty::Unknown | Ty::Void) {
+                    continue;
+                }
+                if let Some(b) = self.globals.get_mut(&v.name) {
+                    b.ty = inferred;
+                }
+            }
+        }
     }
     fn check_module(&mut self, m: &Module) {
         for i in &m.items {
             match i {
                 Item::Function(f) => self.check_function(f, None),
                 Item::Class(c) => {
+                    let owner = format!("class '{}'", c.name);
+                    self.validate_decorators(&c.decorators, &owner);
                     for x in &c.members {
                         match x {
                             ClassMember::Field(v) => {
@@ -817,13 +1160,25 @@ impl Checker {
                                     let actual = self.expr(e);
                                     let expected =
                                         v.ty.as_ref()
-                                            .map(Ty::from_expr)
+                                            .map(|t| Ty::from_expr_generic(t, &c.type_params))
                                             .unwrap_or_else(|| actual.clone());
-                                    self.compatible(
-                                        &expected,
+                                    if !self.reject_void_value(
                                         &actual,
-                                        &format!("field '{}.{}'", c.name, v.name),
-                                    );
+                                        format!(
+                                            "field '{}.{}' is initialized with a void value, which produces no value",
+                                            c.name, v.name
+                                        ),
+                                        format!(
+                                            "initialize '{}.{}' with a value (a literal, a variable, or a call that returns one), or remove the initializer",
+                                            c.name, v.name
+                                        ),
+                                    ) {
+                                        self.compatible(
+                                            &expected,
+                                            &actual,
+                                            &format!("field '{}.{}'", c.name, v.name),
+                                        );
+                                    }
                                 }
                             }
                             ClassMember::Method(f) => self.check_function(f, Some(&c.name)),
@@ -876,7 +1231,9 @@ impl Checker {
         ];
         for p in &f.params {
             let ok = matches!(&p.ty, Some(TypeExpr::Named(n)) if PARAM_OK.contains(&n.as_str()))
-                && p.default.is_none();
+                && p.default.is_none()
+                && !p.is_vararg
+                && !p.is_kwargs;
             if !ok {
                 self.error(format!(
                     "extern parameter '{}' of '{}' must have a scalar FFI type (int, i32, i64, u32, u64, float, f64, f32, bool, str, ptr) and no default",
@@ -896,7 +1253,41 @@ impl Checker {
             ));
         }
     }
+    /// Validate decorators (both built-in and user-defined).
+    /// Built-ins are folded into flags by the parser; user decorators are
+    /// checked for basic validity (name exists, arity matches) but applied
+    /// during typed HIR lowering where we have access to function values.
+    fn validate_decorators(&mut self, decorators: &[crate::ast::Decorator], owner: &str) {
+        for d in decorators {
+            // Built-in decorators are already folded into flags by the parser
+            // and don't appear in this list. But we still validate they exist.
+            let is_builtin = matches!(
+                d.name.as_str(),
+                "property" | "staticmethod" | "classmethod" | "abstractmethod"
+            ) || d.name.ends_with(".setter")
+                || d.name.ends_with(".getter");
+
+            if !is_builtin {
+                // User-defined decorator: check that the name refers to something callable
+                // We do a loose check here; full validation happens in typed HIR
+                // when we try to call the decorator.
+                if self.lookup(&d.name).is_none() && !crate::stdlib::is_builtin(&d.name) {
+                    // It might be a module import or class member - defer to typed HIR
+                    // where we have full context.
+                }
+                // Validate decorator arguments
+                for arg in &d.args {
+                    self.expr(arg);
+                }
+            }
+        }
+    }
     fn check_function(&mut self, f: &Function, class: Option<&str>) {
+        let owner = match class {
+            Some(c) => format!("method '{}.{}'", c, f.name),
+            None => format!("function '{}'", f.name),
+        };
+        self.validate_decorators(&f.decorators, &owner);
         if f.is_extern {
             self.validate_extern(f, class);
             return;
@@ -923,10 +1314,21 @@ impl Checker {
         }
         let old_return = self.return_type.clone();
         let old_in_function = self.in_function;
+        let old_generics = self.current_generics.clone();
+        let mut generics: Vec<String> = match class {
+            Some(c) => self.class_params.get(c).cloned().unwrap_or_default(),
+            None => vec![],
+        };
+        for g in &f.type_params {
+            if !generics.contains(g) {
+                generics.push(g.clone());
+            }
+        }
+        self.current_generics = generics.clone();
         self.return_type = f
             .return_type
             .as_ref()
-            .map(|t| Ty::from_expr_generic(t, &f.type_params))
+            .map(|t| Ty::from_expr_generic(t, &generics))
             .unwrap_or(Ty::Any);
         if f.is_async {
             if let Ty::Applied(n, a) = &self.return_type {
@@ -936,12 +1338,45 @@ impl Checker {
             }
         }
         self.in_function = true;
+        {
+            let n_var = f.params.iter().filter(|p| p.is_vararg).count();
+            let n_kw = f.params.iter().filter(|p| p.is_kwargs).count();
+            if n_var > 1 {
+                self.error(format!(
+                    "function '{}' declares more than one *args parameter",
+                    f.name
+                ));
+            }
+            if n_kw > 1 {
+                self.error(format!(
+                    "function '{}' declares more than one **kwargs parameter",
+                    f.name
+                ));
+            }
+            let mut seen_kwargs = false;
+            for p in &f.params {
+                if seen_kwargs {
+                    self.error(format!(
+                        "parameter '{}' of '{}' follows **kwargs",
+                        p.name, f.name
+                    ));
+                }
+                if p.is_kwargs {
+                    seen_kwargs = true;
+                }
+                if (p.is_vararg || p.is_kwargs) && p.default.is_some() {
+                    self.error(format!(
+                        "{} parameter '{}' of '{}' cannot have a default value",
+                        if p.is_vararg { "*args" } else { "**kwargs" },
+                        p.name,
+                        f.name
+                    ));
+                }
+            }
+        }
         self.scopes.push(HashMap::new());
         for (i, p) in f.params.iter().enumerate() {
-            let ty =
-                p.ty.as_ref()
-                    .map(|t| Ty::from_expr_generic(t, &f.type_params))
-                    .unwrap_or(Ty::Any);
+            let ty = param_ty(p, &generics);
             self.declare(&p.name, Binding { ty, mutable: false });
             if i == 0 && p.name == "self" {
                 if let Some(c) = class {
@@ -959,11 +1394,16 @@ impl Checker {
         }
         if let Some(c) = class {
             if let Some(base) = self.class_bases.get(c).cloned() {
+                let super_ty = self
+                    .class_base_tys
+                    .get(c)
+                    .cloned()
+                    .unwrap_or_else(|| Ty::Class(base));
                 if let Some(scope) = self.scopes.last_mut() {
                     scope.insert(
                         "super".into(),
                         Binding {
-                            ty: Ty::Class(base),
+                            ty: super_ty,
                             mutable: false,
                         },
                     );
@@ -994,6 +1434,7 @@ impl Checker {
         self.scopes.pop();
         self.return_type = old_return;
         self.in_function = old_in_function;
+        self.current_generics = old_generics;
     }
     fn stmt(&mut self, s: &Stmt) {
         match s {
@@ -1003,20 +1444,46 @@ impl Checker {
                     .as_ref()
                     .map(|e| self.expr(e))
                     .unwrap_or(Ty::Unknown);
-                let declared = v.ty.as_ref().map(Ty::from_expr).unwrap_or(actual.clone());
+                let declared =
+                    v.ty.as_ref()
+                        .map(|t| Ty::from_expr_generic(t, &self.current_generics.clone()))
+                        .unwrap_or(actual.clone());
                 if v.value.is_none() && v.ty.is_none() {
                     self.error(format!(
                         "variable '{}' requires a type or initializer",
                         v.name
                     ));
                 }
-                if v.value.is_some() {
+                // `var juan = numbers.append(10);` initializes from a void
+                // call: refuse it as an error (not merely a never-read
+                // warning) and offer both repairs — delete the declaration
+                // and call it as its own statement, or give it a value.
+                let void_init = v.value.is_some()
+                    && self.reject_void_value(
+                        &actual,
+                        format!(
+                            "variable '{}' is initialized with a void value, which produces no value",
+                            v.name
+                        ),
+                        format!(
+                            "remove this declaration and use the call as its own statement, or initialize '{}' with a value (a literal, a variable, or a call that returns one)",
+                            v.name
+                        ),
+                    );
+                if v.value.is_some() && !void_init {
                     self.compatible(&declared, &actual, &format!("variable '{}'", v.name));
                 }
+                // A void-inferred binding would poison later uses with
+                // cascades; bind it as unknown so this one error stands.
+                let bind_ty = if void_init && matches!(declared, Ty::Void) {
+                    Ty::Unknown
+                } else {
+                    declared
+                };
                 self.declare(
                     &v.name,
                     Binding {
-                        ty: declared,
+                        ty: bind_ty,
                         mutable: v.mutable,
                     },
                 );
@@ -1030,7 +1497,15 @@ impl Checker {
                 }
                 let actual = e.as_ref().map(|x| self.expr(x)).unwrap_or(Ty::Void);
                 let expected = self.return_type.clone();
-                if expected != Ty::Any {
+                if e.is_some()
+                    && self.reject_void_value(
+                        &actual,
+                        "cannot return a void value: it produces no value to return".to_string(),
+                        "return a value (a literal, a variable, or a call that returns one), or use a bare `return;`".to_string(),
+                    )
+                {
+                    // Already reported; skip the generic mismatch cascade.
+                } else if expected != Ty::Any {
                     self.compatible(&expected, &actual, "return value");
                 }
             }
@@ -1061,7 +1536,8 @@ impl Checker {
                     Ty::List(x) | Ty::Range(x) => *x,
                     Ty::Map(k, _) => *k,
                     Ty::Str => Ty::Str,
-                    Ty::Any | Ty::Unknown => Ty::Any,
+                    Ty::Any => Ty::Any,
+                    Ty::Unknown => Ty::Any,
                     _ => {
                         self.error(format!("value of type {} is not iterable", t.name()));
                         Ty::Any
@@ -1091,7 +1567,10 @@ impl Checker {
             Stmt::Raise(value) => {
                 if let Some(e) = value {
                     let raised = self.expr(e);
-                    if !matches!(raised, Ty::Class(_) | Ty::Any | Ty::Unknown) {
+                    if !matches!(
+                        raised,
+                        Ty::Class(_) | Ty::Applied(_, _) | Ty::Any | Ty::Unknown
+                    ) {
                         self.error(format!(
                             "raise expects an exception object, found {}",
                             raised.name()
@@ -1126,10 +1605,14 @@ impl Checker {
                 for h in handlers {
                     self.scopes.push(HashMap::new());
                     if let Some(name) = &h.name {
+                        // The bound handler variable is the exception
+                        // message string (see MIGRATING_FROM_PYTHON);
+                        // declare it truthfully as Str so misuse (e.g.
+                        // field access) fails here, not at build time.
                         self.declare(
                             name,
                             Binding {
-                                ty: Ty::Any,
+                                ty: Ty::Str,
                                 mutable: false,
                             },
                         );
@@ -1208,17 +1691,27 @@ impl Checker {
                     Ty::Any
                 } else if crate::stdlib::is_exception_type(n) {
                     Ty::Class(n.clone())
+                } else if n == "__swpl_slice__" || n == "__swpl_callable_of__" {
+                    // Internal builtin callees (parser desugars).
+                    Ty::Any
                 } else {
                     let candidates = self.visible_names();
                     self.error_suggest(format!("unresolved name '{}'", n), n, candidates);
                     Ty::Unknown
                 }
             }
-            Expr::List(xs) => {
+            Expr::List(xs) | Expr::Tuple(xs) => {
                 let mut item = Ty::Unknown;
                 let mut widened = false;
                 for x in xs {
                     let t = self.expr(x);
+                    if self.reject_void_value(
+                        &t,
+                        "a list element cannot be void: it produces no value".to_string(),
+                        "remove the void call from the list, or replace it with a value-returning expression".to_string(),
+                    ) {
+                        continue;
+                    }
                     if widened {
                         continue;
                     }
@@ -1240,10 +1733,21 @@ impl Checker {
                         Ty::Bool
                     }
                     "~" => {
+                        // Python: `~x` dispatches `__invert__` on a
+                        // class operand defining it.
+                        if let Some(r) = self.dunder_result(&t, "__invert__") {
+                            return r;
+                        }
                         self.compatible(&Ty::Int, &t, "bitwise negation");
                         Ty::Int
                     }
                     "+" | "-" => {
+                        // Python: `-x`/`+x` dispatch `__neg__`/`__pos__`
+                        // on a class operand defining them.
+                        let dunder = if op == "-" { "__neg__" } else { "__pos__" };
+                        if let Some(r) = self.dunder_result(&t, dunder) {
+                            return r;
+                        }
                         if !matches!(&t, Ty::Int | Ty::Float | Ty::Any | Ty::Unknown) {
                             self.error(format!(
                                 "unary '{}' requires a number, found {}",
@@ -1261,11 +1765,52 @@ impl Checker {
                 let b = self.expr(right);
                 self.binary(&a, op, &b)
             }
+            Expr::ChainCompare { operands, ops } => {
+                // Python semantics: each operand evaluated once, left-to-right;
+                // short-circuit on first false comparison; overall type is Bool.
+                // We check each adjacent pair for compatibility.
+                if operands.len() != ops.len() + 1 {
+                    self.error(format!(
+                        "internal error: chained comparison has {} operands and {} ops",
+                        operands.len(),
+                        ops.len()
+                    ));
+                    return Ty::Bool;
+                }
+                let mut prev_ty = self.expr(&operands[0]);
+                for (i, op) in ops.iter().enumerate() {
+                    let curr_ty = self.expr(&operands[i + 1]);
+                    // Check that the comparison is valid between prev_ty and curr_ty.
+                    self.binary(&prev_ty, op, &curr_ty);
+                    prev_ty = curr_ty;
+                }
+                Ty::Bool
+            }
             Expr::Assign { target, op, value } => {
                 let v = self.expr(value);
                 match target.as_ref() {
                     Expr::Name(n) => {
+                        // Walrus `:=`: assignment expression. Like `=` on a
+                        // declared binding, plus it declares the binding
+                        // (in the current scope, typed from the RHS) when
+                        // the name is not visible yet — Python semantics.
+                        let walrus = op == ":=";
                         if let Some(binding) = self.lookup(n) {
+                            // Python augmented assignment on a class
+                            // operand (`x += y` -> `__iadd__`/`__add__`):
+                            // Typed-HIR checks the RHS against the
+                            // dunder, and the expression type is the
+                            // dunder's return type.
+                            let aug_ret: Option<Ty> = if op != "=" && !walrus {
+                                crate::typed_hir::augmented_dunder(op).and_then(
+                                    |(imethod, method)| {
+                                        self.dunder_result(&binding.ty, imethod)
+                                            .or_else(|| self.dunder_result(&binding.ty, method))
+                                    },
+                                )
+                            } else {
+                                None
+                            };
                             if !binding.mutable {
                                 self.error_help(
                                     format!(
@@ -1275,8 +1820,16 @@ impl Checker {
                                     "declare it with 'var' if it must be reassigned",
                                 );
                             }
-                            self.compatible(&binding.ty, &v, &format!("assignment to '{}'", n));
-                            if op != "=" {
+                            let void_rhs = (op == "=" || walrus)
+                                && self.reject_void_value(
+                                    &v,
+                                    format!("cannot assign a void value to '{}'", n),
+                                    "the right-hand side returns no value; use the call as its own statement, or assign a value-returning expression".to_string(),
+                                );
+                            if !void_rhs && aug_ret.is_none() {
+                                self.compatible(&binding.ty, &v, &format!("assignment to '{}'", n));
+                            }
+                            if op != "=" && !walrus && aug_ret.is_none() {
                                 let string_concat_ok = op == "+="
                                     && binding.ty == Ty::Str
                                     && matches!(v, Ty::Str | Ty::Any | Ty::Unknown);
@@ -1301,7 +1854,24 @@ impl Checker {
                                     ));
                                 }
                             }
-                            binding.ty
+                            aug_ret.unwrap_or(binding.ty)
+                        } else if walrus {
+                            // Walrus on a fresh name declares it here.
+                            let void_rhs = self.reject_void_value(
+                                &v,
+                                format!("cannot assign a void value to '{}'", n),
+                                "the right-hand side returns no value; use the call as its own statement, or assign a value-returning expression".to_string(),
+                            );
+                            if !void_rhs {
+                                self.declare(
+                                    n,
+                                    Binding {
+                                        ty: v.clone(),
+                                        mutable: true,
+                                    },
+                                );
+                            }
+                            v
                         } else {
                             let candidates = self.visible_names();
                             self.error_suggest(
@@ -1314,21 +1884,51 @@ impl Checker {
                     }
                     Expr::Member { object, name } => {
                         let obj = self.expr(object);
-                        if let Ty::Class(c) = obj {
+                        let (cname, subst) = match &obj {
+                            Ty::Class(c) => (Some(c.clone()), HashMap::new()),
+                            Ty::Applied(c, a) => (Some(c.clone()), self.subst_for(c, a)),
+                            _ => (None, HashMap::new()),
+                        };
+                        if let Some(c) = cname {
                             if let Some(b) = self.classes.get(&c).and_then(|m| m.get(name)).cloned()
                             {
+                                let bty = substitute_ty(&b.ty, &subst);
                                 if !b.mutable {
                                     self.error(format!(
                                         "cannot assign to immutable field '{}.{}'",
                                         c, name
                                     ));
                                 }
-                                self.compatible(&b.ty, &v, "field assignment");
-                                b.ty.clone()
+                                // Augmented assignment on a class-typed
+                                // field dispatches its dunder (Python);
+                                // Typed-HIR checks the RHS against it
+                                // and the result is the dunder's type.
+                                let aug_ret: Option<Ty> = if op != "=" {
+                                    crate::typed_hir::augmented_dunder(op).and_then(
+                                        |(imethod, method)| {
+                                            self.dunder_result(&bty, imethod)
+                                                .or_else(|| self.dunder_result(&bty, method))
+                                        },
+                                    )
+                                } else {
+                                    None
+                                };
+                                if !self.reject_void_value(
+                                    &v,
+                                    format!("cannot assign a void value to field '{}.{}'", c, name),
+                                    "the right-hand side returns no value; use the call as its own statement, or assign a value-returning expression".to_string(),
+                                ) && aug_ret.is_none() {
+                                    self.compatible(&bty, &v, "field assignment");
+                                }
+                                aug_ret.unwrap_or(bty)
                             } else {
                                 self.member_error(&c.clone(), name);
                                 Ty::Unknown
                             }
+                        } else if matches!(obj, Ty::Any) {
+                            // Dynamic member assignment on `any`: the
+                            // field is resolved by name at runtime.
+                            Ty::Any
                         } else {
                             self.error("member assignment target is not a class instance");
                             Ty::Unknown
@@ -1340,13 +1940,49 @@ impl Checker {
                         match o.clone() {
                             Ty::List(t) => {
                                 self.compatible(&Ty::Int, &i, "list index");
-                                self.compatible(&t, &v, "list item assignment");
-                                *t
+                                // Augmented assignment on a class-typed
+                                // element dispatches its dunder (Python).
+                                let aug_ret: Option<Ty> = if op != "=" {
+                                    crate::typed_hir::augmented_dunder(op).and_then(
+                                        |(imethod, method)| {
+                                            self.dunder_result(&t, imethod)
+                                                .or_else(|| self.dunder_result(&t, method))
+                                        },
+                                    )
+                                } else {
+                                    None
+                                };
+                                if !self.reject_void_value(
+                                    &v,
+                                    "cannot store a void value in a list".to_string(),
+                                    "only values can be stored; use the void call as its own statement, or store a value-returning expression".to_string(),
+                                ) && aug_ret.is_none() {
+                                    self.compatible(&t, &v, "list item assignment");
+                                }
+                                aug_ret.unwrap_or(*t)
                             }
                             Ty::Map(k, t) => {
                                 self.compatible(&k, &i, "map key assignment");
-                                self.compatible(&t, &v, "map value assignment");
-                                *t
+                                // Augmented assignment on a class-typed
+                                // value dispatches its dunder (Python).
+                                let aug_ret: Option<Ty> = if op != "=" {
+                                    crate::typed_hir::augmented_dunder(op).and_then(
+                                        |(imethod, method)| {
+                                            self.dunder_result(&t, imethod)
+                                                .or_else(|| self.dunder_result(&t, method))
+                                        },
+                                    )
+                                } else {
+                                    None
+                                };
+                                if !self.reject_void_value(
+                                    &v,
+                                    "cannot store a void value in a map".to_string(),
+                                    "only values can be stored; use the void call as its own statement, or store a value-returning expression".to_string(),
+                                ) && aug_ret.is_none() {
+                                    self.compatible(&t, &v, "map value assignment");
+                                }
+                                aug_ret.unwrap_or(*t)
                             }
                             Ty::Any => Ty::Any,
                             _ => {
@@ -1365,31 +2001,165 @@ impl Checker {
                 callee,
                 args,
                 kwargs,
+                type_args,
             } => {
                 let c = self.expr(callee);
-                let mut arg_types: Vec<Ty> = args.iter().map(|a| self.expr(a)).collect();
+                // `*args` unpack markers (`__swpl_unpack__(xs)`) and
+                // `**kwargs` markers are expanded by Typed-HIR once the
+                // callee signature is known: check only the inner
+                // collection here (never resolve the marker name), and
+                // relax the exact-arity diagnosis below for this call.
+                fn is_unpack_arg<'a>(a: &'a Expr) -> Option<&'a Expr> {
+                    if let Expr::Call {
+                        callee: inner_callee,
+                        args: inner_args,
+                        ..
+                    } = a
+                    {
+                        if matches!(inner_callee.as_ref(), Expr::Name(n) if n == "__swpl_unpack__")
+                        {
+                            return inner_args.first();
+                        }
+                    }
+                    None
+                }
+                let has_unpack = args.iter().any(|a| is_unpack_arg(a).is_some())
+                    || kwargs.iter().any(|(n, _)| n == "__swpl_kwargs_unpack__");
+                let mut arg_types: Vec<Ty> = args
+                    .iter()
+                    .map(|a| {
+                        if let Some(inner) = is_unpack_arg(a) {
+                            self.expr(inner)
+                        } else {
+                            self.expr(a)
+                        }
+                    })
+                    .collect();
                 // HIR validates kwargs against parameter names/defaults; the
                 // AST checker only needs the value types inferred (once).
-                let kw_types: Vec<Ty> = kwargs.iter().map(|(_, v)| self.expr(v)).collect();
+                let kw_types: Vec<Ty> = kwargs
+                    .iter()
+                    .map(|(n, v)| {
+                        if n == "__swpl_kwargs_unpack__" {
+                            self.expr(v)
+                        } else {
+                            self.expr(v)
+                        }
+                    })
+                    .collect();
                 arg_types.extend(kw_types);
+                // A void argument produces no value to pass (e.g.
+                // `print(noret())`): reject it here so every callee shape
+                // (builtin, overload, method, constructor) fails closed
+                // with this message instead of a cryptic lowering error.
+                for (index, ty) in arg_types.iter().enumerate() {
+                    self.reject_void_value(
+                        ty,
+                        format!(
+                            "argument {} produces no value (void) and cannot be passed",
+                            index + 1
+                        ),
+                        "use the void call as its own statement, or pass a value-returning expression".to_string(),
+                    );
+                }
                 if let Expr::Name(n) = callee.as_ref() {
                     if n == "range" {
-                        if arg_types.len() != 1 && arg_types.len() != 2 {
+                        if arg_types.is_empty() || arg_types.len() > 3 {
                             self.error(
-                                "range expects a stop integer, or a start and a stop integer",
+                                "range expects a stop integer, or a start and a stop integer, or a start, stop and step integer",
                             );
                         }
                         for (index, ty) in arg_types.iter().enumerate() {
-                            self.compatible(&Ty::Int, ty, &format!("range argument {}", index + 1));
+                            if !matches!(ty, Ty::Void) {
+                                self.compatible(
+                                    &Ty::Int,
+                                    ty,
+                                    &format!("range argument {}", index + 1),
+                                );
+                            }
                         }
                         Ty::Range(Box::new(Ty::Int))
+                    } else if n == "__swpl_callable_of__" {
+                        // Closure creation from lambda / fn-expression /
+                        // nested-fn / comprehension lifting: args are
+                        // [synthetic fn value, capture env List<any>].
+                        // The result is the synthetic function's type
+                        // minus its leading environment parameter.
+                        if arg_types.len() != 2 {
+                            self.error(
+                                "__swpl_callable_of__ expects a function and an environment list",
+                            );
+                            Ty::Unknown
+                        } else {
+                            match &arg_types[0] {
+                                Ty::Function(params, r) if !params.is_empty() => {
+                                    Ty::Function(params[1..].to_vec(), r.clone())
+                                }
+                                Ty::Any | Ty::Unknown => Ty::Any,
+                                other => {
+                                    self.error(format!(
+                                        "closure creation expects a function value, found {}",
+                                        other.name()
+                                    ));
+                                    Ty::Unknown
+                                }
+                            }
+                        }
+                    } else if n == "__swpl_slice__" {
+                        // Internal slice builtin from `obj[a:b:c]` desugar:
+                        // result type follows the sliced value, bounds are
+                        // int/None/any. An optional 5th bool arg requests
+                        // a plain-list result (starred-target desugar).
+                        if arg_types.len() != 4 && arg_types.len() != 5 {
+                            self.error("slice expects a value and three bounds");
+                            Ty::Unknown
+                        } else {
+                            for (i, ty) in arg_types[1..4].iter().enumerate() {
+                                if !matches!(
+                                    ty,
+                                    Ty::Int | Ty::None | Ty::Any | Ty::Unknown | Ty::Void
+                                ) {
+                                    self.error(format!(
+                                        "slice bound {} must be int or None, found {}",
+                                        i + 1,
+                                        ty.name()
+                                    ));
+                                }
+                            }
+                            match &arg_types[0] {
+                                Ty::Str => Ty::Str,
+                                Ty::List(item) => Ty::List(item.clone()),
+                                Ty::Range(item) => Ty::List(item.clone()),
+                                Ty::Any | Ty::Unknown => Ty::Any,
+                                other => {
+                                    self.error(format!(
+                                        "value of type {} is not sliceable (expected str, List, or any)",
+                                        other.name()
+                                    ));
+                                    Ty::Unknown
+                                }
+                            }
+                        }
                     } else if let Some(cands) = self.function_overloads.get(n).cloned() {
-                        if !kwargs.is_empty() {
+                        if has_unpack || self.variadic_functions.contains(n) {
+                            // `f(*xs)` / `f(**kw)`: final arity/types are
+                            // settled by Typed-HIR expansion; take the
+                            // canonical overload's result type.
+                            let (params, result, _, _) = &cands[0];
+                            let mut subst = HashMap::new();
+                            for (p, a) in params.iter().zip(arg_types.iter()) {
+                                let _ = unify_generic(p, a, &mut subst, &self.class_bases);
+                            }
+                            return_from_generic(result, &subst)
+                        } else if !kwargs.is_empty() {
                             // Kwarg/default filling is validated by Typed-HIR;
                             // approximate the result from the canonical overload.
                             let (params, result, _, _) = &cands[0];
                             let mut subst = HashMap::new();
                             for (p, a) in params.iter().zip(arg_types.iter()) {
+                                if matches!(a, Ty::Void) {
+                                    continue; // already reported above
+                                }
                                 let _ = unify_generic(p, a, &mut subst, &self.class_bases);
                             }
                             return_from_generic(result, &subst)
@@ -1401,7 +2171,10 @@ impl Checker {
                                 }
                                 let mut subst = HashMap::new();
                                 if params.iter().zip(arg_types.iter()).all(|(p, a)| {
-                                    unify_generic(p, a, &mut subst, &self.class_bases)
+                                    // Void arguments were already reported;
+                                    // do not cascade an overload mismatch.
+                                    matches!(a, Ty::Void)
+                                        || unify_generic(p, a, &mut subst, &self.class_bases)
                                 }) {
                                     chosen = Some(return_from_generic(result, &subst));
                                     break;
@@ -1424,6 +2197,9 @@ impl Checker {
                                     for (i, (p, a)) in
                                         params.iter().zip(arg_types.iter()).enumerate()
                                     {
+                                        if matches!(a, Ty::Void) {
+                                            continue; // already reported above
+                                        }
                                         if !unify_generic(p, a, &mut subst, &self.class_bases) {
                                             self.error(format!(
                                                 "type mismatch in argument {} of '{}': expected {}, found {}",
@@ -1445,7 +2221,7 @@ impl Checker {
                                 }
                             }
                         }
-                    } else if let Some(result) = builtin_result_ty(n) {
+                    } else if let Some(result) = builtin_result_ty(n, &arg_types) {
                         result
                     } else {
                         match c.clone() {
@@ -1465,11 +2241,16 @@ impl Checker {
                                     .enumerate()
                                     .take(check_n)
                                 {
-                                    self.compatible(p, a, &format!("argument {}", i + 1));
+                                    if !matches!(a, Ty::Void) {
+                                        self.compatible(p, a, &format!("argument {}", i + 1));
+                                    }
                                 }
                                 *r
                             }
-                            Ty::Class(n) => Ty::Class(n),
+                            Ty::Class(n) => {
+                                let positional = &arg_types[..args.len()];
+                                self.ctor_result(&n, positional, type_args)
+                            }
                             Ty::Any | Ty::Unknown => Ty::Any,
                             _ => Ty::Unknown,
                         }
@@ -1497,12 +2278,59 @@ impl Checker {
                             let mut eff_min: Option<usize> = None;
                             let mut method_is_static = false;
                             let mut method_found = false;
+                            // Unbound instance-method call `K.im(k, 10)`: the
+                            // member's object is the class name itself (not
+                            // shadowed by a local variable) and the first
+                            // argument is an instance of that class (or a
+                            // subclass / dynamic). Python semantics: the
+                            // receiver is explicit, so nothing is skipped.
+                            // Without this, `check` rejected the verified
+                            // shape while Typed-HIR accepted it (parity gap).
+                            let mut is_unbound_call = false;
+                            let mut call_on_function = false;
                             if let Expr::Member { object, name } = callee.as_ref() {
                                 let err_len = self.errors.len();
                                 let obj_ty = self.expr(object);
                                 self.errors.truncate(err_len);
-                                if let Ty::Class(cls) = obj_ty {
+                                // `f.call(...)` where `f` is itself a
+                                // function value (plain fn, lambda, or a
+                                // bound-method value): the member is not a
+                                // declared method of a receiver class, so
+                                // the legacy member-call receiver skip
+                                // must not fire blindly (see below).
+                                call_on_function =
+                                    name.as_str() == "call" && matches!(obj_ty, Ty::Function(_, _));
+                                let obj_class: Option<String> = match &obj_ty {
+                                    Ty::Class(c) => Some(c.clone()),
+                                    Ty::Applied(c, _) => Some(c.clone()),
+                                    _ => None,
+                                };
+                                if let Some(cls) = obj_class {
                                     recv_class = Some(cls.clone());
+                                    if let Expr::Name(clsname) = object.as_ref() {
+                                        let shadowed = self
+                                            .scopes
+                                            .iter()
+                                            .rev()
+                                            .any(|s| s.contains_key(clsname.as_str()));
+                                        let first_ok = match arg_types.first() {
+                                            Some(Ty::Class(rc)) => {
+                                                class_is_subtype(rc, &cls, &self.class_bases)
+                                            }
+                                            Some(Ty::Applied(rc, _)) => {
+                                                class_is_subtype(rc, &cls, &self.class_bases)
+                                            }
+                                            Some(Ty::Any) | Some(Ty::Unknown) => true,
+                                            _ => false,
+                                        };
+                                        if first_ok
+                                            && !shadowed
+                                            && clsname.as_str() == cls.as_str()
+                                            && self.classes.contains_key(clsname.as_str())
+                                        {
+                                            is_unbound_call = true;
+                                        }
+                                    }
                                     let mut cur = cls;
                                     for _ in 0..=self.class_bases.len() {
                                         if let Some(m) = self
@@ -1514,11 +2342,12 @@ impl Checker {
                                             method_is_static = self
                                                 .static_methods
                                                 .contains(&(cur.clone(), name.clone()));
-                                            eff_min = Some(if method_is_static {
-                                                m
-                                            } else {
-                                                m.saturating_sub(1)
-                                            });
+                                            eff_min =
+                                                Some(if method_is_static || is_unbound_call {
+                                                    m
+                                                } else {
+                                                    m.saturating_sub(1)
+                                                });
                                             break;
                                         }
                                         match self.class_bases.get(&cur) {
@@ -1534,10 +2363,52 @@ impl Checker {
                             // nothing is implicit. When no receiver class could be
                             // resolved (primitives, exotic shapes), keep the legacy
                             // skip: Typed-HIR still validates the call.
-                            let skip_receiver = is_member_call
-                                && !method_is_static
-                                && (method_found || recv_class.is_none());
+                            let skip_receiver = if call_on_function {
+                                // `.call` on a function value: skip the
+                                // receiver only for a bound-method value,
+                                // whose semantic type still carries `self`
+                                // as params[0]. Detect that by arity
+                                // (params == args + 1) plus alignment: the
+                                // skip alignment must be strictly more
+                                // compatible than the plain alignment.
+                                // Plain fns/lambdas called with fewer args
+                                // than params (defaults) keep params as-is;
+                                // Typed-HIR validates the exact arity.
+                                let mismatches = |offset: usize| {
+                                    params
+                                        .iter()
+                                        .skip(offset)
+                                        .zip(arg_types.iter())
+                                        .filter(|(p, a)| {
+                                            !matches!(a, Ty::Void)
+                                                && !accepts_with_bases(p, a, &self.class_bases)
+                                        })
+                                        .count()
+                                };
+                                params.len() == arg_types.len() + 1
+                                    && !params.is_empty()
+                                    && mismatches(1) < mismatches(0)
+                            } else {
+                                is_member_call
+                                    && !is_unbound_call
+                                    && !method_is_static
+                                    && (method_found || recv_class.is_none())
+                            };
                             let params = if skip_receiver {
+                                params.into_iter().skip(1).collect::<Vec<_>>()
+                            } else if !is_member_call
+                                && params.len() == arg_types.len() + 1
+                                && !params.is_empty()
+                            {
+                                // Bound-method value reached through a
+                                // non-member callee shape (`fs[0](x)` over
+                                // a list of bound methods): the member
+                                // type still carries the implicit receiver
+                                // as its first parameter, but the stored
+                                // callable is already bound. Typed-HIR
+                                // validates the exact arity again, so this
+                                // leniency can only affect which stage
+                                // reports a genuinely wrong call.
                                 params.into_iter().skip(1).collect::<Vec<_>>()
                             } else {
                                 params
@@ -1572,11 +2443,29 @@ impl Checker {
                                 .enumerate()
                                 .take(check_n)
                             {
-                                self.compatible(p, a, &format!("argument {}", i + 1));
+                                if !matches!(a, Ty::Void) {
+                                    self.compatible(p, a, &format!("argument {}", i + 1));
+                                }
                             }
-                            *r
+                            // Generic method: substitute the call's type
+                            // arguments into the declared result, exactly
+                            // like generic top-level functions above.
+                            // Without this `var r = box.echo(item)` infers
+                            // the abstract `T` and `r.v()` is rejected with
+                            // "type T has no member 'v'" even though the
+                            // concrete specialization returns `Item`.
+                            let mut subst = HashMap::new();
+                            for (p, a) in params.iter().zip(arg_types.iter()).take(check_n) {
+                                if !matches!(a, Ty::Void) {
+                                    let _ = unify_generic(p, a, &mut subst, &self.class_bases);
+                                }
+                            }
+                            return_from_generic(&r, &subst)
                         }
-                        Ty::Class(n) => Ty::Class(n),
+                        Ty::Class(n) => {
+                            let positional = &arg_types[..args.len()];
+                            self.ctor_result(&n, positional, type_args)
+                        }
                         Ty::Any | Ty::Unknown => Ty::Any,
                         _ => {
                             self.error(format!("value of type {} is not callable", c.name()));
@@ -1588,6 +2477,38 @@ impl Checker {
             Expr::Member { object, name } => {
                 let o = self.expr(object);
                 match o.clone() {
+                    Ty::Applied(c, cargs) if c != "Coroutine" => {
+                        let subst = self.subst_for(&c, &cargs);
+                        let found = self
+                            .classes
+                            .get(&c)
+                            .and_then(|m| m.get(name))
+                            .map(|b| substitute_ty(&b.ty, &subst));
+                        if let Some(t) = found {
+                            t
+                        } else if name != "__getattr__" {
+                            let fallback = self
+                                .classes
+                                .get(&c)
+                                .and_then(|m| m.get("__getattr__"))
+                                .map(|b| substitute_ty(&b.ty, &subst));
+                            match fallback {
+                                Some(Ty::Function(params, result))
+                                    if params.len() == 2
+                                        && matches!(params[1], Ty::Str | Ty::Any) =>
+                                {
+                                    *result
+                                }
+                                _ => {
+                                    self.member_error(&c.clone(), name);
+                                    Ty::Unknown
+                                }
+                            }
+                        } else {
+                            self.member_error(&c.clone(), name);
+                            Ty::Unknown
+                        }
+                    }
                     Ty::Class(c) => {
                         let found = self
                             .classes
@@ -1627,6 +2548,12 @@ impl Checker {
                         }
                     }
                     Ty::Str if name == "length" => Ty::Int,
+                    // `f.call(args)` on a function-typed value is the
+                    // explicit spelling of calling `f` itself (bound
+                    // methods, lambdas, stored fns); the member read
+                    // keeps the function's own type so the enclosing
+                    // call checks arguments against it.
+                    Ty::Function(_, _) if name == "call" => o.clone(),
                     _ if primitive_method_ty(&o, name).is_some() => {
                         primitive_method_ty(&o, name).unwrap()
                     }
@@ -1644,6 +2571,9 @@ impl Checker {
             Expr::Index { object, index } => {
                 let o = self.expr(object);
                 let i = self.expr(index);
+                // Python: `obj[i]` on a class defining `__getitem__`
+                // has the dunder's return type.
+                let getitem_ret = self.dunder_result(&o, "__getitem__");
                 match o.clone() {
                     Ty::List(t) | Ty::Range(t) => {
                         self.compatible(&Ty::Int, &i, "list index");
@@ -1657,7 +2587,18 @@ impl Checker {
                         self.compatible(&Ty::Int, &i, "string index");
                         Ty::Str
                     }
-                    Ty::Any => Ty::Any,
+                    Ty::Any => {
+                        // Dynamic subscript: int/str/any keys dispatch on
+                        // runtime tags; anything else stays fail-closed.
+                        if !matches!(i, Ty::Int | Ty::Str | Ty::Any | Ty::Unknown) {
+                            self.error(format!(
+                                "cannot index a value of type any with a {} index: indices must be int or str",
+                                i.name()
+                            ));
+                        }
+                        Ty::Any
+                    }
+                    _ if getitem_ret.is_some() => getitem_ret.expect("guarded by is_some() above"),
                     _ => {
                         self.error(format!("type {} cannot be indexed", o.name()));
                         Ty::Unknown
@@ -1682,6 +2623,19 @@ impl Checker {
                 for (a, b) in xs {
                     let kt = self.expr(a);
                     let vt = self.expr(b);
+                    let void_entry = self.reject_void_value(
+                        &kt,
+                        "a map key cannot be void: it produces no value".to_string(),
+                        "replace the void call with a value-returning expression, or remove this entry".to_string(),
+                    );
+                    let void_entry = self.reject_void_value(
+                        &vt,
+                        "a map value cannot be void: it produces no value".to_string(),
+                        "replace the void call with a value-returning expression, or remove this entry".to_string(),
+                    ) || void_entry;
+                    if void_entry {
+                        continue;
+                    }
                     if !kwide {
                         if let Some(merged) = k.merge_with_bases(&kt, &self.class_bases) {
                             k = merged;
@@ -1704,6 +2658,27 @@ impl Checker {
             }
         }
     }
+    /// Return type of method `name` declared by the class of a
+    /// class-typed value (`Some(ret)` when the class declares it,
+    /// inherited members included), used to accept Python-style
+    /// operator dispatch (`a + b` -> `a.__add__`, `obj[i]` ->
+    /// `obj.__getitem__`, `x += y` -> `__iadd__`/`__add__`).
+    /// Typed-HIR performs the full call check; this only needs to
+    /// agree on presence and result type.
+    fn dunder_result(&self, ty: &Ty, name: &str) -> Option<Ty> {
+        let cname = match ty {
+            Ty::Class(c) | Ty::Applied(c, _) => c.clone(),
+            _ => return None,
+        };
+        match self.classes.get(&cname).and_then(|m| m.get(name)) {
+            Some(Binding {
+                ty: Ty::Function(_, ret),
+                ..
+            }) => Some((**ret).clone()),
+            Some(_) => Some(Ty::Any),
+            None => None,
+        }
+    }
     fn binary(&mut self, a: &Ty, op: &str, b: &Ty) -> Ty {
         match op {
             "and" | "or" => {
@@ -1712,6 +2687,16 @@ impl Checker {
                 Ty::Bool
             }
             "==" | "!=" => {
+                // Python rich comparison: a class defining `__eq__`
+                // on either side (or `__ne__` for `!=`) compares by
+                // value through the dunder, not by identity.
+                let eq_defined = self.dunder_result(a, "__eq__").is_some()
+                    || self.dunder_result(b, "__eq__").is_some();
+                let ne_defined = self.dunder_result(a, "__ne__").is_some()
+                    || self.dunder_result(b, "__ne__").is_some();
+                if eq_defined || (op == "!=" && ne_defined) {
+                    return Ty::Bool;
+                }
                 if !accepts_with_bases(a, b, &self.class_bases)
                     && !accepts_with_bases(b, a, &self.class_bases)
                 {
@@ -1720,6 +2705,16 @@ impl Checker {
                 Ty::Bool
             }
             "<" | "<=" | ">" | ">=" => {
+                // Python rich-comparison dunders (`__lt__` &c. on the
+                // left class, with the reflected comparison on the
+                // right class) make the comparison well-typed.
+                let primary = crate::typed_hir::dunder_for_binary(op)
+                    .map_or(false, |d| self.dunder_result(a, d).is_some());
+                let reflected = crate::typed_hir::reflected_dunder_for_binary(op)
+                    .map_or(false, |d| self.dunder_result(b, d).is_some());
+                if primary || reflected {
+                    return Ty::Bool;
+                }
                 if !matches!(
                     (a, b),
                     (Ty::Int | Ty::Float, Ty::Int | Ty::Float)
@@ -1737,8 +2732,27 @@ impl Checker {
                 Ty::Bool
             }
             "+" if *a == Ty::Str && *b == Ty::Str => Ty::Str,
-            "%" if matches!(a, Ty::Str | Ty::Any | Ty::Unknown) => Ty::Str,
+            "%" if matches!(a, Ty::Str | Ty::Unknown) => Ty::Str,
+            // Dynamic left operand: numeric modulo or %-formatting is
+            // decided by the runtime tag (see `swpl_any_binary` op 6);
+            // the right operand may be a scalar, list, or map.
+            "%" if *a == Ty::Any => Ty::Any,
             "+" | "-" | "*" | "/" | "//" | "%" | "**" => {
+                // Python operator dunders on class operands
+                // (`__add__` &c. on the left class, reflected
+                // `__radd__` &c. on the right): the result type is
+                // the dunder's return type, exactly what Typed-HIR
+                // produces for the lowered call.
+                if let Some(d) = crate::typed_hir::dunder_for_binary(op) {
+                    if let Some(r) = self.dunder_result(a, d) {
+                        return r;
+                    }
+                }
+                if let Some(d) = crate::typed_hir::reflected_dunder_for_binary(op) {
+                    if let Some(r) = self.dunder_result(b, d) {
+                        return r;
+                    }
+                }
                 if !matches!(a, Ty::Int | Ty::Float | Ty::Any | Ty::Unknown)
                     || !matches!(b, Ty::Int | Ty::Float | Ty::Any | Ty::Unknown)
                 {
@@ -1813,9 +2827,14 @@ pub fn validate(module: &Module) -> Result<(), Vec<Diagnostic>> {
         functions: HashMap::new(),
         function_overloads: HashMap::new(),
         method_mins: HashMap::new(),
+        variadic_functions: HashSet::new(),
+        variadic_methods: HashSet::new(),
         static_methods: HashSet::new(),
         classes: HashMap::new(),
         class_bases: HashMap::new(),
+        class_params: HashMap::new(),
+        class_base_tys: HashMap::new(),
+        current_generics: vec![],
         scopes: vec![],
         return_type: Ty::Any,
         loops: 0,

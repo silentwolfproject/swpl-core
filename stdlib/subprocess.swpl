@@ -44,7 +44,7 @@ class CompletedProcess {
         return self.exit_code;
     }
 
-    fn stdout_lines(self) -> List<str> {
+    fn stdout_lines(self) -> list<str> {
         return _subprocess_lines(self.stdout);
     }
 
@@ -79,9 +79,9 @@ fn _subprocess_trim_trailing_newline(text: str) -> str {
     return result;
 }
 
-fn _subprocess_lines(text: str) -> List<str> {
-    var parts: List<str> = str_split(text, "\n");
-    var lines: List<str> = [];
+fn _subprocess_lines(text: str) -> list<str> {
+    var parts: list<str> = str_split(text, "\n");
+    var lines: list<str> = [];
     var i: int = 0;
     while i < len(parts) {
         var line: str = parts[i];
@@ -135,7 +135,7 @@ fn capture_text(command: str) -> str {
 }
 
 # Convenience shorthand: captured stdout as a list of lines.
-fn capture_lines(command: str) -> List<str> {
+fn capture_lines(command: str) -> list<str> {
     var result: CompletedProcess = run_capture(command);
     return result.stdout_lines();
 }
@@ -161,7 +161,7 @@ fn shell_quote(text: str) -> str {
 # Join an argv-style list into one shell command string, quoting each
 # element. Pair with `run_capture`, e.g.
 # `run_capture(join_command(["echo", raw_input]))`.
-fn join_command(parts: List<str>) -> str {
+fn join_command(parts: list<str>) -> str {
     var result: str = "";
     var i: int = 0;
     while i < len(parts) {
@@ -233,6 +233,6 @@ fn getstatusoutput_output(command: str) -> str {
 }
 
 # Python 3.8+ shlex.join spelling of join_command.
-fn shell_join(parts: List<str>) -> str {
+fn shell_join(parts: list<str>) -> str {
     return join_command(parts);
 }

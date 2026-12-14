@@ -14,7 +14,7 @@
 # `partial(op, bound)` pre-binds the first argument of a binary op,
 # and `LruCache` is the explicit bounded int->int cache object a
 # decorated function would recurse into. `update_wrapper`/`wraps`
-# operate on metadata maps (Map<str, str>), SWPL's spelling of the
+# operate on metadata maps (dict<str, str>), SWPL's spelling of the
 # __name__/__doc__/__dict__ attribute bundle.
 
 class FuncIntOp {
@@ -37,7 +37,7 @@ class FuncFloatOp {
 
 # --- reduce (Python: functools.reduce) ---
 
-fn reduce(op: FuncIntOp, values: List<int>) -> int {
+fn reduce(op: FuncIntOp, values: list<int>) -> int {
     if len(values) == 0 {
         raise TypeError("reduce() of empty iterable with no initial value");
     }
@@ -50,11 +50,11 @@ fn reduce(op: FuncIntOp, values: List<int>) -> int {
     return total;
 }
 
-fn reduce_int(op: FuncIntOp, values: List<int>) -> int {
+fn reduce_int(op: FuncIntOp, values: list<int>) -> int {
     return reduce(op, values);
 }
 
-fn reduce_int_init(op: FuncIntOp, values: List<int>, initial: int) -> int {
+fn reduce_int_init(op: FuncIntOp, values: list<int>, initial: int) -> int {
     var total: int = initial;
     var i: int = 0;
     while i < len(values) {
@@ -64,7 +64,7 @@ fn reduce_int_init(op: FuncIntOp, values: List<int>, initial: int) -> int {
     return total;
 }
 
-fn reduce_str(op: FuncStrOp, values: List<str>) -> str {
+fn reduce_str(op: FuncStrOp, values: list<str>) -> str {
     if len(values) == 0 {
         raise TypeError("reduce() of empty iterable with no initial value");
     }
@@ -77,7 +77,7 @@ fn reduce_str(op: FuncStrOp, values: List<str>) -> str {
     return total;
 }
 
-fn reduce_str_init(op: FuncStrOp, values: List<str>, initial: str) -> str {
+fn reduce_str_init(op: FuncStrOp, values: list<str>, initial: str) -> str {
     var total: str = initial;
     var i: int = 0;
     while i < len(values) {
@@ -87,7 +87,7 @@ fn reduce_str_init(op: FuncStrOp, values: List<str>, initial: str) -> str {
     return total;
 }
 
-fn reduce_float(op: FuncFloatOp, values: List<float>) -> float {
+fn reduce_float(op: FuncFloatOp, values: list<float>) -> float {
     if len(values) == 0 {
         raise TypeError("reduce() of empty iterable with no initial value");
     }
@@ -100,7 +100,7 @@ fn reduce_float(op: FuncFloatOp, values: List<float>) -> float {
     return total;
 }
 
-fn reduce_float_init(op: FuncFloatOp, values: List<float>, initial: float) -> float {
+fn reduce_float_init(op: FuncFloatOp, values: list<float>, initial: float) -> float {
     var total: float = initial;
     var i: int = 0;
     while i < len(values) {
@@ -163,16 +163,16 @@ fn partial_str(op: FuncStrOp, bound: str) -> PartialStrOp {
 
 class LruCache {
     var maxsize: int;
-    var entries: Map<int, int>;
-    var order: List<int>;
+    var entries: dict<int, int>;
+    var order: list<int>;
     var hits: int;
     var misses: int;
 
     fn __init__(self, maxsize: int = 128) {
         self.maxsize = maxsize;
-        var empty_entries: Map<int, int> = {};
+        var empty_entries: dict<int, int> = {};
         self.entries = empty_entries;
-        var empty_order: List<int> = [];
+        var empty_order: list<int> = [];
         self.order = empty_order;
         self.hits = 0;
         self.misses = 0;
@@ -233,9 +233,9 @@ class LruCache {
     }
 
     fn clear(self) {
-        var empty_entries: Map<int, int> = {};
+        var empty_entries: dict<int, int> = {};
         self.entries = empty_entries;
-        var empty_order: List<int> = [];
+        var empty_order: list<int> = [];
         self.order = empty_order;
         self.hits = 0;
         self.misses = 0;
@@ -249,8 +249,8 @@ class LruCache {
         return len(self.entries);
     }
 
-    fn keys(self) -> List<int> {
-        var result: List<int> = [];
+    fn keys(self) -> list<int> {
+        var result: list<int> = [];
         var i: int = 0;
         while i < len(self.order) {
             list_append(result, self.order[i]);
@@ -270,8 +270,8 @@ fn cache() -> LruCache {
 
 # --- update_wrapper / wraps over metadata maps ---
 
-fn update_wrapper(wrapper: Map<str, str>, wrapped: Map<str, str>) -> Map<str, str> {
-    var result: Map<str, str> = {};
+fn update_wrapper(wrapper: dict<str, str>, wrapped: dict<str, str>) -> dict<str, str> {
+    var result: dict<str, str> = {};
     for key in wrapped {
         result[key] = wrapped[key];
     }
@@ -281,6 +281,6 @@ fn update_wrapper(wrapper: Map<str, str>, wrapped: Map<str, str>) -> Map<str, st
     return result;
 }
 
-fn wraps(wrapper: Map<str, str>, wrapped: Map<str, str>) -> Map<str, str> {
+fn wraps(wrapper: dict<str, str>, wrapped: dict<str, str>) -> dict<str, str> {
     return update_wrapper(wrapper, wrapped);
 }

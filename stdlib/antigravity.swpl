@@ -11,7 +11,7 @@ var url: str = "https://xkcd.com/353/";
 
 fn open_browser() -> bool { return false; }
 
-fn _ag_hexfrac(digest: List<int>, start: int) -> float {
+fn _ag_hexfrac(digest: list<int>, start: int) -> float {
     # float.fromhex('0.' + hexdigest[start*2 : start*2+16]) computed
     # byte-wise with Horner from the least significant byte.
     var v: float = 0.0;
@@ -40,7 +40,7 @@ fn _ag_frac6(v: float) -> str {
 }
 
 fn geohash(latitude: float, longitude: float, datedow: str) -> str {
-    var digest: List<int> = crypto_hash("md5", str_to_bytes(datedow));
+    var digest: list<int> = crypto_hash("md5", str_to_bytes(datedow));
     var p: float = _ag_hexfrac(digest, 0);
     var q: float = _ag_hexfrac(digest, 8);
     var result: str = int_to_str(int(latitude)) + _ag_frac6(p) + " " +

@@ -1,3 +1,5 @@
+from time import struct_time, strptime, strftime, localtime
+
 # Date and time values modeled on Python's `datetime` module.
 # A DateTime is a broken-down local (or UTC, when built from UTC parts)
 # timestamp: year, month (1-12), day, hour, minute, second, plus the
@@ -224,7 +226,7 @@ class DateTime {
     }
 }
 
-fn _datetime_from_parts(parts: List<int>) -> DateTime {
+fn _datetime_from_parts(parts: list<int>) -> DateTime {
     return DateTime(parts[0], parts[1], parts[2], parts[3], parts[4], parts[5], parts[6], parts[7]);
 }
 
@@ -268,4 +270,2214 @@ fn utcfromtimestamp(epoch_seconds: int) -> DateTime {
 fn make_datetime(year: int, month: int, day: int, hour: int, minute: int, second: int) -> DateTime {
     var epoch: int = time_mktime(year, month, day, hour, minute, second);
     return _datetime_from_parts(time_local_parts(epoch));
+}
+
+# --- Python datetime/date/time/timedelta/tzinfo classes ---
+# Civil calendar helpers (Howard Hinnant's algorithms, floor division).
+fn _dt_is_leap(year: int) -> bool {
+    return (year % 4 == 0 and year % 100 != 0) or year % 400 == 0;
+}
+
+fn _dt_days_in_month(year: int, month: int) -> int {
+    if month == 2 {
+        if _dt_is_leap(year) {
+            return 29;
+        }
+        return 28;
+    }
+    if month == 4 or month == 6 or month == 9 or month == 11 {
+        return 30;
+    }
+    return 31;
+}
+
+fn _dt_days_from_civil(year: int, month: int, day: int) -> int {
+    var y: int = year;
+    if month <= 2 {
+        y -= 1;
+    }
+    var era: int = 0;
+    if y >= 0 {
+        era = y // 400;
+    } else {
+        era = -((-y + 399) // 400);
+    }
+    var yoe: int = y - era * 400;
+    var mp: int = 0;
+    if month > 2 {
+        mp = month - 3;
+    } else {
+        mp = month + 9;
+    }
+    var doy: int = (153 * mp + 2) // 5 + day - 1;
+    var doe: int = yoe * 365 + yoe // 4 - yoe // 100 + doy;
+    return era * 146097 + doe - 719468;
+}
+
+fn _dt_civil_from_days(days: int) -> list<int> {
+    var z: int = days + 719468;
+    var era: int = 0;
+    if z >= 0 {
+        era = z // 146097;
+    } else {
+        era = -((-z + 146096) // 146097);
+    }
+    var doe: int = z - era * 146097;
+    var yoe: int = (doe - doe // 1460 + doe // 36524 - doe // 146096) // 365;
+    var y: int = yoe + era * 400;
+    var doy: int = doe - (365 * yoe + yoe // 4 - yoe // 100);
+    var mp: int = (5 * doy + 2) // 153;
+    var d: int = doy - (153 * mp + 2) // 5 + 1;
+    var m: int = mp + 3;
+    if mp >= 10 {
+        m = mp - 9;
+    }
+    if m <= 2 {
+        y += 1;
+    }
+    return [y, m, d];
+}
+
+fn _dt_weekday_from_days(days: int) -> int {
+    return ((days + 3) % 7 + 7) % 7;
+}
+
+fn _dt_ordinal_from_days(days: int) -> int {
+    return days + 719163;
+}
+
+fn _dt_days_from_ordinal(ordinal: int) -> int {
+    return ordinal - 719163;
+}
+
+fn _dt_validate_date(year: int, month: int, day: int) {
+    if month < 1 or month > 12 {
+        raise ValueError("month must be in 1..12");
+    }
+    if year < 1 or year > 9999 {
+        raise ValueError("year " + int_to_str(year) + " is out of range");
+    }
+    if day < 1 or day > _dt_days_in_month(year, month) {
+        raise ValueError("day is out of range for month");
+    }
+}
+
+# One int timedelta component -> [days, seconds, microseconds] contribution.
+fn _dt_comp_int(value: int, unit_us: int, unit_days: int) -> list<int> {
+    if unit_days > 0 {
+        if value > 2000000000 or value < -2000000000 {
+            raise OverflowError("timedelta value out of range");
+        }
+        return [value * unit_days, 0, 0];
+    }
+    var limit: int = 9000000000000000000 // unit_us;
+    if value > limit or value < -limit {
+        raise OverflowError("timedelta value out of range");
+    }
+    var total_us: int = value * unit_us;
+    return [0, total_us // 1000000, total_us % 1000000];
+}
+
+fn _td_check_range(days: int, seconds: int, microseconds: int) {
+    if days > 999999999 or days < -999999999 {
+        raise OverflowError("timedelta value out of range");
+    }
+    if days == -999999999 and (seconds > 0 or microseconds > 0) {
+        raise OverflowError("timedelta value out of range");
+    }
+}
+
+class timedelta {
+    static var min: timedelta = timedelta(days=-999999999);
+    static var max: timedelta = timedelta(days=999999999, seconds=86399, microseconds=999999);
+    static var resolution: timedelta = timedelta(microseconds=1);
+
+    var days: int;
+    var seconds: int;
+    var microseconds: int;
+
+    fn __init__(self, days: any = 0, seconds: any = 0, microseconds: any = 0,
+               milliseconds: any = 0, minutes: any = 0, hours: any = 0, weeks: any = 0) {
+        var days_i: int = 0;
+        var sec_i: int = 0;
+        var us_i: int = 0;
+        var us_f: float = 0.0;
+        if isinstance(days, float) {
+            var f1: float = days;
+            us_f += f1 * 86400000000.0;
+        } else if isinstance(days, int) {
+            var v1: int = days;
+            var c1: list<int> = _dt_comp_int(v1, 1, 1);
+            days_i += c1[0];
+        } else {
+            raise TypeError("unsupported type for timedelta days component: " + type_of(days));
+        }
+        if isinstance(seconds, float) {
+            var f2: float = seconds;
+            us_f += f2 * 1000000.0;
+        } else if isinstance(seconds, int) {
+            var v2: int = seconds;
+            var c2: list<int> = _dt_comp_int(v2, 1000000, 0);
+            sec_i += c2[1];
+            us_i += c2[2];
+        } else {
+            raise TypeError("unsupported type for timedelta seconds component: " + type_of(seconds));
+        }
+        if isinstance(microseconds, float) {
+            var f3: float = microseconds;
+            us_f += f3;
+        } else if isinstance(microseconds, int) {
+            var v3: int = microseconds;
+            var c3: list<int> = _dt_comp_int(v3, 1, 0);
+            sec_i += c3[1];
+            us_i += c3[2];
+        } else {
+            raise TypeError("unsupported type for timedelta microseconds component: " + type_of(microseconds));
+        }
+        if isinstance(milliseconds, float) {
+            var f4: float = milliseconds;
+            us_f += f4 * 1000.0;
+        } else if isinstance(milliseconds, int) {
+            var v4: int = milliseconds;
+            var c4: list<int> = _dt_comp_int(v4, 1000, 0);
+            sec_i += c4[1];
+            us_i += c4[2];
+        } else {
+            raise TypeError("unsupported type for timedelta milliseconds component: " + type_of(milliseconds));
+        }
+        if isinstance(minutes, float) {
+            var f5: float = minutes;
+            us_f += f5 * 60000000.0;
+        } else if isinstance(minutes, int) {
+            var v5: int = minutes;
+            var c5: list<int> = _dt_comp_int(v5, 60000000, 0);
+            sec_i += c5[1];
+            us_i += c5[2];
+        } else {
+            raise TypeError("unsupported type for timedelta minutes component: " + type_of(minutes));
+        }
+        if isinstance(hours, float) {
+            var f6: float = hours;
+            us_f += f6 * 3600000000.0;
+        } else if isinstance(hours, int) {
+            var v6: int = hours;
+            var c6: list<int> = _dt_comp_int(v6, 3600000000, 0);
+            sec_i += c6[1];
+            us_i += c6[2];
+        } else {
+            raise TypeError("unsupported type for timedelta hours component: " + type_of(hours));
+        }
+        if isinstance(weeks, float) {
+            var f7: float = weeks;
+            us_f += f7 * 604800000000.0;
+        } else if isinstance(weeks, int) {
+            var v7: int = weeks;
+            var c7: list<int> = _dt_comp_int(v7, 1, 7);
+            days_i += c7[0];
+        } else {
+            raise TypeError("unsupported type for timedelta weeks component: " + type_of(weeks));
+        }
+        if us_f != 0.0 {
+            if us_f > 87000000000000000000.0 or us_f < -87000000000000000000.0 {
+                raise OverflowError("timedelta value out of range");
+            }
+            var fd: float = floor(us_f / 86400000000.0);
+            if fd > 1000000001.0 or fd < -1000000001.0 {
+                raise OverflowError("timedelta value out of range");
+            }
+            var rem: float = us_f - fd * 86400000000.0;
+            var fs: float = floor(rem / 1000000.0);
+            var fus: float = round(rem - fs * 1000000.0);
+            days_i += int(fd);
+            sec_i += int(fs);
+            us_i += int(fus);
+        }
+        var q1: int = us_i // 1000000;
+        us_i -= q1 * 1000000;
+        sec_i += q1;
+        var q2: int = sec_i // 86400;
+        sec_i -= q2 * 86400;
+        days_i += q2;
+        _td_check_range(days_i, sec_i, us_i);
+        self.days = days_i;
+        self.seconds = sec_i;
+        self.microseconds = us_i;
+    }
+
+    fn _cmp_td(self, other: timedelta) -> int {
+        if self.days < other.days {
+            return -1;
+        }
+        if self.days > other.days {
+            return 1;
+        }
+        if self.seconds < other.seconds {
+            return -1;
+        }
+        if self.seconds > other.seconds {
+            return 1;
+        }
+        if self.microseconds < other.microseconds {
+            return -1;
+        }
+        if self.microseconds > other.microseconds {
+            return 1;
+        }
+        return 0;
+    }
+
+    fn _is_negative(self) -> bool {
+        return self.days < 0;
+    }
+
+    fn _is_zero(self) -> bool {
+        return self.days == 0 and self.seconds == 0 and self.microseconds == 0;
+    }
+
+    fn _total_us_f(self) -> float {
+        return (float(self.days) * 86400.0 + float(self.seconds)) * 1000000.0 + float(self.microseconds);
+    }
+
+    fn _abs_copy(self) -> timedelta {
+        if self._is_negative() {
+            return timedelta(days=-self.days, seconds=-self.seconds, microseconds=-self.microseconds);
+        }
+        return timedelta(days=self.days, seconds=self.seconds, microseconds=self.microseconds);
+    }
+
+    fn _scale_int(self, n: int) -> timedelta {
+        if n == 0 {
+            return timedelta(0);
+        }
+        var approx: float = self.total_seconds() * float(n);
+        if approx > 87000000000000.0 or approx < -87000000000000.0 {
+            raise OverflowError("timedelta value out of range");
+        }
+        return timedelta(days=self.days * n, seconds=self.seconds * n, microseconds=self.microseconds * n);
+    }
+
+    fn _scale_float(self, factor: float) -> timedelta {
+        return timedelta(microseconds=self._total_us_f() * factor);
+    }
+
+    fn _divmod_td(self, other: timedelta) -> list<any> {
+        var a: timedelta = self._abs_copy();
+        var b: timedelta = other._abs_copy();
+        var q_abs: int = 0;
+        if a._cmp_td(b) >= 0 {
+            var qf: float = a.total_seconds() / b.total_seconds();
+            if qf > 9000000000000000000.0 {
+                raise OverflowError("timedelta value out of range");
+            }
+            q_abs = floor(qf);
+            while b._scale_int(q_abs + 1)._cmp_td(a) <= 0 {
+                q_abs += 1;
+            }
+            while b._scale_int(q_abs)._cmp_td(a) > 0 {
+                q_abs -= 1;
+            }
+        }
+        var rem_abs: timedelta = timedelta(days=a.days - b._scale_int(q_abs).days,
+            seconds=a.seconds - b._scale_int(q_abs).seconds,
+            microseconds=a.microseconds - b._scale_int(q_abs).microseconds);
+        var rem_is_zero: bool = rem_abs._is_zero();
+        var same_sign: bool = self._is_negative() == other._is_negative();
+        var q: int = q_abs;
+        var rem: timedelta = rem_abs;
+        if !same_sign and !rem_is_zero {
+            q = -q_abs - 1;
+            var mag: timedelta = timedelta(days=b.days - rem_abs.days,
+                seconds=b.seconds - rem_abs.seconds,
+                microseconds=b.microseconds - rem_abs.microseconds);
+            if other._is_negative() {
+                rem = timedelta(days=-mag.days, seconds=-mag.seconds, microseconds=-mag.microseconds);
+            } else {
+                rem = mag;
+            }
+        } else if self._is_negative() {
+            rem = timedelta(days=-rem_abs.days, seconds=-rem_abs.seconds, microseconds=-rem_abs.microseconds);
+        }
+        var out: list<any> = [q, rem];
+        return out;
+    }
+
+    fn total_seconds(self) -> float {
+        return float(self.days) * 86400.0 + float(self.seconds) + float(self.microseconds) / 1000000.0;
+    }
+
+    fn __str__(self) -> str {
+        var hours: int = self.seconds // 3600;
+        var minutes: int = (self.seconds % 3600) // 60;
+        var secs: int = self.seconds % 60;
+        var core: str = int_to_str(hours) + ":" + _datetime_pad(minutes, 2) + ":" + _datetime_pad(secs, 2);
+        if self.microseconds != 0 {
+            core += "." + _datetime_pad(self.microseconds, 6);
+        }
+        if self.days != 0 {
+            var word: str = " days, ";
+            if self.days == 1 or self.days == -1 {
+                word = " day, ";
+            }
+            return int_to_str(self.days) + word + core;
+        }
+        return core;
+    }
+
+    fn __repr__(self) -> str {
+        var parts: str = "";
+        if self.days != 0 {
+            parts += "days=" + int_to_str(self.days);
+        }
+        if self.seconds != 0 {
+            if len(parts) > 0 {
+                parts += ", ";
+            }
+            parts += "seconds=" + int_to_str(self.seconds);
+        }
+        if self.microseconds != 0 {
+            if len(parts) > 0 {
+                parts += ", ";
+            }
+            parts += "microseconds=" + int_to_str(self.microseconds);
+        }
+        if len(parts) == 0 {
+            return "datetime.timedelta(0)";
+        }
+        return "datetime.timedelta(" + parts + ")";
+    }
+
+    fn __bool__(self) -> bool {
+        return !self._is_zero();
+    }
+
+    fn __hash__(self) -> int {
+        var h: int = self.days % 1000003;
+        h = (h * 31 + self.seconds % 1000003) % 1000003;
+        h = (h * 31 + self.microseconds % 1000003) % 1000003;
+        h = (h * 31 + 97) % 1000003;
+        return h;
+    }
+
+    fn __eq__(self, other: any) -> bool {
+        if isinstance(other, timedelta) {
+            var o: timedelta = other;
+            return self._cmp_td(o) == 0;
+        }
+        return false;
+    }
+
+    fn __ne__(self, other: any) -> bool {
+        return !self.__eq__(other);
+    }
+
+    fn __lt__(self, other: any) -> bool {
+        if isinstance(other, timedelta) {
+            var o: timedelta = other;
+            return self._cmp_td(o) < 0;
+        }
+        raise TypeError("'<' not supported between instances of 'datetime.timedelta' and '" + type_of(other) + "'");
+        return false;
+    }
+
+    fn __le__(self, other: any) -> bool {
+        if isinstance(other, timedelta) {
+            var o: timedelta = other;
+            return self._cmp_td(o) <= 0;
+        }
+        raise TypeError("'<=' not supported between instances of 'datetime.timedelta' and '" + type_of(other) + "'");
+        return false;
+    }
+
+    fn __gt__(self, other: any) -> bool {
+        if isinstance(other, timedelta) {
+            var o: timedelta = other;
+            return self._cmp_td(o) > 0;
+        }
+        raise TypeError("'>' not supported between instances of 'datetime.timedelta' and '" + type_of(other) + "'");
+        return false;
+    }
+
+    fn __ge__(self, other: any) -> bool {
+        if isinstance(other, timedelta) {
+            var o: timedelta = other;
+            return self._cmp_td(o) >= 0;
+        }
+        raise TypeError("'>=' not supported between instances of 'datetime.timedelta' and '" + type_of(other) + "'");
+        return false;
+    }
+
+    fn __add__(self, other: any) -> any {
+        if isinstance(other, timedelta) {
+            var o: timedelta = other;
+            return timedelta(days=self.days + o.days, seconds=self.seconds + o.seconds,
+                microseconds=self.microseconds + o.microseconds);
+        }
+        if isinstance(other, date) {
+            var d: date = other;
+            return d.__add__(self);
+        }
+        raise TypeError("unsupported operand type(s) for +: 'datetime.timedelta' and '" + type_of(other) + "'");
+        return self;
+    }
+
+    fn __radd__(self, other: any) -> any {
+        return self.__add__(other);
+    }
+
+    fn __sub__(self, other: any) -> any {
+        if isinstance(other, timedelta) {
+            var o: timedelta = other;
+            return timedelta(days=self.days - o.days, seconds=self.seconds - o.seconds,
+                microseconds=self.microseconds - o.microseconds);
+        }
+        raise TypeError("unsupported operand type(s) for -: 'datetime.timedelta' and '" + type_of(other) + "'");
+        return self;
+    }
+
+    fn __rsub__(self, other: any) -> any {
+        if isinstance(other, date) {
+            var d: date = other;
+            return d.__sub__(self);
+        }
+        raise TypeError("unsupported operand type(s) for -: '" + type_of(other) + "' and 'datetime.timedelta'");
+        return self;
+    }
+
+    fn __mul__(self, other: any) -> any {
+        if isinstance(other, float) {
+            var f: float = other;
+            return self._scale_float(f);
+        }
+        if isinstance(other, int) {
+            var n: int = other;
+            return self._scale_int(n);
+        }
+        raise TypeError("unsupported operand type(s) for *: 'datetime.timedelta' and '" + type_of(other) + "'");
+        return self;
+    }
+
+    fn __rmul__(self, other: any) -> any {
+        return self.__mul__(other);
+    }
+
+    fn __truediv__(self, other: any) -> any {
+        if isinstance(other, timedelta) {
+            var o: timedelta = other;
+            if o._is_zero() {
+                raise ZeroDivisionError("division by zero");
+            }
+            return self.total_seconds() / o.total_seconds();
+        }
+        if isinstance(other, float) or isinstance(other, int) {
+            var f: float = 0.0;
+            if isinstance(other, float) {
+                var fv: float = other;
+                f = fv;
+            } else {
+                var iv: int = other;
+                f = float(iv);
+            }
+            if f == 0.0 {
+                raise ZeroDivisionError("division by zero");
+            }
+            return timedelta(microseconds=self._total_us_f() / f);
+        }
+        raise TypeError("unsupported operand type(s) for /: 'datetime.timedelta' and '" + type_of(other) + "'");
+        return self;
+    }
+
+    fn __floordiv__(self, other: any) -> any {
+        if isinstance(other, timedelta) {
+            var o: timedelta = other;
+            if o._is_zero() {
+                raise ZeroDivisionError("division by zero");
+            }
+            var dm: list<any> = self._divmod_td(o);
+            var q: int = dm[0];
+            return q;
+        }
+        if isinstance(other, float) or isinstance(other, int) {
+            var f: float = 0.0;
+            if isinstance(other, float) {
+                var fv: float = other;
+                f = fv;
+            } else {
+                var iv: int = other;
+                f = float(iv);
+            }
+            if f == 0.0 {
+                raise ZeroDivisionError("division by zero");
+            }
+            return floor(self.total_seconds() / f);
+        }
+        raise TypeError("unsupported operand type(s) for //: 'datetime.timedelta' and '" + type_of(other) + "'");
+        return self;
+    }
+
+    fn __mod__(self, other: any) -> any {
+        if isinstance(other, timedelta) {
+            var o: timedelta = other;
+            if o._is_zero() {
+                raise ZeroDivisionError("division by zero");
+            }
+            var dm: list<any> = self._divmod_td(o);
+            var r: timedelta = dm[1];
+            return r;
+        }
+        raise TypeError("unsupported operand type(s) for %: 'datetime.timedelta' and '" + type_of(other) + "'");
+        return self;
+    }
+
+    fn __divmod__(self, other: any) -> any {
+        if isinstance(other, timedelta) {
+            var o: timedelta = other;
+            if o._is_zero() {
+                raise ZeroDivisionError("division by zero");
+            }
+            return self._divmod_td(o);
+        }
+        raise TypeError("unsupported operand type(s) for divmod: 'datetime.timedelta' and '" + type_of(other) + "'");
+        return self;
+    }
+
+    fn __neg__(self) -> any {
+        return timedelta(days=-self.days, seconds=-self.seconds, microseconds=-self.microseconds);
+    }
+
+    fn __pos__(self) -> any {
+        return timedelta(days=self.days, seconds=self.seconds, microseconds=self.microseconds);
+    }
+
+    fn __abs__(self) -> any {
+        return self._abs_copy();
+    }
+}
+
+fn _dt_is_digit_at(text: str, pos: int) -> bool {
+    return pos < len(text) and text[pos] >= "0" and text[pos] <= "9";
+}
+
+fn _dt_all_digits(text: str, start: int, count: int) -> bool {
+    var i: int = 0;
+    while i < count {
+        if !_dt_is_digit_at(text, start + i) {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+fn _dt_slice_int(text: str, start: int, count: int) -> int {
+    return str_to_int(text[start:start + count]);
+}
+
+# [epoch_seconds, microseconds] from an int/float timestamp argument.
+fn _dt_epoch_parts(ts: any) -> list<int> {
+    if isinstance(ts, float) {
+        var f: float = ts;
+        var sec: int = floor(f);
+        var us: int = int(round((f - float(sec)) * 1000000.0));
+        if us >= 1000000 {
+            sec += 1;
+            us -= 1000000;
+        }
+        if us < 0 {
+            sec -= 1;
+            us += 1000000;
+        }
+        return [sec, us];
+    }
+    if isinstance(ts, int) {
+        var v: int = ts;
+        return [v, 0];
+    }
+    raise TypeError("unsupported timestamp type: " + type_of(ts));
+    return [0, 0];
+}
+
+class IsoCalendarDate {
+    var year: int;
+    var week: int;
+    var weekday: int;
+
+    fn __init__(self, year: int, week: int, weekday: int) {
+        self.year = year;
+        self.week = week;
+        self.weekday = weekday;
+    }
+
+    fn _at(self, index: int) -> int {
+        if index == 0 {
+            return self.year;
+        }
+        if index == 1 {
+            return self.week;
+        }
+        return self.weekday;
+    }
+
+    fn __getitem__(self, index: int) -> int {
+        var i: int = index;
+        if i < 0 {
+            i += 3;
+        }
+        if i < 0 or i > 2 {
+            raise IndexError("IsoCalendarDate index out of range");
+        }
+        return self._at(i);
+    }
+
+    fn __len__(self) -> int {
+        return 3;
+    }
+
+    fn count(self, value: any) -> int {
+        var found: int = 0;
+        var i: int = 0;
+        while i < 3 {
+            if self._at(i) == value {
+                found += 1;
+            }
+            i += 1;
+        }
+        return found;
+    }
+
+    fn index(self, value: any) -> int {
+        var i: int = 0;
+        while i < 3 {
+            if self._at(i) == value {
+                return i;
+            }
+            i += 1;
+        }
+        raise ValueError("x not in IsoCalendarDate");
+        return -1;
+    }
+
+    fn _compare(self, other: any) -> int {
+        var other_len: int = 3;
+        if isinstance(other, list) {
+            var xs: list<any> = other;
+            other_len = len(xs);
+            var n: int = 3;
+            if other_len < n {
+                n = other_len;
+            }
+            var i: int = 0;
+            while i < n {
+                var ov: int = xs[i];
+                if self._at(i) < ov {
+                    return -1;
+                }
+                if self._at(i) > ov {
+                    return 1;
+                }
+                i += 1;
+            }
+        } else if isinstance(other, IsoCalendarDate) {
+            var o: IsoCalendarDate = other;
+            var i2: int = 0;
+            while i2 < 3 {
+                if self._at(i2) < o._at(i2) {
+                    return -1;
+                }
+                if self._at(i2) > o._at(i2) {
+                    return 1;
+                }
+                i2 += 1;
+            }
+        } else {
+            raise TypeError("'<' not supported between instances of 'datetime.IsoCalendarDate' and other type");
+        }
+        if 3 < other_len {
+            return 1;
+        }
+        if 3 > other_len {
+            return -1;
+        }
+        return 0;
+    }
+
+    fn __eq__(self, other: any) -> bool {
+        if isinstance(other, IsoCalendarDate) or isinstance(other, list) {
+            return self._compare(other) == 0;
+        }
+        return false;
+    }
+
+    fn __ne__(self, other: any) -> bool {
+        return !self.__eq__(other);
+    }
+
+    fn __lt__(self, other: any) -> bool {
+        return self._compare(other) < 0;
+    }
+
+    fn __le__(self, other: any) -> bool {
+        return self._compare(other) <= 0;
+    }
+
+    fn __gt__(self, other: any) -> bool {
+        return self._compare(other) > 0;
+    }
+
+    fn __ge__(self, other: any) -> bool {
+        return self._compare(other) >= 0;
+    }
+
+    fn __hash__(self) -> int {
+        return self.year * 10000 + self.week * 20 + self.weekday;
+    }
+
+    fn __repr__(self) -> str {
+        return "datetime.IsoCalendarDate(year=" + int_to_str(self.year)
+            + ", week=" + int_to_str(self.week)
+            + ", weekday=" + int_to_str(self.weekday) + ")";
+    }
+
+    fn __str__(self) -> str {
+        return self.__repr__();
+    }
+}
+
+class date {
+    static var min: date = date(1, 1, 1);
+    static var max: date = date(9999, 12, 31);
+    static var resolution: timedelta = timedelta(days=1);
+
+    var year: int;
+    var month: int;
+    var day: int;
+
+    fn __init__(self, year: int, month: int, day: int) {
+        _dt_validate_date(year, month, day);
+        self.year = year;
+        self.month = month;
+        self.day = day;
+    }
+
+    fn _days(self) -> int {
+        return _dt_days_from_civil(self.year, self.month, self.day);
+    }
+
+    fn toordinal(self) -> int {
+        return _dt_ordinal_from_days(self._days());
+    }
+
+    fn weekday(self) -> int {
+        return _dt_weekday_from_days(self._days());
+    }
+
+    fn isoweekday(self) -> int {
+        return self.weekday() + 1;
+    }
+
+    fn isocalendar(self) -> IsoCalendarDate {
+        var days: int = self._days();
+        var wday: int = self.weekday();
+        var thursday: list<int> = _dt_civil_from_days(days + (3 - wday));
+        var iso_year: int = thursday[0];
+        var jan4_days: int = _dt_days_from_civil(iso_year, 1, 4);
+        var jan4_wday: int = _dt_weekday_from_days(jan4_days);
+        var week: int = (days - (jan4_days - jan4_wday)) // 7 + 1;
+        return IsoCalendarDate(iso_year, week, wday + 1);
+    }
+
+    fn isoformat(self) -> str {
+        return _datetime_pad(self.year, 4) + "-" + _datetime_pad(self.month, 2) + "-" + _datetime_pad(self.day, 2);
+    }
+
+    fn __str__(self) -> str {
+        return self.isoformat();
+    }
+
+    fn __repr__(self) -> str {
+        return "datetime.date(" + int_to_str(self.year) + ", " + int_to_str(self.month) + ", " + int_to_str(self.day) + ")";
+    }
+
+    fn ctime(self) -> str {
+        var day_text: str = int_to_str(self.day);
+        if self.day < 10 {
+            day_text = " " + day_text;
+        }
+        return _datetime_weekday_short(self.weekday()) + " " + _datetime_month_short(self.month) + " " + day_text
+            + " 00:00:00 " + int_to_str(self.year);
+    }
+
+    fn timetuple(self) -> struct_time {
+        var yday: int = self._days() - _dt_days_from_civil(self.year, 1, 1) + 1;
+        return struct_time(self.year, self.month, self.day, 0, 0, 0, self.weekday(), yday, -1, "", 0);
+    }
+
+    fn strftime(self, format: str) -> str {
+        return strftime(format, self.timetuple());
+    }
+
+    fn replace(self, year: any = None, month: any = None, day: any = None) -> date {
+        var y: int = self.year;
+        var m: int = self.month;
+        var d: int = self.day;
+        if year != None {
+            var yv: int = year;
+            y = yv;
+        }
+        if month != None {
+            var mv: int = month;
+            m = mv;
+        }
+        if day != None {
+            var dv: int = day;
+            d = dv;
+        }
+        return date(y, m, d);
+    }
+
+    fn __eq__(self, other: any) -> bool {
+        if isinstance(other, datetime) {
+            return false;
+        }
+        if isinstance(other, date) {
+            var o: date = other;
+            return self._days() == o._days();
+        }
+        return false;
+    }
+
+    fn __ne__(self, other: any) -> bool {
+        return !self.__eq__(other);
+    }
+
+    fn __lt__(self, other: any) -> bool {
+        if isinstance(other, datetime) {
+            raise TypeError("'<' not supported between instances of 'datetime.date' and 'datetime.datetime'");
+        }
+        if isinstance(other, date) {
+            var o: date = other;
+            return self._days() < o._days();
+        }
+        raise TypeError("'<' not supported between instances of 'datetime.date' and '" + type_of(other) + "'");
+        return false;
+    }
+
+    fn __le__(self, other: any) -> bool {
+        if isinstance(other, datetime) {
+            raise TypeError("'<=' not supported between instances of 'datetime.date' and 'datetime.datetime'");
+        }
+        if isinstance(other, date) {
+            var o: date = other;
+            return self._days() <= o._days();
+        }
+        raise TypeError("'<=' not supported between instances of 'datetime.date' and '" + type_of(other) + "'");
+        return false;
+    }
+
+    fn __gt__(self, other: any) -> bool {
+        if isinstance(other, datetime) {
+            raise TypeError("'>' not supported between instances of 'datetime.date' and 'datetime.datetime'");
+        }
+        if isinstance(other, date) {
+            var o: date = other;
+            return self._days() > o._days();
+        }
+        raise TypeError("'>' not supported between instances of 'datetime.date' and '" + type_of(other) + "'");
+        return false;
+    }
+
+    fn __ge__(self, other: any) -> bool {
+        if isinstance(other, datetime) {
+            raise TypeError("'>=' not supported between instances of 'datetime.date' and 'datetime.datetime'");
+        }
+        if isinstance(other, date) {
+            var o: date = other;
+            return self._days() >= o._days();
+        }
+        raise TypeError("'>=' not supported between instances of 'datetime.date' and '" + type_of(other) + "'");
+        return false;
+    }
+
+    fn __hash__(self) -> int {
+        return self.year * 10000 + self.month * 100 + self.day;
+    }
+
+    fn __add__(self, other: any) -> any {
+        if isinstance(other, timedelta) {
+            var o: timedelta = other;
+            var ordinal: int = self.toordinal() + o.days;
+            if ordinal < 1 or ordinal > 3652059 {
+                raise OverflowError("date value out of range");
+            }
+            var ymd: list<int> = _dt_civil_from_days(_dt_days_from_ordinal(ordinal));
+            return date(ymd[0], ymd[1], ymd[2]);
+        }
+        raise TypeError("unsupported operand type(s) for +: 'datetime.date' and '" + type_of(other) + "'");
+        return self;
+    }
+
+    fn __radd__(self, other: any) -> any {
+        return self.__add__(other);
+    }
+
+    fn __sub__(self, other: any) -> any {
+        if isinstance(other, datetime) {
+            raise TypeError("unsupported operand type(s) for -: 'datetime.date' and 'datetime.datetime'");
+        }
+        if isinstance(other, timedelta) {
+            var o: timedelta = other;
+            var ordinal: int = self.toordinal() - o.days;
+            if ordinal < 1 or ordinal > 3652059 {
+                raise OverflowError("date value out of range");
+            }
+            var ymd: list<int> = _dt_civil_from_days(_dt_days_from_ordinal(ordinal));
+            return date(ymd[0], ymd[1], ymd[2]);
+        }
+        if isinstance(other, date) {
+            var o2: date = other;
+            return timedelta(days=self.toordinal() - o2.toordinal());
+        }
+        raise TypeError("unsupported operand type(s) for -: 'datetime.date' and '" + type_of(other) + "'");
+        return self;
+    }
+
+    @classmethod fn fromtimestamp(cls: date, ts: any) -> date {
+        var parts: list<int> = _dt_epoch_parts(ts);
+        var lp: list<int> = time_local_parts(parts[0]);
+        return date(lp[0], lp[1], lp[2]);
+    }
+
+    @classmethod fn today(cls: date) -> date {
+        var lp: list<int> = time_local_parts(floor(time_unix_s()));
+        return date(lp[0], lp[1], lp[2]);
+    }
+
+    @classmethod fn fromordinal(cls: date, ordinal: int) -> date {
+        if ordinal < 1 or ordinal > 3652059 {
+            raise ValueError("ordinal out of range");
+        }
+        var ymd: list<int> = _dt_civil_from_days(_dt_days_from_ordinal(ordinal));
+        return date(ymd[0], ymd[1], ymd[2]);
+    }
+
+    @classmethod fn fromisocalendar(cls: date, year: int, week: int, weekday: int) -> date {
+        if weekday < 1 or weekday > 7 {
+            raise ValueError("weekday must be in 1..7");
+        }
+        if week < 1 or week > 53 {
+            raise ValueError("week must be in 1..53");
+        }
+        var jan4_days: int = _dt_days_from_civil(year, 1, 4);
+        var jan4_wday: int = _dt_weekday_from_days(jan4_days);
+        var days: int = jan4_days - jan4_wday + (week - 1) * 7 + (weekday - 1);
+        var ymd: list<int> = _dt_civil_from_days(days);
+        var result: date = date(ymd[0], ymd[1], ymd[2]);
+        var iso: IsoCalendarDate = result.isocalendar();
+        if iso.year != year or iso.week != week {
+            raise ValueError("Invalid week number");
+        }
+        return result;
+    }
+
+    @classmethod fn fromisoformat(cls: date, text: str) -> date {
+        var bad: str = "Invalid isoformat string: '" + text + "'";
+        if len(text) == 10 and text[4] == "-" and text[7] == "-" and _dt_all_digits(text, 0, 4)
+            and _dt_all_digits(text, 5, 2) and _dt_all_digits(text, 8, 2) {
+            return date(_dt_slice_int(text, 0, 4), _dt_slice_int(text, 5, 2), _dt_slice_int(text, 8, 2));
+        }
+        if len(text) == 8 and text[4] == "W" and _dt_all_digits(text, 0, 4)
+            and _dt_all_digits(text, 5, 2) and _dt_is_digit_at(text, 7) {
+            return date.fromisocalendar(_dt_slice_int(text, 0, 4), _dt_slice_int(text, 5, 2), _dt_slice_int(text, 7, 1));
+        }
+        if len(text) == 10 and text[4] == "-" and text[5] == "W" and _dt_all_digits(text, 0, 4)
+            and _dt_all_digits(text, 6, 2) and _dt_is_digit_at(text, 9) {
+            return date.fromisocalendar(_dt_slice_int(text, 0, 4), _dt_slice_int(text, 6, 2), _dt_slice_int(text, 9, 1));
+        }
+        if len(text) == 8 and _dt_all_digits(text, 0, 8) {
+            return date(_dt_slice_int(text, 0, 4), _dt_slice_int(text, 4, 2), _dt_slice_int(text, 6, 2));
+        }
+        raise ValueError(bad);
+        return date(1, 1, 1);
+    }
+
+    @classmethod fn strptime(cls: date, text: str, format: str) -> date {
+        var tm: struct_time = strptime(text, format);
+        return date(tm.tm_year, tm.tm_mon, tm.tm_mday);
+    }
+}
+
+# --- Python datetime.time / datetime.datetime / tzinfo / timezone ---
+# Python-shape classes mirroring CPython's datetime module: tzinfo is
+# the abstract base (naive semantics: every hook returns None),
+# timezone is the fixed-offset tzinfo, time is a wall-clock time with
+# an optional tzinfo, and datetime is a date subclass with time
+# fields. All arithmetic is exact integer microseconds on the civil
+# calendar helpers above; fixed-offset tzinfo only (no DST database),
+# matching what CPython's own timezone class provides.
+
+fn _dt_check_int(value: any, _what: str) -> int {
+    if isinstance(value, int) {
+        var v: int = value;
+        return v;
+    }
+    raise TypeError("'" + type_of(value) + "' object cannot be interpreted as an integer");
+    return 0;
+}
+
+fn _dt_validate_time_parts(hour: int, minute: int, second: int, microsecond: int) {
+    if hour < 0 or hour > 23 {
+        raise ValueError("hour must be in 0..23, not " + int_to_str(hour));
+    }
+    if minute < 0 or minute > 59 {
+        raise ValueError("minute must be in 0..59, not " + int_to_str(minute));
+    }
+    if second < 0 or second > 59 {
+        raise ValueError("second must be in 0..59, not " + int_to_str(second));
+    }
+    if microsecond < 0 or microsecond > 999999 {
+        raise ValueError("microsecond must be in 0..999999, not " + int_to_str(microsecond));
+    }
+}
+
+fn _dt_validate_fold(fold: int) {
+    if fold != 0 and fold != 1 {
+        raise ValueError("fold must be either 0 or 1, not " + int_to_str(fold));
+    }
+}
+
+fn _dt_check_tzinfo(value: any) {
+    if value == None {
+        return;
+    }
+    if isinstance(value, tzinfo) {
+        return;
+    }
+    raise TypeError("tzinfo argument must be None or of a tzinfo subclass, not type '" + type_of(value) + "'");
+}
+
+fn _dt_td_total_us(td: timedelta) -> int {
+    return (td.days * 86400 + td.seconds) * 1000000 + td.microseconds;
+}
+
+fn _dt_offset_us(td: timedelta) -> int {
+    return _dt_td_total_us(td);
+}
+
+# CPython isoformat offset text: +HH:MM[:SS[.ffffff]] with the seconds
+# part present when the offset is not a whole minute, and the fraction
+# (trailing zeros trimmed) when microseconds remain.
+fn _dt_offset_str(td: timedelta) -> str {
+    var total_us: int = _dt_td_total_us(td);
+    var sign: str = "+";
+    var a: int = total_us;
+    if a < 0 {
+        sign = "-";
+        a = -a;
+    }
+    var total_sec: int = a // 1000000;
+    var us: int = a % 1000000;
+    var hh: int = total_sec // 3600;
+    var mm: int = (total_sec % 3600) // 60;
+    var ss: int = total_sec % 60;
+    var text: str = sign + _datetime_pad(hh, 2) + ":" + _datetime_pad(mm, 2);
+    if ss != 0 or us != 0 {
+        text += ":" + _datetime_pad(ss, 2);
+        if us != 0 {
+            var frac: str = _datetime_pad(us, 6);
+            while len(frac) > 0 and frac[len(frac) - 1] == "0" {
+                frac = frac[0:len(frac) - 1];
+            }
+            text += "." + frac;
+        }
+    }
+    return text;
+}
+
+fn _dt_offset_seconds(td: timedelta) -> int {
+    return td.days * 86400 + td.seconds;
+}
+
+# [ordinal, seconds_of_day, microseconds] after adding a timedelta's
+# sub-day part to a wall-clock position; caller adds td.days itself.
+fn _dt_shift_wall(hour: int, minute: int, second: int, microsecond: int, td: timedelta) -> list<int> {
+    var base_us: int = ((hour * 60 + minute) * 60 + second) * 1000000 + microsecond;
+    var total_us: int = base_us + td.seconds * 1000000 + td.microseconds;
+    var carry_days: int = total_us // 86400000000;
+    var rem_us: int = total_us - carry_days * 86400000000;
+    var rem_sec: int = rem_us // 1000000;
+    var rem_us_part: int = rem_us % 1000000;
+    return [td.days + carry_days, rem_sec // 3600, (rem_sec % 3600) // 60, rem_sec % 60, rem_us_part];
+}
+
+fn _dt_timespec_valid(timespec: str) -> bool {
+    return timespec == "auto" or timespec == "hours" or timespec == "minutes"
+        or timespec == "seconds" or timespec == "milliseconds" or timespec == "microseconds";
+}
+
+fn _dt_format_wall_time(hour: int, minute: int, second: int, microsecond: int, timespec: str) -> str {
+    var text: str = _datetime_pad(hour, 2);
+    if timespec == "hours" {
+        return text;
+    }
+    text += ":" + _datetime_pad(minute, 2);
+    if timespec == "minutes" {
+        return text;
+    }
+    text += ":" + _datetime_pad(second, 2);
+    if timespec == "seconds" {
+        return text;
+    }
+    if timespec == "milliseconds" {
+        return text + "." + _datetime_pad(microsecond // 1000, 3);
+    }
+    if timespec == "microseconds" {
+        return text + "." + _datetime_pad(microsecond, 6);
+    }
+    if microsecond != 0 {
+        text += "." + _datetime_pad(microsecond, 6);
+    }
+    return text;
+}
+
+class tzinfo {
+    fn utcoffset(self, dt: any) -> any {
+        raise NotImplementedError("a tzinfo subclass must implement utcoffset()");
+        return None;
+    }
+
+    fn dst(self, dt: any) -> any {
+        raise NotImplementedError("a tzinfo subclass must implement dst()");
+        return None;
+    }
+
+    fn tzname(self, dt: any) -> any {
+        raise NotImplementedError("a tzinfo subclass must implement tzname()");
+        return None;
+    }
+
+    fn fromutc(self, dt: any) -> any {
+        raise NotImplementedError("a tzinfo subclass must implement fromutc()");
+        return None;
+    }
+
+    fn __repr__(self) -> str {
+        return "datetime.tzinfo()";
+    }
+
+    fn __str__(self) -> str {
+        return self.__repr__();
+    }
+}
+
+class timezone(tzinfo) {
+    static var utc: timezone = timezone(timedelta(0));
+
+    var _offset: timedelta;
+    var _name: any;
+
+    fn __init__(self, offset: any, name: any = None) {
+        if !isinstance(offset, timedelta) {
+            raise TypeError("timezone() argument 1 must be datetime.timedelta, not " + type_of(offset));
+        }
+        var off: timedelta = offset;
+        var total_us: int = _dt_td_total_us(off);
+        if total_us <= -86400000000 or total_us >= 86400000000 {
+            raise ValueError("offset must be a timedelta strictly between -timedelta(hours=24) and timedelta(hours=24), not " + off.__repr__());
+        }
+        if name != None and !isinstance(name, str) {
+            raise TypeError("timezone() argument 2 must be str, not " + type_of(name));
+        }
+        self._offset = off;
+        self._name = name;
+    }
+
+    fn utcoffset(self, dt: any) -> any {
+        return self._offset;
+    }
+
+    fn dst(self, dt: any) -> any {
+        return None;
+    }
+
+    fn tzname(self, dt: any) -> any {
+        if isinstance(self._name, str) {
+            var n: str = self._name;
+            return n;
+        }
+        if _dt_td_total_us(self._offset) == 0 {
+            return "UTC";
+        }
+        return "UTC" + _dt_offset_str(self._offset);
+    }
+
+    fn fromutc(self, dt: any) -> any {
+        if !isinstance(dt, datetime) {
+            raise TypeError("fromutc() requires a datetime argument");
+        }
+        var d: datetime = dt;
+        if d.tzinfo == None {
+            raise ValueError("fromutc: dt.tzinfo is not self");
+        }
+        var dtz: tzinfo = d.tzinfo;
+        if id(dtz) != id(self) {
+            raise ValueError("fromutc: dt.tzinfo is not self");
+        }
+        var shifted: list<int> = _dt_shift_wall(d.hour, d.minute, d.second, d.microsecond, self._offset);
+        var ordinal: int = d.toordinal() + shifted[0];
+        if ordinal < 1 or ordinal > 3652059 {
+            raise OverflowError("datetime value out of range");
+        }
+        var ymd: list<int> = _dt_civil_from_days(_dt_days_from_ordinal(ordinal));
+        return datetime(ymd[0], ymd[1], ymd[2], shifted[1], shifted[2], shifted[3], shifted[4], self, d.fold);
+    }
+
+    fn __repr__(self) -> str {
+        if _dt_td_total_us(self._offset) == 0 and self._name == None {
+            return "datetime.timezone.utc";
+        }
+        var text: str = "datetime.timezone(" + self._offset.__repr__();
+        if isinstance(self._name, str) {
+            var n: str = self._name;
+            text += ", " + repr(n);
+        }
+        return text + ")";
+    }
+
+    fn __str__(self) -> str {
+        var n: str = self.tzname(None);
+        return n;
+    }
+
+    fn __eq__(self, other: any) -> bool {
+        if isinstance(other, timezone) {
+            var o: timezone = other;
+            if !(self._offset == o._offset) {
+                return false;
+            }
+            if self._name == None and o._name == None {
+                return true;
+            }
+            if isinstance(self._name, str) and isinstance(o._name, str) {
+                var a: str = self._name;
+                var b: str = o._name;
+                return a == b;
+            }
+            return false;
+        }
+        return false;
+    }
+
+    fn __ne__(self, other: any) -> bool {
+        return !self.__eq__(other);
+    }
+
+    fn __hash__(self) -> int {
+        var h: int = self._offset.__hash__() * 31;
+        if isinstance(self._name, str) {
+            var n: str = self._name;
+            h += len(n);
+        }
+        return h;
+    }
+}
+
+class time {
+    static var min: time = time(0, 0);
+    static var max: time = time(23, 59, 59, 999999);
+    static var resolution: timedelta = timedelta(microseconds=1);
+
+    var hour: int;
+    var minute: int;
+    var second: int;
+    var microsecond: int;
+    var fold: int;
+    var tzinfo: any;
+
+    fn __init__(self, hour: any = 0, minute: any = 0, second: any = 0,
+               microsecond: any = 0, tzinfo: any = None, fold: any = 0) {
+        var h: int = _dt_check_int(hour, "hour");
+        var m: int = _dt_check_int(minute, "minute");
+        var s: int = _dt_check_int(second, "second");
+        var us: int = _dt_check_int(microsecond, "microsecond");
+        var f: int = _dt_check_int(fold, "fold");
+        _dt_validate_time_parts(h, m, s, us);
+        _dt_validate_fold(f);
+        _dt_check_tzinfo(tzinfo);
+        self.hour = h;
+        self.minute = m;
+        self.second = s;
+        self.microsecond = us;
+        self.fold = f;
+        self.tzinfo = tzinfo;
+    }
+
+    fn _off(self) -> any {
+        if self.tzinfo == None {
+            return None;
+        }
+        var tz: tzinfo = self.tzinfo;
+        return tz.utcoffset(self);
+    }
+
+    fn utcoffset(self) -> any {
+        return self._off();
+    }
+
+    fn dst(self) -> any {
+        if self.tzinfo == None {
+            return None;
+        }
+        var tz: tzinfo = self.tzinfo;
+        return tz.dst(self);
+    }
+
+    fn tzname(self) -> any {
+        if self.tzinfo == None {
+            return None;
+        }
+        var tz: tzinfo = self.tzinfo;
+        return tz.tzname(self);
+    }
+
+    fn _total_us(self) -> int {
+        return ((self.hour * 60 + self.minute) * 60 + self.second) * 1000000 + self.microsecond;
+    }
+
+    fn _adjusted_us(self) -> int {
+        var off: any = self._off();
+        if off == None {
+            return self._total_us();
+        }
+        var td: timedelta = off;
+        return self._total_us() - _dt_offset_us(td);
+    }
+
+    fn isoformat(self, timespec: any = "auto") -> str {
+        if !isinstance(timespec, str) {
+            raise TypeError("isoformat() argument 'timespec' must be str");
+        }
+        var ts: str = timespec;
+        if !_dt_timespec_valid(ts) {
+            raise ValueError("Unknown timespec value");
+        }
+        var text: str = _dt_format_wall_time(self.hour, self.minute, self.second, self.microsecond, ts);
+        var off: any = self._off();
+        if off != None {
+            var td: timedelta = off;
+            text += _dt_offset_str(td);
+        }
+        return text;
+    }
+
+    fn __str__(self) -> str {
+        return self.isoformat();
+    }
+
+    fn __repr__(self) -> str {
+        var text: str = "datetime.time(" + int_to_str(self.hour) + ", " + int_to_str(self.minute);
+        if self.second != 0 or self.microsecond != 0 {
+            text += ", " + int_to_str(self.second);
+        }
+        if self.microsecond != 0 {
+            text += ", " + int_to_str(self.microsecond);
+        }
+        if self.tzinfo != None {
+            var tz: tzinfo = self.tzinfo;
+            text += ", tzinfo=" + tz.__repr__();
+        }
+        if self.fold == 1 {
+            text += ", fold=1";
+        }
+        return text + ")";
+    }
+
+    fn replace(self, hour: any = None, minute: any = None, second: any = None,
+               microsecond: any = None, tzinfo: any = None, fold: any = None) -> time {
+        var h: int = self.hour;
+        var m: int = self.minute;
+        var s: int = self.second;
+        var us: int = self.microsecond;
+        var f: int = self.fold;
+        var tz: any = self.tzinfo;
+        if hour != None {
+            h = _dt_check_int(hour, "hour");
+        }
+        if minute != None {
+            m = _dt_check_int(minute, "minute");
+        }
+        if second != None {
+            s = _dt_check_int(second, "second");
+        }
+        if microsecond != None {
+            us = _dt_check_int(microsecond, "microsecond");
+        }
+        if fold != None {
+            f = _dt_check_int(fold, "fold");
+        }
+        if tzinfo != None {
+            tz = tzinfo;
+        }
+        return time(h, m, s, us, tz, f);
+    }
+
+    fn _cmp(self, other: any, op: str) -> bool {
+        var o: time = other;
+        var mine: any = self._off();
+        var theirs: any = o._off();
+        var my_aware: bool = mine != None;
+        var their_aware: bool = theirs != None;
+        if my_aware != their_aware {
+            raise TypeError("can't compare offset-naive and offset-aware times");
+        }
+        var a: int = self._adjusted_us();
+        var b: int = o._adjusted_us();
+        if op == "<" {
+            return a < b;
+        }
+        if op == "<=" {
+            return a <= b;
+        }
+        if op == ">" {
+            return a > b;
+        }
+        return a >= b;
+    }
+
+    fn __eq__(self, other: any) -> bool {
+        if !isinstance(other, time) {
+            return false;
+        }
+        var o: time = other;
+        if self.hour != o.hour or self.minute != o.minute or self.second != o.second or self.microsecond != o.microsecond {
+            return false;
+        }
+        var mine: any = self._off();
+        var theirs: any = o._off();
+        if mine == None and theirs == None {
+            return true;
+        }
+        if mine == None or theirs == None {
+            return false;
+        }
+        var a: timedelta = mine;
+        var b: timedelta = theirs;
+        return a == b;
+    }
+
+    fn __ne__(self, other: any) -> bool {
+        return !self.__eq__(other);
+    }
+
+    fn __lt__(self, other: any) -> bool {
+        if !isinstance(other, time) {
+            raise TypeError("'<' not supported between instances of 'datetime.time' and '" + type_of(other) + "'");
+            return false;
+        }
+        return self._cmp(other, "<");
+    }
+
+    fn __le__(self, other: any) -> bool {
+        if !isinstance(other, time) {
+            raise TypeError("'<=' not supported between instances of 'datetime.time' and '" + type_of(other) + "'");
+            return false;
+        }
+        return self._cmp(other, "<=");
+    }
+
+    fn __gt__(self, other: any) -> bool {
+        if !isinstance(other, time) {
+            raise TypeError("'>' not supported between instances of 'datetime.time' and '" + type_of(other) + "'");
+            return false;
+        }
+        return self._cmp(other, ">");
+    }
+
+    fn __ge__(self, other: any) -> bool {
+        if !isinstance(other, time) {
+            raise TypeError("'>=' not supported between instances of 'datetime.time' and '" + type_of(other) + "'");
+            return false;
+        }
+        return self._cmp(other, ">=");
+    }
+
+    fn __hash__(self) -> int {
+        var h: int = self._total_us() % 1000003;
+        h = h * 31 + self.fold;
+        if self.tzinfo != None {
+            h = h * 31 + 7;
+        }
+        return h;
+    }
+}
+
+fn _dt_iso_bad(text: str) -> list<int> {
+    raise ValueError("Invalid isoformat string: '" + text + "'");
+    return [0, 0, 0, 0];
+}
+
+fn _dt_iso_date_part(text: str) -> list<int> {
+    var n: int = len(text);
+    if n >= 10 and text[4] == "-" and text[7] == "-" and _dt_all_digits(text, 0, 4)
+        and _dt_all_digits(text, 5, 2) and _dt_all_digits(text, 8, 2) {
+        return [_dt_slice_int(text, 0, 4), _dt_slice_int(text, 5, 2), _dt_slice_int(text, 8, 2), 10];
+    }
+    if n >= 10 and text[4] == "-" and text[5] == "W" and text[8] == "-" and _dt_all_digits(text, 0, 4)
+        and _dt_all_digits(text, 6, 2) and _dt_is_digit_at(text, 9) {
+        var dw: date = date.fromisocalendar(_dt_slice_int(text, 0, 4), _dt_slice_int(text, 6, 2), _dt_slice_int(text, 9, 1));
+        return [dw.year, dw.month, dw.day, 10];
+    }
+    if n >= 8 and _dt_all_digits(text, 0, 8) {
+        if n == 8 or !_dt_is_digit_at(text, 8) {
+            return [_dt_slice_int(text, 0, 4), _dt_slice_int(text, 4, 2), _dt_slice_int(text, 6, 2), 8];
+        }
+    }
+    if n >= 8 and text[4] == "W" and _dt_all_digits(text, 0, 4)
+        and _dt_all_digits(text, 5, 2) and _dt_is_digit_at(text, 7) {
+        var dw2: date = date.fromisocalendar(_dt_slice_int(text, 0, 4), _dt_slice_int(text, 5, 2), _dt_slice_int(text, 7, 1));
+        return [dw2.year, dw2.month, dw2.day, 8];
+    }
+    return _dt_iso_bad(text);
+}
+
+fn _dt_read_ndigits(text: str, start: int, count: int) -> int {
+    if start + count > len(text) or !_dt_all_digits(text, start, count) {
+        return _dt_iso_bad(text)[0];
+    }
+    return _dt_slice_int(text, start, count);
+}
+
+# [year, month, day, hour, minute, second, microsecond, has_offset,
+# offset_microseconds] for datetime.fromisoformat.
+fn _dt_parse_isoformat_parts(text: str) -> list<int> {
+    var n: int = len(text);
+    var dp: list<int> = _dt_iso_date_part(text);
+    var idx: int = dp[3];
+    var hour: int = 0;
+    var minute: int = 0;
+    var second: int = 0;
+    var us: int = 0;
+    var has_off: int = 0;
+    var off_us: int = 0;
+    if idx < n {
+        var sep: str = text[idx];
+        if sep != "T" and sep != "t" and sep != " " {
+            return _dt_iso_bad(text);
+        }
+        idx += 1;
+        hour = _dt_read_ndigits(text, idx, 2);
+        idx += 2;
+        if idx < n and text[idx] == ":" {
+            idx += 1;
+        }
+        minute = _dt_read_ndigits(text, idx, 2);
+        idx += 2;
+        if idx < n and text[idx] == ":" {
+            idx += 1;
+            second = _dt_read_ndigits(text, idx, 2);
+            idx += 2;
+        } else if idx + 1 < n and _dt_is_digit_at(text, idx) and _dt_is_digit_at(text, idx + 1) {
+            second = _dt_read_ndigits(text, idx, 2);
+            idx += 2;
+        }
+        if idx < n and (text[idx] == "." or text[idx] == ",") {
+            idx += 1;
+            var fval: int = 0;
+            var fcount: int = 0;
+            while idx < n and _dt_is_digit_at(text, idx) {
+                if fcount < 6 {
+                    fval = fval * 10 + _dt_slice_int(text, idx, 1);
+                }
+                fcount += 1;
+                idx += 1;
+            }
+            if fcount == 0 {
+                return _dt_iso_bad(text);
+            }
+            var scale: int = 0;
+            while scale < 6 - fcount {
+                fval *= 10;
+                scale += 1;
+            }
+            us = fval;
+        }
+        if idx < n {
+            var oc: str = text[idx];
+            if oc == "Z" or oc == "z" {
+                has_off = 1;
+                off_us = 0;
+                idx += 1;
+            } else if oc == "+" or oc == "-" {
+                var sign: int = 1;
+                if oc == "-" {
+                    sign = -1;
+                }
+                idx += 1;
+                var oh: int = _dt_read_ndigits(text, idx, 2);
+                idx += 2;
+                if idx < n and text[idx] == ":" {
+                    idx += 1;
+                }
+                var om: int = _dt_read_ndigits(text, idx, 2);
+                idx += 2;
+                var os: int = 0;
+                if idx < n and text[idx] == ":" {
+                    idx += 1;
+                    os = _dt_read_ndigits(text, idx, 2);
+                    idx += 2;
+                } else if idx + 1 < n and _dt_is_digit_at(text, idx) and _dt_is_digit_at(text, idx + 1) {
+                    os = _dt_read_ndigits(text, idx, 2);
+                    idx += 2;
+                }
+                has_off = 1;
+                off_us = sign * ((oh * 3600 + om * 60 + os) * 1000000);
+            }
+        }
+    }
+    if idx != n {
+        return _dt_iso_bad(text);
+    }
+    return [dp[0], dp[1], dp[2], hour, minute, second, us, has_off, off_us];
+}
+
+fn _dt_epoch_us_split(epoch_us: int) -> list<int> {
+    if epoch_us >= 0 {
+        return [epoch_us // 1000000, epoch_us % 1000000];
+    }
+    var sec: int = -(((-epoch_us) + 999999) // 1000000);
+    return [sec, epoch_us - sec * 1000000];
+}
+
+class datetime(date) {
+    static var min: datetime = datetime(1, 1, 1, 0, 0);
+    static var max: datetime = datetime(9999, 12, 31, 23, 59, 59, 999999);
+    static var resolution: timedelta = timedelta(microseconds=1);
+
+    var hour: int;
+    var minute: int;
+    var second: int;
+    var microsecond: int;
+    var fold: int;
+    var tzinfo: any;
+
+    fn __init__(self, year: any, month: any, day: any, hour: any = 0, minute: any = 0,
+               second: any = 0, microsecond: any = 0, tzinfo: any = None, fold: any = 0) {
+        var y: int = _dt_check_int(year, "year");
+        var mo: int = _dt_check_int(month, "month");
+        var d: int = _dt_check_int(day, "day");
+        var h: int = _dt_check_int(hour, "hour");
+        var mi: int = _dt_check_int(minute, "minute");
+        var s: int = _dt_check_int(second, "second");
+        var us: int = _dt_check_int(microsecond, "microsecond");
+        var f: int = _dt_check_int(fold, "fold");
+        _dt_validate_date(y, mo, d);
+        _dt_validate_time_parts(h, mi, s, us);
+        _dt_validate_fold(f);
+        _dt_check_tzinfo(tzinfo);
+        self.year = y;
+        self.month = mo;
+        self.day = d;
+        self.hour = h;
+        self.minute = mi;
+        self.second = s;
+        self.microsecond = us;
+        self.fold = f;
+        self.tzinfo = tzinfo;
+    }
+
+    fn _off(self) -> any {
+        if self.tzinfo == None {
+            return None;
+        }
+        var tz: tzinfo = self.tzinfo;
+        return tz.utcoffset(self);
+    }
+
+    fn utcoffset(self) -> any {
+        return self._off();
+    }
+
+    fn dst(self) -> any {
+        if self.tzinfo == None {
+            return None;
+        }
+        var tz: tzinfo = self.tzinfo;
+        return tz.dst(self);
+    }
+
+    fn tzname(self) -> any {
+        if self.tzinfo == None {
+            return None;
+        }
+        var tz: tzinfo = self.tzinfo;
+        return tz.tzname(self);
+    }
+
+    fn _aware(self) -> bool {
+        return self._off() != None;
+    }
+
+    fn _wall_us(self) -> int {
+        var days: int = _dt_days_from_civil(self.year, self.month, self.day);
+        var secs: int = (self.hour * 60 + self.minute) * 60 + self.second;
+        return (days * 86400 + secs) * 1000000 + self.microsecond;
+    }
+
+    fn _adjusted_us(self) -> int {
+        var off: any = self._off();
+        if off == None {
+            return self._wall_us();
+        }
+        var td: timedelta = off;
+        return self._wall_us() - _dt_offset_us(td);
+    }
+
+    fn date(self) -> date {
+        return date(self.year, self.month, self.day);
+    }
+
+    fn time(self) -> time {
+        return time(self.hour, self.minute, self.second, self.microsecond);
+    }
+
+    fn timetz(self) -> time {
+        return time(self.hour, self.minute, self.second, self.microsecond, self.tzinfo, self.fold);
+    }
+
+    fn timestamp(self) -> float {
+        if self._aware() {
+            return float(self._adjusted_us()) / 1000000.0;
+        }
+        var epoch: int = time_mktime(self.year, self.month, self.day, self.hour, self.minute, self.second);
+        return float(epoch) + float(self.microsecond) / 1000000.0;
+    }
+
+    fn timetuple(self) -> struct_time {
+        var yday: int = self._days() - _dt_days_from_civil(self.year, 1, 1) + 1;
+        var isdst: int = -1;
+        var zone: str = "";
+        var gmtoff: int = 0;
+        if self.tzinfo != None {
+            var off: any = self._off();
+            if off != None {
+                var td: timedelta = off;
+                gmtoff = _dt_offset_seconds(td);
+                var nzv: any = self.tzname();
+                if isinstance(nzv, str) {
+                    zone = nzv;
+                }
+                var dstv: any = self.dst();
+                if dstv != None {
+                    var dd: timedelta = dstv;
+                    if _dt_offset_us(dd) == 0 {
+                        isdst = 0;
+                    } else {
+                        isdst = 1;
+                    }
+                }
+            }
+        }
+        return struct_time(self.year, self.month, self.day, self.hour, self.minute, self.second,
+            self.weekday(), yday, isdst, zone, gmtoff);
+    }
+
+    fn utctimetuple(self) -> struct_time {
+        if !self._aware() {
+            return self.timetuple();
+        }
+        var off: any = self._off();
+        var td: timedelta = off;
+        var neg: timedelta = timedelta(days=-td.days, seconds=-td.seconds, microseconds=-td.microseconds);
+        var shifted: list<int> = _dt_shift_wall(self.hour, self.minute, self.second, self.microsecond, neg);
+        var ordinal: int = self.toordinal() + shifted[0];
+        var ymd: list<int> = _dt_civil_from_days(_dt_days_from_ordinal(ordinal));
+        var isdst: int = 0;
+        var dstv: any = self.dst();
+        if dstv != None {
+            var dd: timedelta = dstv;
+            if _dt_offset_us(dd) > 0 {
+                isdst = 1;
+            }
+        }
+        var wday: int = _dt_weekday_from_days(_dt_days_from_civil(ymd[0], ymd[1], ymd[2]));
+        var yday: int = _dt_days_from_civil(ymd[0], ymd[1], ymd[2]) - _dt_days_from_civil(ymd[0], 1, 1) + 1;
+        return struct_time(ymd[0], ymd[1], ymd[2], shifted[1], shifted[2], shifted[3],
+            wday, yday, isdst, "UTC", 0);
+    }
+
+    fn strftime(self, format: str) -> str {
+        var tm: struct_time = self.timetuple();
+        var fmt: str = format;
+        if !self._aware() {
+            var epoch: int = time_mktime(self.year, self.month, self.day, self.hour, self.minute, self.second);
+            var lt: struct_time = localtime(epoch);
+            tm = struct_time(self.year, self.month, self.day, self.hour, self.minute, self.second,
+                self.weekday(), tm.tm_yday, tm.tm_isdst, lt.tm_zone, lt.tm_gmtoff);
+            var stripped: str = "";
+            var i: int = 0;
+            while i < len(fmt) {
+                if fmt[i] == "%" and i + 1 < len(fmt) {
+                    var code: str = fmt[i + 1];
+                    if code == "z" {
+                        i += 2;
+                    } else {
+                        stripped += fmt[i];
+                        stripped += code;
+                        i += 2;
+                    }
+                } else {
+                    stripped += fmt[i];
+                    i += 1;
+                }
+            }
+            fmt = stripped;
+        }
+        return strftime(fmt, tm);
+    }
+
+    fn isoformat(self, sep: any = "T", timespec: any = "auto") -> str {
+        if !isinstance(sep, str) {
+            raise TypeError("sep must be a string");
+        }
+        var sep_s: str = sep;
+        if len(sep_s) != 1 {
+            raise ValueError("sep must be a single character string");
+        }
+        var t: time = self.timetz();
+        var dpart: date = self.date();
+        return dpart.isoformat() + sep_s + t.isoformat(timespec);
+    }
+
+    fn __str__(self) -> str {
+        return self.isoformat(" ", "auto");
+    }
+
+    fn __repr__(self) -> str {
+        var text: str = "datetime.datetime(" + int_to_str(self.year) + ", " + int_to_str(self.month) + ", " + int_to_str(self.day)
+            + ", " + int_to_str(self.hour) + ", " + int_to_str(self.minute);
+        if self.second != 0 or self.microsecond != 0 {
+            text += ", " + int_to_str(self.second);
+        }
+        if self.microsecond != 0 {
+            text += ", " + int_to_str(self.microsecond);
+        }
+        if self.fold == 1 {
+            text += ", fold=1";
+        }
+        if self.tzinfo != None {
+            var tz: tzinfo = self.tzinfo;
+            text += ", tzinfo=" + tz.__repr__();
+        }
+        return text + ")";
+    }
+
+    fn replace(self, year: any = None, month: any = None, day: any = None, hour: any = None,
+               minute: any = None, second: any = None, microsecond: any = None,
+               tzinfo: any = None, fold: any = None) -> datetime {
+        var y: int = self.year;
+        var mo: int = self.month;
+        var d: int = self.day;
+        var h: int = self.hour;
+        var mi: int = self.minute;
+        var s: int = self.second;
+        var us: int = self.microsecond;
+        var f: int = self.fold;
+        var tz: any = self.tzinfo;
+        if year != None {
+            y = _dt_check_int(year, "year");
+        }
+        if month != None {
+            mo = _dt_check_int(month, "month");
+        }
+        if day != None {
+            d = _dt_check_int(day, "day");
+        }
+        if hour != None {
+            h = _dt_check_int(hour, "hour");
+        }
+        if minute != None {
+            mi = _dt_check_int(minute, "minute");
+        }
+        if second != None {
+            s = _dt_check_int(second, "second");
+        }
+        if microsecond != None {
+            us = _dt_check_int(microsecond, "microsecond");
+        }
+        if fold != None {
+            f = _dt_check_int(fold, "fold");
+        }
+        if tzinfo != None {
+            tz = tzinfo;
+        }
+        return datetime(y, mo, d, h, mi, s, us, tz, f);
+    }
+
+    fn _shifted(self, td: timedelta) -> datetime {
+        var shifted: list<int> = _dt_shift_wall(self.hour, self.minute, self.second, self.microsecond, td);
+        var ordinal: int = self.toordinal() + shifted[0];
+        if ordinal < 1 or ordinal > 3652059 {
+            raise OverflowError("datetime value out of range");
+        }
+        var ymd: list<int> = _dt_civil_from_days(_dt_days_from_ordinal(ordinal));
+        return datetime(ymd[0], ymd[1], ymd[2], shifted[1], shifted[2], shifted[3], shifted[4], self.tzinfo, self.fold);
+    }
+
+    fn __add__(self, other: any) -> any {
+        if isinstance(other, timedelta) {
+            var td: timedelta = other;
+            return self._shifted(td);
+        }
+        raise TypeError("unsupported operand type(s) for +: 'datetime.datetime' and '" + type_of(other) + "'");
+        return self;
+    }
+
+    fn __radd__(self, other: any) -> any {
+        return self.__add__(other);
+    }
+
+    fn __sub__(self, other: any) -> any {
+        if isinstance(other, timedelta) {
+            var td: timedelta = other;
+            var neg: timedelta = timedelta(days=-td.days, seconds=-td.seconds, microseconds=-td.microseconds);
+            return self._shifted(neg);
+        }
+        if isinstance(other, datetime) {
+            var o: datetime = other;
+            if self._aware() != o._aware() {
+                raise TypeError("can't subtract offset-naive and offset-aware datetimes");
+            }
+            var diff_us: int = self._adjusted_us() - o._adjusted_us();
+            var days: int = 0;
+            var rem_us: int = diff_us;
+            if diff_us >= 0 {
+                days = diff_us // 86400000000;
+                rem_us = diff_us % 86400000000;
+            } else {
+                days = -(((-diff_us) + 86399999999) // 86400000000);
+                rem_us = diff_us - days * 86400000000;
+            }
+            return timedelta(days=days, microseconds=rem_us);
+        }
+        raise TypeError("unsupported operand type(s) for -: 'datetime.datetime' and '" + type_of(other) + "'");
+        return self;
+    }
+
+    fn __rsub__(self, other: any) -> any {
+        raise TypeError("unsupported operand type(s) for -: '" + type_of(other) + "' and 'datetime.datetime'");
+        return self;
+    }
+
+    fn _cmp(self, other: any, op: str) -> bool {
+        var o: datetime = other;
+        if self._aware() != o._aware() {
+            raise TypeError("can't compare offset-naive and offset-aware datetimes");
+        }
+        var a: int = self._adjusted_us();
+        var b: int = o._adjusted_us();
+        if op == "<" {
+            return a < b;
+        }
+        if op == "<=" {
+            return a <= b;
+        }
+        if op == ">" {
+            return a > b;
+        }
+        return a >= b;
+    }
+
+    fn __eq__(self, other: any) -> bool {
+        if !isinstance(other, datetime) {
+            return false;
+        }
+        var o: datetime = other;
+        if self.year != o.year or self.month != o.month or self.day != o.day
+            or self.hour != o.hour or self.minute != o.minute or self.second != o.second
+            or self.microsecond != o.microsecond {
+            return false;
+        }
+        var mine: any = self._off();
+        var theirs: any = o._off();
+        if mine == None and theirs == None {
+            return true;
+        }
+        if mine == None or theirs == None {
+            return false;
+        }
+        var a: timedelta = mine;
+        var b: timedelta = theirs;
+        return a == b;
+    }
+
+    fn __ne__(self, other: any) -> bool {
+        return !self.__eq__(other);
+    }
+
+    fn __lt__(self, other: any) -> bool {
+        if !isinstance(other, datetime) {
+            raise TypeError("'<' not supported between instances of 'datetime.datetime' and '" + type_of(other) + "'");
+            return false;
+        }
+        return self._cmp(other, "<");
+    }
+
+    fn __le__(self, other: any) -> bool {
+        if !isinstance(other, datetime) {
+            raise TypeError("'<=' not supported between instances of 'datetime.datetime' and '" + type_of(other) + "'");
+            return false;
+        }
+        return self._cmp(other, "<=");
+    }
+
+    fn __gt__(self, other: any) -> bool {
+        if !isinstance(other, datetime) {
+            raise TypeError("'>' not supported between instances of 'datetime.datetime' and '" + type_of(other) + "'");
+            return false;
+        }
+        return self._cmp(other, ">");
+    }
+
+    fn __ge__(self, other: any) -> bool {
+        if !isinstance(other, datetime) {
+            raise TypeError("'>=' not supported between instances of 'datetime.datetime' and '" + type_of(other) + "'");
+            return false;
+        }
+        return self._cmp(other, ">=");
+    }
+
+    fn __hash__(self) -> int {
+        var h: int = self.toordinal() % 1000003;
+        h = (h * 31 + self.hour) % 1000003;
+        h = (h * 31 + self.minute) % 1000003;
+        h = (h * 31 + self.second) % 1000003;
+        h = (h * 31 + self.microsecond % 1000003) % 1000003;
+        return h;
+    }
+
+    fn astimezone(self, tz: any = None) -> datetime {
+        var target: any = tz;
+        if target != None and !isinstance(target, tzinfo) {
+            raise TypeError("astimezone() argument 1 must be a tzinfo subclass, not type '" + type_of(target) + "'");
+        }
+        var epoch_us: int = 0;
+        if self._aware() {
+            epoch_us = self._adjusted_us();
+        } else {
+            var e: int = time_mktime(self.year, self.month, self.day, self.hour, self.minute, self.second);
+            epoch_us = e * 1000000 + self.microsecond;
+        }
+        var split: list<int> = _dt_epoch_us_split(epoch_us);
+        if target == None {
+            var lp: list<int> = time_local_parts(split[0]);
+            return datetime(lp[0], lp[1], lp[2], lp[3], lp[4], lp[5], split[1]);
+        }
+        var tzobj: tzinfo = target;
+        var gp: list<int> = time_gmtime_parts(split[0]);
+        var guess: datetime = datetime(gp[0], gp[1], gp[2], gp[3], gp[4], gp[5], split[1], tzobj);
+        var offv: any = tzobj.utcoffset(guess);
+        if offv == None {
+            raise ValueError("tzinfo.utcoffset() returned None");
+        }
+        var off: timedelta = offv;
+        var shifted: list<int> = _dt_shift_wall(gp[3], gp[4], gp[5], split[1], off);
+        var ordinal: int = _dt_ordinal_from_days(_dt_days_from_civil(gp[0], gp[1], gp[2])) + shifted[0];
+        if ordinal < 1 or ordinal > 3652059 {
+            raise OverflowError("datetime value out of range");
+        }
+        var ymd: list<int> = _dt_civil_from_days(_dt_days_from_ordinal(ordinal));
+        return datetime(ymd[0], ymd[1], ymd[2], shifted[1], shifted[2], shifted[3], shifted[4], tzobj);
+    }
+
+    @classmethod fn now(cls: datetime, tz: any = None) -> datetime {
+        var ep: list<int> = _dt_epoch_parts(time_unix_s());
+        if tz == None {
+            var lp: list<int> = time_local_parts(ep[0]);
+            return datetime(lp[0], lp[1], lp[2], lp[3], lp[4], lp[5], ep[1]);
+        }
+        _dt_check_tzinfo(tz);
+        var tzobj: tzinfo = tz;
+        var gp: list<int> = time_gmtime_parts(ep[0]);
+        var guess: datetime = datetime(gp[0], gp[1], gp[2], gp[3], gp[4], gp[5], ep[1], tzobj);
+        var offv: any = tzobj.utcoffset(guess);
+        if offv == None {
+            raise ValueError("tzinfo.utcoffset() returned None");
+        }
+        var off: timedelta = offv;
+        var shifted: list<int> = _dt_shift_wall(gp[3], gp[4], gp[5], ep[1], off);
+        var ordinal: int = _dt_ordinal_from_days(_dt_days_from_civil(gp[0], gp[1], gp[2])) + shifted[0];
+        var ymd: list<int> = _dt_civil_from_days(_dt_days_from_ordinal(ordinal));
+        return datetime(ymd[0], ymd[1], ymd[2], shifted[1], shifted[2], shifted[3], shifted[4], tzobj);
+    }
+
+    @classmethod fn utcnow(cls: datetime) -> datetime {
+        var ep: list<int> = _dt_epoch_parts(time_unix_s());
+        var gp: list<int> = time_gmtime_parts(ep[0]);
+        return datetime(gp[0], gp[1], gp[2], gp[3], gp[4], gp[5], ep[1]);
+    }
+
+    @classmethod fn today(cls: datetime) -> datetime {
+        return datetime.now();
+    }
+
+    @classmethod fn fromtimestamp(cls: datetime, ts: any, tz: any = None) -> datetime {
+        var ep: list<int> = _dt_epoch_parts(ts);
+        if tz == None {
+            var lp: list<int> = time_local_parts(ep[0]);
+            return datetime(lp[0], lp[1], lp[2], lp[3], lp[4], lp[5], ep[1]);
+        }
+        _dt_check_tzinfo(tz);
+        var tzobj: tzinfo = tz;
+        var gp: list<int> = time_gmtime_parts(ep[0]);
+        var guess: datetime = datetime(gp[0], gp[1], gp[2], gp[3], gp[4], gp[5], ep[1], tzobj);
+        var offv: any = tzobj.utcoffset(guess);
+        if offv == None {
+            raise ValueError("tzinfo.utcoffset() returned None");
+        }
+        var off: timedelta = offv;
+        var shifted: list<int> = _dt_shift_wall(gp[3], gp[4], gp[5], ep[1], off);
+        var ordinal: int = _dt_ordinal_from_days(_dt_days_from_civil(gp[0], gp[1], gp[2])) + shifted[0];
+        var ymd: list<int> = _dt_civil_from_days(_dt_days_from_ordinal(ordinal));
+        return datetime(ymd[0], ymd[1], ymd[2], shifted[1], shifted[2], shifted[3], shifted[4], tzobj);
+    }
+
+    @classmethod fn utcfromtimestamp(cls: datetime, ts: any) -> datetime {
+        var ep: list<int> = _dt_epoch_parts(ts);
+        var gp: list<int> = time_gmtime_parts(ep[0]);
+        return datetime(gp[0], gp[1], gp[2], gp[3], gp[4], gp[5], ep[1]);
+    }
+
+    @classmethod fn fromordinal(cls: datetime, ordinal: int) -> datetime {
+        if ordinal < 1 or ordinal > 3652059 {
+            raise ValueError("ordinal out of range");
+        }
+        var ymd: list<int> = _dt_civil_from_days(_dt_days_from_ordinal(ordinal));
+        return datetime(ymd[0], ymd[1], ymd[2], 0, 0);
+    }
+
+    @classmethod fn fromisocalendar(cls: datetime, year: int, week: int, weekday: int) -> datetime {
+        var d: date = date.fromisocalendar(year, week, weekday);
+        return datetime(d.year, d.month, d.day, 0, 0);
+    }
+
+    @classmethod fn fromisoformat(cls: datetime, text: str) -> datetime {
+        var parts: list<int> = _dt_parse_isoformat_parts(text);
+        var tz: any = None;
+        if parts[7] == 1 {
+            tz = timezone(timedelta(microseconds=parts[8]));
+        }
+        return datetime(parts[0], parts[1], parts[2], parts[3], parts[4], parts[5], parts[6], tz);
+    }
+
+    @classmethod fn strptime(cls: datetime, text: str, format: str) -> datetime {
+        var tm: struct_time = strptime(text, format);
+        return datetime(tm.tm_year, tm.tm_mon, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec);
+    }
+
+    @classmethod fn combine(cls: datetime, dobj: date, tobj: time, tz: any = None) -> datetime {
+        var eff: any = tobj.tzinfo;
+        if tz != None {
+            eff = tz;
+        }
+        _dt_check_tzinfo(eff);
+        return datetime(dobj.year, dobj.month, dobj.day, tobj.hour, tobj.minute, tobj.second, tobj.microsecond, eff, tobj.fold);
+    }
 }

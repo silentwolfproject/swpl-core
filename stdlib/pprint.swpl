@@ -21,7 +21,7 @@
 #       ['aaaaaaaa',
 #        'bbbbbbbb']
 #   A single element is always rendered one-line, as in CPython.
-# - Map keys are sorted before rendering, matching CPython's
+# - dict keys are sorted before rendering, matching CPython's
 #   `pprint` default (`sort_dicts=True`), so output does not
 #   depend on insertion order.
 #
@@ -34,8 +34,8 @@
 #   \n/\r/\t and other C0/DEL controls (as \xNN); non-ASCII text
 #   passes through unescaped (CPython uses \xNN/\uNNNN escapes
 #   for non-printable code points).
-# - `pformat_str_map` takes `Map<str, str>` (values rendered as
-#   strings); `pformat_str_int_map` is the `Map<str, int>`
+# - `pformat_str_map` takes `dict<str, str>` (values rendered as
+#   strings); `pformat_str_int_map` is the `dict<str, int>`
 #   twin. There are no width/indent/depth options beyond the
 #   positional `width`, and no `PrettyPrinter` class.
 
@@ -86,7 +86,7 @@ fn _pprint_repr_str(text: str) -> str {
     return out;
 }
 
-fn _pprint_join_lines(parts: List<str>, width: int, open: str, close: str) -> str {
+fn _pprint_join_lines(parts: list<str>, width: int, open: str, close: str) -> str {
     var one_line: str = open;
     var i: int = 0;
     while i < len(parts) {
@@ -113,8 +113,8 @@ fn _pprint_join_lines(parts: List<str>, width: int, open: str, close: str) -> st
     return out;
 }
 
-fn _pprint_sorted_keys(values: Map<str, str>) -> List<str> {
-    var keys: List<str> = [];
+fn _pprint_sorted_keys(values: dict<str, str>) -> list<str> {
+    var keys: list<str> = [];
     for k in values {
         list_append(keys, k);
     }
@@ -134,8 +134,8 @@ fn _pprint_sorted_keys(values: Map<str, str>) -> List<str> {
     return keys;
 }
 
-fn _pprint_sorted_keys_int(values: Map<str, int>) -> List<str> {
-    var keys: List<str> = [];
+fn _pprint_sorted_keys_int(values: dict<str, int>) -> list<str> {
+    var keys: list<str> = [];
     for k in values {
         list_append(keys, k);
     }
@@ -157,8 +157,8 @@ fn _pprint_sorted_keys_int(values: Map<str, int>) -> List<str> {
 
 # --- string lists -----------------------------------------------------
 
-fn pformat_str_list(items: List<str>, width: int = 80) -> str {
-    var parts: List<str> = [];
+fn pformat_str_list(items: list<str>, width: int = 80) -> str {
+    var parts: list<str> = [];
     var i: int = 0;
     while i < len(items) {
         list_append(parts, _pprint_repr_str(items[i]));
@@ -167,7 +167,7 @@ fn pformat_str_list(items: List<str>, width: int = 80) -> str {
     return _pprint_join_lines(parts, width, "[", "]");
 }
 
-fn pprint_str_list(items: List<str>, width: int = 80) -> str {
+fn pprint_str_list(items: list<str>, width: int = 80) -> str {
     var text: str = pformat_str_list(items, width);
     print(text);
     return text;
@@ -175,8 +175,8 @@ fn pprint_str_list(items: List<str>, width: int = 80) -> str {
 
 # --- int lists --------------------------------------------------------
 
-fn pformat_int_list(items: List<int>, width: int = 80) -> str {
-    var parts: List<str> = [];
+fn pformat_int_list(items: list<int>, width: int = 80) -> str {
+    var parts: list<str> = [];
     var i: int = 0;
     while i < len(items) {
         list_append(parts, int_to_str(items[i]));
@@ -185,7 +185,7 @@ fn pformat_int_list(items: List<int>, width: int = 80) -> str {
     return _pprint_join_lines(parts, width, "[", "]");
 }
 
-fn pprint_int_list(items: List<int>, width: int = 80) -> str {
+fn pprint_int_list(items: list<int>, width: int = 80) -> str {
     var text: str = pformat_int_list(items, width);
     print(text);
     return text;
@@ -193,9 +193,9 @@ fn pprint_int_list(items: List<int>, width: int = 80) -> str {
 
 # --- string-keyed maps --------------------------------------------------
 
-fn pformat_str_map(values: Map<str, str>, width: int = 80) -> str {
-    var keys: List<str> = _pprint_sorted_keys(values);
-    var parts: List<str> = [];
+fn pformat_str_map(values: dict<str, str>, width: int = 80) -> str {
+    var keys: list<str> = _pprint_sorted_keys(values);
+    var parts: list<str> = [];
     var i: int = 0;
     while i < len(keys) {
         var entry: str = _pprint_repr_str(keys[i]) + ": " + _pprint_repr_str(values[keys[i]]);
@@ -205,15 +205,15 @@ fn pformat_str_map(values: Map<str, str>, width: int = 80) -> str {
     return _pprint_join_lines(parts, width, "{", "}");
 }
 
-fn pprint_str_map(values: Map<str, str>, width: int = 80) -> str {
+fn pprint_str_map(values: dict<str, str>, width: int = 80) -> str {
     var text: str = pformat_str_map(values, width);
     print(text);
     return text;
 }
 
-fn pformat_str_int_map(values: Map<str, int>, width: int = 80) -> str {
-    var keys: List<str> = _pprint_sorted_keys_int(values);
-    var parts: List<str> = [];
+fn pformat_str_int_map(values: dict<str, int>, width: int = 80) -> str {
+    var keys: list<str> = _pprint_sorted_keys_int(values);
+    var parts: list<str> = [];
     var i: int = 0;
     while i < len(keys) {
         var entry: str = _pprint_repr_str(keys[i]) + ": " + int_to_str(values[keys[i]]);
@@ -223,22 +223,22 @@ fn pformat_str_int_map(values: Map<str, int>, width: int = 80) -> str {
     return _pprint_join_lines(parts, width, "{", "}");
 }
 
-fn pprint_str_int_map(values: Map<str, int>, width: int = 80) -> str {
+fn pprint_str_int_map(values: dict<str, int>, width: int = 80) -> str {
     var text: str = pformat_str_int_map(values, width);
     print(text);
     return text;
 }
 
 # --- CPython-exact primary names (typed variants remain the precise form) ---
-fn pformat(items: List<str>, width: int = 80) -> str { return pformat_str_list(items, width); }
-fn pprint(items: List<str>, width: int = 80) -> str { return pprint_str_list(items, width); }
-fn pp(items: List<str>, width: int = 80) -> str { return pprint_str_list(items, width); }
-fn saferepr(items: List<str>) -> str { return pformat_str_list(items, 80); }
-fn isreadable(items: List<str>) -> bool { return true; }
-fn isrecursive(items: List<str>) -> bool { return false; }
+fn pformat(items: list<str>, width: int = 80) -> str { return pformat_str_list(items, width); }
+fn pprint(items: list<str>, width: int = 80) -> str { return pprint_str_list(items, width); }
+fn pp(items: list<str>, width: int = 80) -> str { return pprint_str_list(items, width); }
+fn saferepr(items: list<str>) -> str { return pformat_str_list(items, 80); }
+fn isreadable(items: list<str>) -> bool { return true; }
+fn isrecursive(items: list<str>) -> bool { return false; }
 class PrettyPrinter {
     var width: int;
     fn __init__(self, width: int = 80) { self.width = width; }
-    fn pformat(self, items: List<str>) -> str { return pformat_str_list(items, self.width); }
-    fn pprint(self, items: List<str>) -> str { return pprint_str_list(items, self.width); }
+    fn pformat(self, items: list<str>) -> str { return pformat_str_list(items, self.width); }
+    fn pprint(self, items: list<str>) -> str { return pprint_str_list(items, self.width); }
 }

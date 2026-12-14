@@ -2,7 +2,7 @@
 # padding, urlsafe-base64 token with embedded timestamp), modeled on
 # Python's `cryptography.fernet.Fernet` and implemented natively in C
 # (`fernet_encrypt`/`fernet_decrypt` and friends). Tokens are byte
-# lists (`List<int>`) like Python `bytes`; keys are the 44-character
+# lists (`list<int>`) like Python `bytes`; keys are the 44-character
 # urlsafe-base64 strings Python produces. Authentication or expiry
 # failures raise `InvalidToken`, as in Python.
 #
@@ -20,19 +20,19 @@ class Fernet {
         return fernet_generate_key();
     }
 
-    fn encrypt(self, data: List<int>) -> List<int> {
+    fn encrypt(self, data: list<int>) -> list<int> {
         return fernet_encrypt(self.key, data);
     }
 
-    fn encrypt_at(self, data: List<int>, timestamp: int, iv: List<int>) -> List<int> {
+    fn encrypt_at(self, data: list<int>, timestamp: int, iv: list<int>) -> list<int> {
         return fernet_encrypt_at(self.key, data, timestamp, iv);
     }
 
-    fn decrypt(self, token: List<int>, ttl: int = -1) -> List<int> {
+    fn decrypt(self, token: list<int>, ttl: int = -1) -> list<int> {
         return fernet_decrypt(self.key, token, ttl);
     }
 
-    fn decrypt_at(self, token: List<int>, ttl: int, now_value: int) -> List<int> {
+    fn decrypt_at(self, token: list<int>, ttl: int, now_value: int) -> list<int> {
         return fernet_decrypt_at(self.key, token, ttl, now_value);
     }
 
@@ -52,18 +52,18 @@ fn generate_key() -> str {
 # Key-rotation helper (Python `cryptography.fernet.MultiFernet`):
 # encrypts with the first key and decrypts by trying each key in turn.
 class MultiFernet {
-    var fernets: List<Fernet>;
+    var fernets: list<Fernet>;
 
-    fn __init__(self, fernets: List<Fernet>) {
+    fn __init__(self, fernets: list<Fernet>) {
         self.fernets = fernets;
     }
 
-    fn encrypt(self, data: List<int>) -> List<int> {
+    fn encrypt(self, data: list<int>) -> list<int> {
         var first: Fernet = self.fernets[0];
         return first.encrypt(data);
     }
 
-    fn decrypt(self, token: List<int>, ttl: int = -1) -> List<int> {
+    fn decrypt(self, token: list<int>, ttl: int = -1) -> list<int> {
         var i: int = 0;
         var tried_any: bool = false;
         while i < len(self.fernets) {
@@ -91,6 +91,6 @@ class MultiFernet {
     }
 }
 
-fn multi_fernet(fernets: List<Fernet>) -> MultiFernet {
+fn multi_fernet(fernets: list<Fernet>) -> MultiFernet {
     return MultiFernet(fernets);
 }

@@ -1,13 +1,13 @@
 # Memory-mapped files (subset), modeled on Python's `mmap`.
 # Documented divergences: there is no OS mmap binding, so the bytes of
 # a file are loaded into memory once (`mmap_file`) and all operations
-# work on that in-memory `List<int>` buffer with the same observable
+# work on that in-memory `list<int>` buffer with the same observable
 # read/seek/write semantics as a private mapping. CPython's
 # `mmap.mmap(fileno, length, flags=..., prot=..., access=...)`
 # constructor signature is adapted to `mmap_file(path)` (plus direct
 # `mmap(data)` construction); `access`/`prot` mode enforcement is not
 # simulated. Reads after `close()` return empty results instead of
-# raising ValueError. Python `bytes` == SWPL `List<int>` throughout.
+# raising ValueError. Python `bytes` == SWPL `list<int>` throughout.
 
 var ACCESS_READ: int = 1;
 var ACCESS_WRITE: int = 2;
@@ -21,18 +21,18 @@ var SEEK_CUR: int = 1;
 var SEEK_END: int = 2;
 
 class mmap {
-    var _data: List<int>;
+    var _data: list<int>;
     var _pos: int;
     var _closed: bool;
 
-    fn __init__(self, data: List<int>) {
+    fn __init__(self, data: list<int>) {
         self._data = data;
         self._pos = 0;
         self._closed = false;
     }
 
-    fn read(self, count: int = -1) -> List<int> {
-        var out: List<int> = [];
+    fn read(self, count: int = -1) -> list<int> {
+        var out: list<int> = [];
         if self._closed { return out; }
         var stop: int = len(self._data);
         if count >= 0 and self._pos + count < stop { stop = self._pos + count; }
@@ -45,8 +45,8 @@ class mmap {
         return out;
     }
 
-    fn readline(self) -> List<int> {
-        var out: List<int> = [];
+    fn readline(self) -> list<int> {
+        var out: list<int> = [];
         if self._closed { return out; }
         var i: int = self._pos;
         while i < len(self._data) {
@@ -70,7 +70,7 @@ class mmap {
 
     fn tell(self) -> int { return self._pos; }
 
-    fn write(self, data: List<int>) -> int {
+    fn write(self, data: list<int>) -> int {
         if self._closed { return 0; }
         var i: int = 0;
         while i < len(data) {
@@ -83,7 +83,7 @@ class mmap {
         return len(data);
     }
 
-    fn find(self, sub: List<int>, start: int = 0) -> int {
+    fn find(self, sub: list<int>, start: int = 0) -> int {
         if self._closed { return -1; }
         var i: int = start;
         if i < 0 { i = 0; }
@@ -102,8 +102,8 @@ class mmap {
 
     fn size(self) -> int { return len(self._data); }
 
-    fn slice_bytes(self, start: int, stop: int = -1) -> List<int> {
-        var out: List<int> = [];
+    fn slice_bytes(self, start: int, stop: int = -1) -> list<int> {
+        var out: list<int> = [];
         var end: int = stop;
         if end < 0 or end > len(self._data) { end = len(self._data); }
         var i: int = start;
@@ -120,7 +120,7 @@ class mmap {
         var target: int = new_size;
         if target < 0 { target = self._pos; }
         while len(self._data) > target {
-            var kept: List<int> = [];
+            var kept: list<int> = [];
             var i: int = 0;
             while i < target {
                 list_append(kept, self._data[i]);

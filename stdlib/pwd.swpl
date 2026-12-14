@@ -25,14 +25,14 @@ class struct_passwd {
 }
 
 fn _pwd_parse_line(line: str) -> struct_passwd {
-    var parts: List<str> = str_split(line, ":");
+    var parts: list<str> = str_split(line, ":");
     if len(parts) < 7 { return struct_passwd("", "", -1, -1, "", "", ""); }
     return struct_passwd(parts[0], parts[1], str_to_int(parts[2]), str_to_int(parts[3]), parts[4], parts[5], parts[6]);
 }
 
-fn parse_passwd_text(text: str) -> List<struct_passwd> {
-    var out: List<struct_passwd> = [];
-    var lines: List<str> = str_split(text, "\n");
+fn parse_passwd_text(text: str) -> list<struct_passwd> {
+    var out: list<struct_passwd> = [];
+    var lines: list<str> = str_split(text, "\n");
     var i: int = 0;
     while i < len(lines) {
         if len(lines[i]) > 0 {
@@ -44,13 +44,13 @@ fn parse_passwd_text(text: str) -> List<struct_passwd> {
     return out;
 }
 
-fn getpwall() -> List<struct_passwd> {
+fn getpwall() -> list<struct_passwd> {
     if not file_exists("/etc/passwd") { return []; }
     return parse_passwd_text(read_text("/etc/passwd"));
 }
 
 fn getpwnam(name: str) -> struct_passwd {
-    var all: List<struct_passwd> = getpwall();
+    var all: list<struct_passwd> = getpwall();
     var i: int = 0;
     while i < len(all) {
         if all[i].pw_name == name { return all[i]; }
@@ -60,7 +60,7 @@ fn getpwnam(name: str) -> struct_passwd {
 }
 
 fn getpwuid(uid: int) -> struct_passwd {
-    var all: List<struct_passwd> = getpwall();
+    var all: list<struct_passwd> = getpwall();
     var i: int = 0;
     while i < len(all) {
         if all[i].pw_uid == uid { return all[i]; }

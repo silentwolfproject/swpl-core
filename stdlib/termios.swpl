@@ -245,15 +245,15 @@ var XTABS: int = 6144;
 # operate on synthetic attribute lists (documented divergence, mirroring
 # the openlog/get_terminal_size precedents in syslog/shutil).
 
-fn tcgetattr(fd: int) -> List<int> {
-    var out: List<int> = [];
+fn tcgetattr(fd: int) -> list<int> {
+    var out: list<int> = [];
     var i: int = 0;
     while i < 19 { list_append(out, 0); i += 1; }
     return out;
 }
-fn tcsetattr(fd: int, when: int, attrs: List<int>) -> bool { return true; }
+fn tcsetattr(fd: int, when: int, attrs: list<int>) -> bool { return true; }
 fn tcflow(fd: int, action: int) -> bool { return true; }
 fn tcdrain(fd: int) -> bool { return true; }
 fn tcflush(fd: int, queue: int) -> bool { return true; }
 fn tcsendbreak(fd: int, duration: int = 0) -> bool { return true; }
-fn tcgetwinsize(fd: int) -> List<int> { return [24, 80]; }
+fn tcgetwinsize(fd: int) -> list<int> { return [24, 80]; }

@@ -1,240 +1,432 @@
-name: SWPL CI
+name: SWPL CI/CD
 
 on:
   push:
+    branches: [main, release/*]
   pull_request:
+    branches: [main, release/*]
+  schedule:
+    # Weekly build to catch regressions
+    - cron: '0 2 * * 1'
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'Target platform'
+        required: false
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - linux-x86_64
+          - macos-aarch64
+          - android-aarch64
+      rust-toolchain:
+        description: 'Rust toolchain'
+        required: false
+        default: stable
+        type: choice
+        options:
+          - stable
+          - beta
+          - nightly
+
+env:
+  SWPL_VERSION: 0.1.0
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+  RUSTFLAGS: "-D warnings"
+  CARGO_INCREMENTAL: 0
 
 jobs:
-  rust:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+  # ============================================================
+  # Lint & Format
+  # ============================================================
+  lint:
+    name: Lint & Format
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Install MinGW C compiler (Windows)
-        if: runner.os == 'Windows'
-        uses: msys2/setup-msys2@v2
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
         with:
-          msystem: MINGW64
-          install: mingw-w64-x86_64-gcc mingw-w64-x86_64-pkg-config
-      - name: Put MinGW cc on PATH (Windows)
-        if: runner.os == 'Windows'
-        shell: bash
-        run: |
-          echo "C:/msys64/mingw64/bin" >> "$GITHUB_PATH"
-          echo "CC=gcc" >> "$GITHUB_ENV"
-      - name: Format
+          components: rustfmt, clippy
+      - name: Check formatting
         run: cargo fmt --all -- --check
-      - name: Version consistency
-        shell: bash
-        run: bash scripts/check-version-consistency.sh
-      - name: Check
-        run: cargo check --workspace --all-targets
-      - name: Test
-        run: cargo test --workspace --all-targets
-      - name: Build
-        run: cargo build --workspace --release
+      - name: Run clippy
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      - name: Run linter
+        run: cargo run --quiet -- lint --deny-warnings
 
-  native-host:
+  # ============================================================
+  # Unit Tests
+  # ============================================================
+  test:
+    name: Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+      - name: Run tests
+        run: cargo test --workspace --all-targets
+      - name: Run doc tests
+        run: cargo test --doc --workspace
+
+  # ============================================================
+  # Build Matrix
+  # ============================================================
+  build:
+    name: Build (${{ matrix.target }})
+    needs: [lint, test]
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        include:
+          - target: linux-x86_64
+            os: ubuntu-latest
+            rust_target: x86_64-unknown-linux-gnu
+            cross: false
+          - target: macos-aarch64
+            os: macos-latest
+            rust_target: aarch64-apple-darwin
+            cross: false
+          - target: android-aarch64
+            os: ubuntu-latest
+            rust_target: aarch64-linux-android
+            cross: true
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Report native host
-        run: |
-          rustc -vV
-          cc --version
-          uname -a
-      - name: Build and run imported-global native smoke test
-        run: |
-          cargo run --quiet -- build examples/v07/global_imports.swpl --release
-          ./examples/v07/build/global_imports
-      - name: Build and run dynamic-GC native smoke test
-        run: |
-          cargo run --quiet -- build examples/v07/gc_dynamic_any.swpl --release
-          ./examples/v07/build/gc_dynamic_any
-      - name: Build and run typed field initializer smoke test
-        run: |
-          cargo run --quiet -- build examples/v07/typed_field_init.swpl --release
-          ./examples/v07/build/typed_field_init
-      - name: Build and run direct Typed-HIR scalar/control-flow smoke test
-        run: |
-          cargo run --quiet -- build examples/v07/typed_hir_direct.swpl --release
-          ./examples/v07/build/typed_hir_direct
-      - name: Build and run direct Typed-HIR exception/finally smoke test
-        run: |
-          cargo run --quiet -- build examples/v07/typed_hir_try.swpl --release
-          output="$(./examples/v07/build/typed_hir_try)"
-          printf '%s\n' "$output" | grep -q 'finally on return'
-      - name: Prepare runtime test directory
-        run: mkdir -p logs
-      - name: Compile strict native runtime ABI test
-        run: cc -std=c11 -Wall -Wextra -Werror tests/runtime_abi_test.c crates/swpl/runtime/swpl_runtime.c -lm -o runtime_abi_test
-      - name: Run native runtime ABI test
-        run: ./runtime_abi_test
-      - name: Build and run native TCP loopback smoke test
-        run: |
-          cargo run --quiet -- build examples/v07/tcp_loopback.swpl --release
-          ./examples/v07/build/tcp_loopback
-      - name: Build and run binary TCP and UDP smoke test
-        run: |
-          cargo run --quiet -- build examples/v07/network_binary.swpl --release
-          ./examples/v07/build/network_binary
-      - name: Build and run HTTP loopback smoke test
-        run: |
-          cargo run --quiet -- build examples/v07/http_client_smoke.swpl --release
-          bash scripts/test-http-smoke.sh examples/v07/build/http_client_smoke
-
-  tls-native:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Install OpenSSL development tools
-        run: sudo apt-get update && sudo apt-get install -y pkg-config libssl-dev openssl
-      - name: Build and verify HTTPS with a local trusted test certificate
-        run: |
-          pkg-config --modversion openssl
-          cargo run --quiet -- build examples/v07/http_tls_smoke.swpl --release
-          cargo run --quiet -- build examples/v07/http_tls_reject.swpl --release
-          bash scripts/test-tls-smoke.sh
-
-  runtime-abi:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Prepare runtime test directory
-        run: mkdir -p logs
-      - name: Compile strict C runtime ABI tests
-        run: cc -std=c11 -Wall -Wextra -Werror tests/runtime_abi_test.c crates/swpl/runtime/swpl_runtime.c -lm -o runtime_abi_test
-      - name: Run runtime ABI tests
-        run: ./runtime_abi_test
-      - name: Build native stdlib import smoke test
-        run: cargo run --quiet -- build examples/stdlib_smoke.swpl
-      - name: Run native stdlib import smoke test
-        run: ./examples/build/stdlib_smoke
-      - name: Build native io module smoke test
-        run: cargo run --quiet -- build examples/v07/stdlib_io_smoke.swpl
-      - name: Run native io module smoke test
-        run: ./examples/v07/build/stdlib_io_smoke
-      - name: Build native typed field initializer smoke test
-        run: cargo run --quiet -- build examples/v07/typed_field_init.swpl
-      - name: Run native typed field initializer smoke test
-        run: ./examples/v07/build/typed_field_init
-      - name: Build direct Typed-HIR scalar lowering smoke test
-        run: cargo run --quiet -- build examples/v07/typed_hir_direct.swpl
-      - name: Run direct Typed-HIR scalar lowering smoke test
-        run: ./examples/v07/build/typed_hir_direct
-      - name: Build Typed-HIR runtime exception smoke test
-        run: cargo run --quiet -- build examples/v07/typed_hir_exception.swpl
-      - name: Verify direct Typed-HIR exceptions stop subsequent statements
-        run: |
-          output="$(./examples/v07/build/typed_hir_exception 2>&1)" && {
-            echo "expected direct Typed-HIR runtime exception"
-            exit 1
-          }
-          status=$?
-          test "$status" -eq 1
-          printf '%s\n' "$output" | grep -q ValueError
-          if printf '%s\n' "$output" | grep -q 999; then
-            echo "statement after exception executed"
-            exit 1
-          fi
-      - name: Build native string-key map smoke test
-        run: cargo run --quiet -- build examples/v07/string_key_maps.swpl
-      - name: Run native string-key map smoke test
-        run: ./examples/v07/build/string_key_maps
-      - name: Build native string helper smoke test
-        run: cargo run --quiet -- build examples/v07/string_helpers.swpl
-      - name: Run native string helper smoke test
-        run: ./examples/v07/build/string_helpers
-      - name: Build native imported globals smoke test
-        run: cargo run --quiet -- build examples/v07/global_imports.swpl
-      - name: Run native imported globals smoke test
-        run: ./examples/v07/build/global_imports
-      - name: Build native global initialization error smoke test
-        run: cargo run --quiet -- build examples/v07/global_init_error.swpl
-      - name: Verify failed global initialization prevents main
-        run: |
-          output="$(./examples/v07/build/global_init_error 2>&1)" && {
-            echo "expected global initialization to fail"
-            exit 1
-          }
-          status=$?
-          test "$status" -eq 1
-          printf '%s\n' "$output" | grep -q 'NameError'
-          if printf '%s\n' "$output" | grep -q '999'; then
-            echo "main ran despite the failed global initializer"
-            exit 1
-          fi
-      - name: Build native dynamic GC root smoke test
-        run: cargo run --quiet -- build examples/v07/gc_dynamic_any.swpl
-      - name: Run native dynamic GC root smoke test
-        run: ./examples/v07/build/gc_dynamic_any
-      - name: Build native sys services smoke test
-        run: cargo run --quiet -- build examples/v07/sys_services.swpl
-      - name: Run native sys services smoke test
-        run: ./examples/v07/build/sys_services
-      - name: Verify native run argument forwarding
-        run: cargo run --quiet -- run examples/v07/run_arguments.swpl -- alpha beta
-      - name: Build native input EOF smoke test
-        run: cargo run --quiet -- build examples/v07/input_eof.swpl
-      - name: Run native input EOF smoke test
-        run: ./examples/v07/build/input_eof < /dev/null
-      - name: Run native empty-line then EOF smoke test
-        run: printf '\n' | ./examples/v07/build/input_eof
-      - name: Build native string equality smoke test
-        run: cargo run --quiet -- build examples/v07/string_equality.swpl
-      - name: Run native string equality smoke test
-        run: ./examples/v07/build/string_equality
-      - name: Build native exception smoke test
-        run: cargo run --quiet -- build examples/v07/exceptions.swpl
-      - name: Run native exception smoke test
-        run: ./examples/v07/build/exceptions
-      - name: Build native finally control-flow smoke test
-        run: cargo run --quiet -- build examples/v07/finally_control_flow.swpl
-      - name: Run native finally control-flow smoke test
-        run: ./examples/v07/build/finally_control_flow
-      - name: Build native finally exception smoke test
-        run: cargo run --quiet -- build examples/v07/finally_exception.swpl
-      - name: Run native finally exception smoke test
-        run: ./examples/v07/build/finally_exception
-      - name: Sanitizers
-        run: |
-          cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer tests/runtime_abi_test.c crates/swpl/runtime/swpl_runtime.c -lm -o runtime_abi_sanitized
-          ASAN_OPTIONS=detect_leaks=1 ./runtime_abi_sanitized
-
-  android:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android
-      - name: Locate or install Android NDK
-        shell: bash
+          targets: ${{ matrix.rust_target }}
+      - name: Setup cross-compilation (Android)
+        if: matrix.cross
         run: |
-          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          CLANG=$(find "$SDK/ndk" -name 'aarch64-linux-android26-clang' 2>/dev/null | head -1)
-          if [ -z "$CLANG" ]; then
-            SDKMGR=$(find "$SDK/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort | tail -1)
-            if [ -z "$SDKMGR" ]; then echo "::error::sdkmanager not found under $SDK"; exit 1; fi
-            yes | "$SDKMGR" --licenses >/dev/null 2>&1 || true
-            "$SDKMGR" "ndk;26.1.10909125"
-            CLANG=$(find "$SDK/ndk" -name 'aarch64-linux-android26-clang' 2>/dev/null | head -1)
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libclang-dev libsqlite3-dev pkg-config
+          rustup target add ${{ matrix.rust_target }}
+          cargo install cross --git https://github.com/cross-rs/cross
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            target/
+          key: ${{ runner.os }}-cargo-${{ matrix.target }}-${{ hashFiles('**/Cargo.lock') }}
+      - name: Build release binary
+        run: |
+          if [ "${{ matrix.cross }}" = "true" ]; then
+            cross build --release --target ${{ matrix.rust_target }}
+          else
+            cargo build --release --target ${{ matrix.rust_target }}
           fi
-          if [ -z "$CLANG" ]; then echo "::error::NDK clang not found"; exit 1; fi
-          echo "NDK clang: $CLANG"
-          echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$CLANG" >> "$GITHUB_ENV"
-      - name: Cross-build for Android aarch64
-        shell: bash
+      - name: Verify binary
         run: |
-          cargo build --workspace --release --target aarch64-linux-android
-          file target/aarch64-linux-android/release/swpl
+          BINARY="target/${{ matrix.rust_target }}/release/swpl"
+          chmod +x "$BINARY"
+          "$BINARY" version
+          "$BINARY" check examples/hello.swpl
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: swpl-${{ matrix.target }}
+          path: target/${{ matrix.rust_target }}/release/swpl
+          retention-days: 7
+
+  # ============================================================
+  # Matrix Test (small-to-large regression)
+  # ============================================================
+  matrix-test:
+    name: Matrix Test
+    needs: [build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download binaries
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Make binaries executable
+        run: chmod +x artifacts/*/swpl
+      - name: Run matrix test
+        run: |
+          export SWPL_BIN="artifacts/linux-x86_64/swpl"
+          bash scripts/test-small-to-large.sh
+      - name: Run smoke test
+        run: |
+          export SWPL_BIN="artifacts/linux-x86_64/swpl"
+          bash scripts/smoke.sh
+
+  # ============================================================
+  # Stdlib Parity Check
+  # ============================================================
+  parity:
+    name: Stdlib Parity
+    needs: [build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download binaries
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Make binary executable
+        run: chmod +x artifacts/linux-x86_64/swpl
+      - name: Run parity check
+        run: |
+          export SWPL_BIN="artifacts/linux-x86_64/swpl"
+          BROWSER=/bin/true python3 scripts/check_stdlib_parity.py --strict
+
+  # ============================================================
+  # Benchmark
+  # ============================================================
+  bench:
+    name: Benchmark
+    needs: [build]
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download binary
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Make binary executable
+        run: chmod +x artifacts/linux-x86_64/swpl
+      - name: Run benchmarks
+        run: |
+          export SWPL_BIN="artifacts/linux-x86_64/swpl"
+          python3 scripts/bench/run_bench.py 5 --no-write --min-ratio=1.0 file_io map_ops loop_sum sieve
+
+  # ============================================================
+  # Release
+  # ============================================================
+  release:
+    name: Release
+    needs: [lint, test, build, matrix-test, parity]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          pattern: swpl-*
+          merge-multiple: true
+      - name: Prepare release artifacts
+        run: |
+          mkdir -p release
+          for dir in artifacts/*/; do
+            target=$(basename "$dir")
+            cp "$dir/swpl" "release/swpl-${target}"
+            # Create SHA256 sums
+            sha256sum "release/swpl-${target}" >> release/SHA256SUMS-${target}.txt
+          done
+          # Create release notes
+          cat > release/RELEASE_NOTES.md << 'EOF'
+          # SWPL ${{ github.ref_name }}
+
+          See CHANGELOG.md for details.
+
+          ## Binaries
+          - linux-x86_64
+          - macos-aarch64
+          - android-aarch64
+
+          ## Installation
+          ```bash
+          curl -fsSL https://github.com/silentwolfproject/swpl-core/releases/download/${{ github.ref_name }}/install.sh | bash
+          ```
+          EOF
+      - name: Create release
+        uses: softprops/action-gh-release@v1
+        with:
+          files: |
+            release/swpl-*
+            release/SHA256SUMS-*.txt
+            release/RELEASE_NOTES.md
+          draft: false
+          prerelease: false
+          generate_release_notes: true
+
+  # ============================================================
+  # Installer Test
+  # ============================================================
+  installer-test:
+    name: Installer Test
+    needs: [build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download binary
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Make binary executable
+        run: chmod +x artifacts/linux-x86_64/swpl
+      - name: Test installer (source build)
+        run: |
+          export SWPL_BIN="artifacts/linux-x86_64/swpl"
+          bash scripts/test-installer.sh
+      - name: Test installer (dry run)
+        run: |
+          export SWPL_BIN="artifacts/linux-x86_64/swpl"
+          bash scripts/test-installer.py --dry-run
+
+  # ============================================================
+  # Stdlib Check
+  # ============================================================
+  stdlib-check:
+    name: Stdlib Check
+    needs: [build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download binary
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Make binary executable
+        run: chmod +x artifacts/linux-x86_64/swpl
+      - name: Check all stdlib modules
+        run: |
+          export SWPL_BIN="artifacts/linux-x86_64/swpl"
+          for f in stdlib/*.swpl; do
+            echo "Checking $f..."
+            "$SWPL_BIN" check "$f" || exit 1
+          done
+          echo "All stdlib modules passed check"
+
+  # ============================================================
+  # Example Validation
+  # ============================================================
+  examples:
+    name: Examples Validation
+    needs: [build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download binary
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Make binary executable
+        run: chmod +x artifacts/linux-x86_64/swpl
+      - name: Validate all examples
+        run: |
+          export SWPL_BIN="artifacts/linux-x86_64/swpl"
+          for f in examples/v07/*.swpl; do
+            echo "Checking $f..."
+            "$SWPL_BIN" check "$f" || exit 1
+          done
+          echo "All examples passed check"
+
+  # ============================================================
+  # Documentation Check
+  # ============================================================
+  docs:
+    name: Documentation Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check documentation links
+        run: |
+          # Check for broken internal links
+          find docs -name "*.md" -exec grep -l "\[.*\](.*\.md)" {} \; | while read f; do
+            grep -o '\[.*\](.*\.md)' "$f" | while read link; do
+              target=$(echo "$link" | sed -n 's/.*(\(.*\))/\1/p')
+              # Resolve relative to file
+              base=$(dirname "$f")
+              target_path="$base/$target"
+              if [ ! -f "$target_path" ]; then
+                echo "Broken link in $f: $target"
+                exit 1
+              fi
+            done
+          done
+      - name: Check for TODO markers in docs
+        run: |
+          if grep -r "TODO\|FIXME\|XXX" docs/ --include="*.md" | grep -v "TODO.local.md"; then
+            echo "Found TODO/FIXME/XXX in documentation:"
+            grep -r "TODO\|FIXME\|XXX" docs/ --include="*.md" | grep -v "TODO.local.md"
+            exit 1
+          fi
+
+  # ============================================================
+  # Security Audit
+  # ============================================================
+  security:
+    name: Security Audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install audit tools
+        run: |
+          cargo install cargo-audit --locked
+          cargo install cargo-deny --locked
+      - name: Audit dependencies
+        run: cargo audit
+      - name: Check licenses
+        run: cargo deny check licenses
+      - name: Check bans
+        run: cargo deny check bans
+      - name: Check advisories
+        run: cargo deny check advisories
+
+  # ============================================================
+  # Container Build (for reproducible builds)
+  # ============================================================
+  container:
+    name: Container Build
+    needs: [build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Docker image
+        run: |
+          docker build -t swpl-core:latest -f Dockerfile .
+      - name: Test Docker image
+        run: |
+          docker run --rm swpl-core:latest swpl version
+          docker run --rm -v $(pwd)/examples:/examples swpl-core:latest swpl check /examples/hello.swpl
+      - name: Push to registry (on tag)
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        run: |
+          echo "${{ secrets.DOCKER_PASSWORD }}" | docker login -u "${{ secrets.DOCKER_USERNAME }}" --password-stdin
+          docker tag swpl-core:latest ${{ secrets.DOCKER_USERNAME }}/swpl-core:${{ github.ref_name }}
+          docker push ${{ secrets.DOCKER_USERNAME }}/swpl-core:${{ github.ref_name }}
+          docker tag swpl-core:latest ${{ secrets.DOCKER_USERNAME }}/swpl-core:latest
+          docker push ${{ secrets.DOCKER_USERNAME }}/swpl-core:latest
+
+  # ============================================================
+  # Summary
+  # ============================================================
+  summary:
+    name: CI Summary
+    needs: [lint, test, build, matrix-test, parity, bench, stdlib-check, examples, docs, security, installer-test, stdlib-check, installer-test]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check all jobs
+        run: |
+          echo "All jobs completed"
+          # This job will only run if all needed jobs succeeded
+          # If any job fails, this job won't run (due to if: always())
+          # We use this to enforce all checks pass

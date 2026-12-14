@@ -9,7 +9,7 @@ fn main() {
     assert(db.ok());
     assert(db.executescript("CREATE TABLE t(id INTEGER, name TEXT);"));
     assert(db.execute("INSERT INTO t VALUES(?, ?)", ["42", "swpl"]) == 1);
-    var rows: List<List<str> > = db.query("SELECT id, name FROM t", []);
+    var rows: list<list<str> > = db.query("SELECT id, name FROM t", []);
     assert(len(rows) == 1);
     assert(rows[0][0] == "42" and rows[0][1] == "swpl");
     assert(len(db.query("SELECT nope FROM t", [])) == 0);

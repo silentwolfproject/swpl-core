@@ -250,7 +250,7 @@ var XTABS: int = 6144;
 # Divergence: SWPL has no tty device binding, so setraw/setcbreak and the
 # tc* functions accept calls and report success on synthetic attribute
 # lists. cfmakeraw/cfmakecbreak compute the real CPython flag masks on
-# plain List<int> attribute lists [iflag, oflag, cflag, lflag, ispeed,
+# plain list<int> attribute lists [iflag, oflag, cflag, lflag, ispeed,
 # ospeed, cc...] (cc entries start at index 6).
 
 class error {
@@ -258,13 +258,13 @@ class error {
     fn __init__(self, msg: str = "") { self.msg = msg; }
 }
 
-fn _tty_mask(attrs: List<int>, idx: int, keep: int) -> int {
+fn _tty_mask(attrs: list<int>, idx: int, keep: int) -> int {
     if idx >= len(attrs) { return 0; }
     return attrs[idx] & keep;
 }
 
-fn cfmakecbreak(attrs: List<int>) -> List<int> {
-    var out: List<int> = [];
+fn cfmakecbreak(attrs: list<int>) -> list<int> {
+    var out: list<int> = [];
     var i: int = 0;
     while i < len(attrs) { list_append(out, attrs[i]); i += 1; }
     if len(out) > 0 { out[0] = out[0] & ~(BRKINT | ICRNL | ISTRIP | IXON); }
@@ -274,8 +274,8 @@ fn cfmakecbreak(attrs: List<int>) -> List<int> {
     return out;
 }
 
-fn cfmakeraw(attrs: List<int>) -> List<int> {
-    var out: List<int> = [];
+fn cfmakeraw(attrs: list<int>) -> list<int> {
+    var out: list<int> = [];
     var i: int = 0;
     while i < len(attrs) { list_append(out, attrs[i]); i += 1; }
     if len(out) > 0 { out[0] = out[0] & ~(IGNBRK | BRKINT | PARMRK | ISTRIP | INLCR | IGNCR | ICRNL | IXON); }
@@ -287,19 +287,19 @@ fn cfmakeraw(attrs: List<int>) -> List<int> {
     return out;
 }
 
-fn tcgetattr(fd: int) -> List<int> {
-    var out: List<int> = [];
+fn tcgetattr(fd: int) -> list<int> {
+    var out: list<int> = [];
     var i: int = 0;
     while i < 19 { list_append(out, 0); i += 1; }
     return out;
 }
 
-fn tcsetattr(fd: int, when: int, attrs: List<int>) -> bool { return true; }
+fn tcsetattr(fd: int, when: int, attrs: list<int>) -> bool { return true; }
 fn tcflow(fd: int, action: int) -> bool { return true; }
 fn tcflush(fd: int, queue: int) -> bool { return true; }
 fn tcdrain(fd: int) -> bool { return true; }
 fn tcsendbreak(fd: int, duration: int = 0) -> bool { return true; }
-fn tcgetwinsize(fd: int) -> List<int> { return [24, 80]; }
+fn tcgetwinsize(fd: int) -> list<int> { return [24, 80]; }
 fn tcsetwinsize(fd: int, rows: int, cols: int) -> bool { return true; }
 fn setraw(fd: int, when: int = 1) -> bool { return true; }
 fn setcbreak(fd: int, when: int = 1) -> bool { return true; }

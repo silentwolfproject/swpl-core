@@ -137,14 +137,14 @@ fn _toml_slice(text: str, start: int, stop: int) -> str {
     return out;
 }
 
-fn _toml_ensure(table: Map<str, any>, parts: List<str>, idx: int) -> Map<str, any> {
+fn _toml_ensure(table: dict<str, any>, parts: list<str>, idx: int) -> dict<str, any> {
     if idx >= len(parts) { return table; }
     var key: str = parts[idx];
     if not map_contains_str(table, key) {
-        var sub: Map<str, any> = {};
+        var sub: dict<str, any> = {};
         table[key] = sub;
     }
-    var child: Map<str, any> = table[key];
+    var child: dict<str, any> = table[key];
     return _toml_ensure(child, parts, idx + 1);
 }
 
@@ -302,7 +302,7 @@ class _TomlParser {
 
     fn parse_array(self) -> any {
         self.pos += 1;
-        var out: List<any> = [];
+        var out: list<any> = [];
         self.skip_ws_comments_newlines();
         if self.peek() == "]" { self.pos += 1; return out; }
         while not self.eof() {
@@ -325,7 +325,7 @@ class _TomlParser {
 
     fn parse_inline_table(self) -> any {
         self.pos += 1;
-        var table: Map<str, any> = {};
+        var table: dict<str, any> = {};
         self.skip_inline_ws();
         if self.peek() == "}" { self.pos += 1; return table; }
         while not self.eof() {
@@ -382,8 +382,8 @@ class _TomlParser {
     }
 }
 
-fn _toml_split_dotted(header: str) -> List<str> {
-    var parts: List<str> = [];
+fn _toml_split_dotted(header: str) -> list<str> {
+    var parts: list<str> = [];
     var cur: str = "";
     var i: int = 0;
     var in_string: bool = false;
@@ -406,7 +406,7 @@ fn _toml_split_dotted(header: str) -> List<str> {
         i += 1;
     }
     list_append(parts, _toml_trim(cur));
-    var out: List<str> = [];
+    var out: list<str> = [];
     var j: int = 0;
     while j < len(parts) {
         var part: str = parts[j];
@@ -419,10 +419,10 @@ fn _toml_split_dotted(header: str) -> List<str> {
     return out;
 }
 
-fn loads(text: str) -> Map<str, any> {
+fn loads(text: str) -> dict<str, any> {
     var parser: _TomlParser = _TomlParser(text);
-    var root: Map<str, any> = {};
-    var current: Map<str, any> = root;
+    var root: dict<str, any> = {};
+    var current: dict<str, any> = root;
     while true {
         parser.skip_ws_comments_newlines();
         if parser.eof() { break; }
@@ -436,11 +436,11 @@ fn loads(text: str) -> Map<str, any> {
             }
             if parser.eof() { raise ValueError("unterminated table header"); }
             parser.pos += 1;
-            var parts: List<str> = _toml_split_dotted(header);
+            var parts: list<str> = _toml_split_dotted(header);
             current = _toml_ensure(root, parts, 0);
             parser.skip_to_eol();
         } else {
-            var path: List<str> = [];
+            var path: list<str> = [];
             var key: str = parser.parse_key();
             if len(key) == 0 { raise ValueError("expected a key"); }
             list_append(path, key);
@@ -455,7 +455,7 @@ fn loads(text: str) -> Map<str, any> {
             parser.pos += 1;
             parser.skip_inline_ws();
             var value: any = parser.parse_value();
-            var target: Map<str, any> = current;
+            var target: dict<str, any> = current;
             if len(path) > 1 {
                 target = _toml_ensure(current, path, 0);
                 var last: str = path[len(path) - 1];
@@ -469,6 +469,6 @@ fn loads(text: str) -> Map<str, any> {
     return root;
 }
 
-fn load(path: str) -> Map<str, any> {
+fn load(path: str) -> dict<str, any> {
     return loads(read_text(path));
 }

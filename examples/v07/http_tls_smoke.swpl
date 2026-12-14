@@ -2,7 +2,7 @@ from http import get
 from os import get_env
 
 fn main() -> int {
-    let response: List<int> = get(
+    let response: list<int> = get(
         "https://127.0.0.1:18992/",
         3000,
         get_env("SWPL_TLS_TEST_CA")

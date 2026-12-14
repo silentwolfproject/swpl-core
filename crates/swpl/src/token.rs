@@ -8,6 +8,7 @@ pub enum TokenKind {
     /// fields (`{...}` contents, unparsed) in source order.
     FStr(Vec<FStrPart>),
     Fn,
+    Lambda,
     Class,
     Let,
     Var,
@@ -48,6 +49,7 @@ pub enum TokenKind {
     Colon,
     Semicolon,
     Arrow,
+    FatArrow,
     At,
     Question,
     Plus,
@@ -81,6 +83,7 @@ pub enum TokenKind {
     Bang,
     DotDot,
     DotDotEq,
+    ColonEq,
     Eof,
 }
 

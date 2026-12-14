@@ -1,0 +1,138 @@
+# Library-style end-to-end proof: a small reusable "container library"
+# written the way a third-party/stdlib module would be — generic class,
+# generic methods (declared/inherited/unbound), polymorphic dispatch,
+# generic free functions, stdlib use, and a file round-trip.
+# Prints GENERIC_LIBRARY_OK at the end; every assertion must hold.
+import tempfile
+
+# --- library surface -------------------------------------------------
+
+class Stack<T> {
+    var items: list<T>;
+    fn __init__(self) {
+        self.items = [];
+    }
+    fn push(self, v: T) {
+        list_append(self.items, v);
+    }
+    fn pop(self) -> T {
+        if len(self.items) == 0 {
+            raise IndexError("pop from empty stack");
+        }
+        return list_pop(self.items);
+    }
+    fn count(self) -> int {
+        return len(self.items);
+    }
+    # Generic method on a generic class: identity with a concrete result.
+    fn echo<U>(self, v: U) -> U {
+        return v;
+    }
+    fn first(self) -> T {
+        return self.items[0];
+    }
+}
+
+class Box {
+    fn echo<T>(self, v: T) -> T {
+        return v;
+    }
+}
+
+class SubBox(Box) {}
+
+class Shape {
+    fn name(self) -> str {
+        return "shape";
+    }
+    fn area(self) -> float {
+        return 0.0;
+    }
+}
+
+class Square(Shape) {
+    var side: float;
+    fn __init__(self, side: float) {
+        self.side = side;
+    }
+    fn name(self) -> str {
+        return "square";
+    }
+    fn area(self) -> float {
+        return self.side * self.side;
+    }
+}
+
+fn identity<T>(v: T) -> T {
+    return v;
+}
+
+fn wrap<T>(v: T) -> list<T> {
+    return [v];
+}
+
+# --- program ----------------------------------------------------------
+
+fn main() {
+    # Generic class + generic method on it, two result types.
+    var s: Stack<int> = Stack<int>();
+    s.push(7);
+    s.push(8);
+    assert(s.first() == 7);
+    assert(s.pop() == 8);
+    assert(s.echo("hello") == "hello");
+    var f: float = s.echo(1.5);
+    assert(f == 1.5);
+
+    # Declared generic method, all scalar kinds, typed bindings.
+    var b: Box = Box();
+    var i: int = b.echo(42);
+    var t: str = b.echo("swpl");
+    var bl: bool = b.echo(true);
+    var fl: float = b.echo(2.5);
+    assert(i == 42);
+    assert(t == "swpl");
+    assert(bl == true);
+    assert(fl == 2.5);
+    assert(b.echo([1, 2])[1] == 2);
+
+    # Inherited generic method on subclass receiver.
+    var sb: SubBox = SubBox();
+    assert(sb.echo("inherited") == "inherited");
+    assert(sb.echo(99) == 99);
+
+    # Unbound spelling with explicit receiver.
+    assert(Box.echo(b, "unbound") == "unbound");
+
+    # Result substitution: class value keeps its concrete type.
+    var sq: Square = Square(3.0);
+    var r = b.echo(sq);
+    assert(r.area() == 9.0);
+    assert(r.name() == "square");
+
+    # Polymorphic dispatch through a base-typed list.
+    var shapes: list<Shape> = [Square(2.0), Square(4.0)];
+    var total: float = 0.0;
+    for sh in shapes {
+        total += sh.area();
+    }
+    assert(total == 20.0);
+
+    # Generic free functions feeding generic methods.
+    assert(identity("x") == "x");
+    assert(b.echo(identity(5)) == 5);
+    var wrapped: list<int> = wrap(3);
+    assert(wrapped[0] == 3);
+
+    # Stdlib-flavoured work: sort + join via a file round-trip.
+    var words: list<str> = ["beta", "alpha", "gamma"];
+    var sorted_words: list<str> = sorted(words);
+    var line: str = sorted_words[0] + "," + sorted_words[1] + "," + sorted_words[2];
+    assert(line == "alpha,beta,gamma");
+    var path: str = tempfile.mkdtemp("swpl_lib") + "/out.txt";
+    assert(write_text(path, line));
+    assert(read_text(path) == line);
+
+    print(line);
+    print("GENERIC_LIBRARY_OK");
+}

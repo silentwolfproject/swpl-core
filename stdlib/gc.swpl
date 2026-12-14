@@ -29,8 +29,8 @@ fn unfreeze() -> bool {
     return true;
 }
 fn get_freeze_count() -> int { return _freeze_count; }
-fn get_count() -> List<int> { return [0, 0, 0]; }
-fn get_threshold() -> List<int> { return [_threshold0, _threshold1, _threshold2]; }
+fn get_count() -> list<int> { return [0, 0, 0]; }
+fn get_threshold() -> list<int> { return [_threshold0, _threshold1, _threshold2]; }
 fn set_threshold(t0: int, t1: int = 10, t2: int = 10) -> bool {
     _threshold0 = t0;
     _threshold1 = t1;
@@ -43,12 +43,12 @@ fn set_debug(flags: int) -> int {
     _debug = flags;
     return old;
 }
-fn get_objects() -> List<str> { return []; }
-fn get_referents(obj: str) -> List<str> { return []; }
-fn get_referrers(obj: str) -> List<str> { return []; }
-fn get_stats() -> List<str> { return []; }
+fn get_objects() -> list<str> { return []; }
+fn get_referents(obj: str) -> list<str> { return []; }
+fn get_referrers(obj: str) -> list<str> { return []; }
+fn get_stats() -> list<str> { return []; }
 fn is_tracked(obj: str) -> bool { return false; }
 fn is_finalized(obj: str) -> bool { return true; }
 
-var callbacks: List<str> = [];
-var garbage: List<str> = [];
+var callbacks: list<str> = [];
+var garbage: list<str> = [];

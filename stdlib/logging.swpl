@@ -119,7 +119,7 @@ class Logger {
     var name: str;
     var level: int;
     var parent_name: str;
-    var records: List<LogRecord>;
+    var records: list<LogRecord>;
     var formatter: Formatter;
     var echo: bool;
 
@@ -131,7 +131,7 @@ class Logger {
         }
         self.level = 0;
         self.parent_name = "root";
-        var empty_records: List<LogRecord> = [];
+        var empty_records: list<LogRecord> = [];
         self.records = empty_records;
         self.formatter = Formatter();
         self.echo = false;
@@ -229,7 +229,7 @@ class Logger {
     }
 }
 
-var _loggers: Map<str, Logger> = {};
+var _loggers: dict<str, Logger> = {};
 var root: Logger = Logger("root");
 
 fn getLogger(name: str = "") -> Logger {

@@ -279,19 +279,19 @@ fn perm(n: int, k: int = -1) -> int {
     }
     return result;
 }
-fn prod(values: List<int>) -> int {
+fn prod(values: list<int>) -> int {
     var result: int = 1;
     var i: int = 0;
     while i < len(values) { result = result * values[i]; i += 1; }
     return result;
 }
-fn prod_float(values: List<float>) -> float {
+fn prod_float(values: list<float>) -> float {
     var result: float = 1.0;
     var i: int = 0;
     while i < len(values) { result = result * values[i]; i += 1; }
     return result;
 }
-fn fsum(values: List<float>) -> float {
+fn fsum(values: list<float>) -> float {
     var s: float = 0.0;
     var c: float = 0.0;
     var i: int = 0;
@@ -304,14 +304,14 @@ fn fsum(values: List<float>) -> float {
     }
     return s;
 }
-fn sumprod(p: List<float>, q: List<float>) -> float {
+fn sumprod(p: list<float>, q: list<float>) -> float {
     if len(p) != len(q) { raise ValueError("sumprod arguments must have same length"); }
     var s: float = 0.0;
     var i: int = 0;
     while i < len(p) { s = s + p[i] * q[i]; i += 1; }
     return s;
 }
-fn dist(p: List<float>, q: List<float>) -> float {
+fn dist(p: list<float>, q: list<float>) -> float {
     if len(p) != len(q) { raise ValueError("dist arguments must have same length"); }
     var s: float = 0.0;
     var i: int = 0;
@@ -320,7 +320,7 @@ fn dist(p: List<float>, q: List<float>) -> float {
 }
 fn fma(a: float, b: float, c: float) -> float { return a * b + c; }
 fn ldexp(x: float, i: int) -> float { return x * math_pow(2.0, i * 1.0); }
-fn frexp(x: float) -> List<float> {
+fn frexp(x: float) -> list<float> {
     if x == 0.0 { return [0.0, 0.0]; }
     var m: float = x;
     var expo: int = 0;
@@ -328,14 +328,14 @@ fn frexp(x: float) -> List<float> {
     while abs_float(m) < 0.5 { m = m * 2.0; expo -= 1; }
     return [m, expo * 1.0];
 }
-fn modf(x: float) -> List<float> {
+fn modf(x: float) -> list<float> {
     var intpart: float = trunc(x) * 1.0;
     return [x - intpart, intpart];
 }
 fn ulp(x: float) -> float {
     if isnan(x) or isinf(x) { return abs_float(x); }
     if x == 0.0 { return math_pow(2.0, -1074.0); }
-    var parts: List<float> = frexp(x);
+    var parts: list<float> = frexp(x);
     var expo: int = trunc(parts[1]);
     return math_pow(2.0, (expo - 53) * 1.0);
 }

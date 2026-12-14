@@ -252,11 +252,11 @@ fn new_string_var() -> StringVar {
 # Python's trace_add("write", cb) observability.
 class StringVar {
     var value: str;
-    var traces: List<Command>;
+    var traces: list<Command>;
 
     fn __init__(self, value: str = "") {
         self.value = value;
-        var empty: List<Command> = [];
+        var empty: list<Command> = [];
         self.traces = empty;
     }
 
@@ -281,11 +281,11 @@ class StringVar {
 
 class IntVar {
     var value: int;
-    var traces: List<Command>;
+    var traces: list<Command>;
 
     fn __init__(self, value: int = 0) {
         self.value = value;
-        var empty: List<Command> = [];
+        var empty: list<Command> = [];
         self.traces = empty;
     }
 
@@ -310,11 +310,11 @@ class IntVar {
 
 class DoubleVar {
     var value: float;
-    var traces: List<Command>;
+    var traces: list<Command>;
 
     fn __init__(self, value: float = 0.0) {
         self.value = value;
-        var empty: List<Command> = [];
+        var empty: list<Command> = [];
         self.traces = empty;
     }
 
@@ -339,11 +339,11 @@ class DoubleVar {
 
 class BooleanVar {
     var value: bool;
-    var traces: List<Command>;
+    var traces: list<Command>;
 
     fn __init__(self, value: bool = false) {
         self.value = value;
-        var empty: List<Command> = [];
+        var empty: list<Command> = [];
         self.traces = empty;
     }
 
@@ -373,9 +373,9 @@ class Widget {
     var name: str;
     var master: Widget;
     var has_master: bool;
-    var children: List<Widget>;
-    var options: Map<str, str>;
-    var bindings: Map<str, Command>;
+    var children: list<Widget>;
+    var options: dict<str, str>;
+    var bindings: dict<str, Command>;
     var geom_manager: str;
     var geom_fill: str;
     var geom_side: str;
@@ -385,12 +385,12 @@ class Widget {
     var geom_x: int;
     var geom_y: int;
     var state: str;
-    var event_queue: List<Event>;
+    var event_queue: list<Event>;
     var destroyed: bool;
     var tk_path: str;
     var native_created: bool;
-    var after_ids: List<str>;
-    var after_cmds: List<Command>;
+    var after_ids: list<str>;
+    var after_cmds: list<Command>;
 
     fn __init__(self, master: Widget, kind: str) {
         _tk_widget_counter += 1;
@@ -398,11 +398,11 @@ class Widget {
         self.name = kind + int_to_str(_tk_widget_counter);
         self.master = master;
         self.has_master = true;
-        var empty_children: List<Widget> = [];
+        var empty_children: list<Widget> = [];
         self.children = empty_children;
-        var empty_options: Map<str, str> = {};
+        var empty_options: dict<str, str> = {};
         self.options = empty_options;
-        var empty_bindings: Map<str, Command> = {};
+        var empty_bindings: dict<str, Command> = {};
         self.bindings = empty_bindings;
         self.geom_manager = "";
         self.geom_fill = "";
@@ -413,13 +413,13 @@ class Widget {
         self.geom_x = 0;
         self.geom_y = 0;
         self.state = NORMAL;
-        var empty_queue: List<Event> = [];
+        var empty_queue: list<Event> = [];
         self.event_queue = empty_queue;
         self.destroyed = false;
         self.native_created = false;
-        var empty_after_ids: List<str> = [];
+        var empty_after_ids: list<str> = [];
         self.after_ids = empty_after_ids;
-        var empty_after_cmds: List<Command> = [];
+        var empty_after_cmds: list<Command> = [];
         self.after_cmds = empty_after_cmds;
         if kind == "tk" {
             self.tk_path = ".";
@@ -661,8 +661,8 @@ class Widget {
 
     fn after_cancel(self, aid: str) {
         var root: Widget = self.find_root();
-        var kept_ids: List<str> = [];
-        var kept_cmds: List<Command> = [];
+        var kept_ids: list<str> = [];
+        var kept_cmds: list<Command> = [];
         var i: int = 0;
         while i < len(root.after_ids) {
             if root.after_ids[i] != aid {
@@ -683,8 +683,8 @@ class Widget {
         var fired: int = 0;
         while len(root.after_cmds) > 0 {
             var cmd: Command = root.after_cmds[0];
-            var rest_ids: List<str> = [];
-            var rest_cmds: List<Command> = [];
+            var rest_ids: list<str> = [];
+            var rest_cmds: list<Command> = [];
             var i: int = 1;
             while i < len(root.after_cmds) {
                 list_append(rest_ids, root.after_ids[i]);
@@ -714,7 +714,7 @@ class Widget {
         return "";
     }
 
-    fn winfo_children(self) -> List<Widget> {
+    fn winfo_children(self) -> list<Widget> {
         return self.children;
     }
 
@@ -849,7 +849,7 @@ class Widget {
         var handled: int = 0;
         while len(root.event_queue) > 0 {
             var event: Event = root.event_queue[0];
-            var rest: List<Event> = [];
+            var rest: list<Event> = [];
             var i: int = 1;
             while i < len(root.event_queue) {
                 list_append(rest, root.event_queue[i]);
@@ -872,7 +872,7 @@ class Widget {
         }
         self.destroyed = true;
         if self.has_master {
-            var kept: List<Widget> = [];
+            var kept: list<Widget> = [];
             var i: int = 0;
             while i < len(self.master.children) {
                 var sibling: Widget = self.master.children[i];
@@ -1057,7 +1057,7 @@ class Tk(Widget) {
 
     fn process_one(self) -> int {
         var event: Event = self.event_queue[0];
-        var rest: List<Event> = [];
+        var rest: list<Event> = [];
         var i: int = 1;
         while i < len(self.event_queue) {
             list_append(rest, self.event_queue[i]);
@@ -1081,7 +1081,7 @@ class Tk(Widget) {
     fn quit(self) {
         self.quit_flag = true;
         self.destroyed = true;
-        var drained: List<Event> = [];
+        var drained: list<Event> = [];
         self.event_queue = drained;
         if self.native_created {
             tk_eval("destroy .");
@@ -1561,12 +1561,12 @@ class Scale(Widget) {
 }
 
 class Listbox(Widget) {
-    var items: List<str>;
+    var items: list<str>;
     var selected: int;
 
     fn __init__(self, master: Widget) {
         super.__init__(master, "listbox");
-        var empty: List<str> = [];
+        var empty: list<str> = [];
         self.items = empty;
         self.selected = -1;
     }
@@ -1581,7 +1581,7 @@ class Listbox(Widget) {
     fn sync_native(self) {
         if self.native_created {
             var count: int = str_to_int(tk_eval(tk_quote(self.tk_path) + " size"));
-            var rebuilt: List<str> = [];
+            var rebuilt: list<str> = [];
             var i: int = 0;
             while i < count {
                 list_append(rebuilt, tk_eval(tk_quote(self.tk_path) + " get " + int_to_str(i)));
@@ -1621,7 +1621,7 @@ class Listbox(Widget) {
     }
 
     fn delete(self, index: int) {
-        var kept: List<str> = [];
+        var kept: list<str> = [];
         var i: int = 0;
         while i < len(self.items) {
             if i != index {
@@ -1667,17 +1667,17 @@ class Listbox(Widget) {
 class Canvas(Widget) {
     var width_px: int;
     var height_px: int;
-    var specs: List<str>;
-    var ids: List<int>;
+    var specs: list<str>;
+    var ids: list<int>;
     var next_id: int;
 
     fn __init__(self, master: Widget, width_px: int = 200, height_px: int = 200) {
         super.__init__(master, "canvas");
         self.width_px = width_px;
         self.height_px = height_px;
-        var empty_specs: List<str> = [];
+        var empty_specs: list<str> = [];
         self.specs = empty_specs;
-        var empty_ids: List<int> = [];
+        var empty_ids: list<int> = [];
         self.ids = empty_ids;
         self.next_id = 1;
         if self.native_created {
@@ -1725,7 +1725,7 @@ class Canvas(Widget) {
         return oval_id;
     }
 
-    fn create_line(self, points: List<int>) -> int {
+    fn create_line(self, points: list<int>) -> int {
         var spec: str = "line";
         var i: int = 0;
         while i < len(points) {
@@ -1778,8 +1778,8 @@ class Canvas(Widget) {
     }
 
     fn delete(self, item_id: int) {
-        var kept_specs: List<str> = [];
-        var kept_ids: List<int> = [];
+        var kept_specs: list<str> = [];
+        var kept_ids: list<int> = [];
         var i: int = 0;
         while i < len(self.ids) {
             if self.ids[i] != item_id {
@@ -1810,14 +1810,14 @@ class Canvas(Widget) {
 }
 
 class Menu(Widget) {
-    var labels: List<str>;
-    var commands: List<Command>;
+    var labels: list<str>;
+    var commands: list<Command>;
 
     fn __init__(self, master: Widget) {
         super.__init__(master, "menu");
-        var empty_labels: List<str> = [];
+        var empty_labels: list<str> = [];
         self.labels = empty_labels;
-        var empty_commands: List<Command> = [];
+        var empty_commands: list<Command> = [];
         self.commands = empty_commands;
         if self.native_created and master.kind == "tk" {
             tk_eval(tk_quote(master.tk_path) + " configure" + " -menu " + tk_quote(self.tk_path));
@@ -1990,13 +1990,13 @@ class Scrollbar(Widget) {
 # spelling): Spinbox(master, values, variable). The variable is a
 # StringVar, like Python's textvariable.
 class Spinbox(Widget) {
-    var values: List<str>;
+    var values: list<str>;
     var variable: StringVar;
     var current: str;
     var value_index: int;
     var tcl_var: str;
 
-    fn __init__(self, master: Widget, values: List<str>, variable: StringVar = new_string_var()) {
+    fn __init__(self, master: Widget, values: list<str>, variable: StringVar = new_string_var()) {
         super.__init__(master, "spinbox");
         self.values = values;
         self.variable = variable;

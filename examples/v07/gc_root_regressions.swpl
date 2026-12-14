@@ -1,0 +1,106 @@
+# GC rooting regressions (Sec. U audit, 2026-12-13).
+#
+# 1. A freshly declared `var held: any = ...` must be rooted from the
+#    declaration onward (object, list and map payloads), not only after
+#    a later assignment. Before the fix an explicit gc_collect() freed
+#    the still-live value ("expected a tagged dynamic value").
+# 2. A fresh object/list/`any` returned from inside `try` must stay
+#    alive while `finally` runs, even if `finally` collects. Before the
+#    fix the typed Return path never stored into the return-root slot
+#    and the returned pointer dangled (segfault).
+# 3. A global `any` and a pre-try rooted value survive collection and
+#    exception unwinding. Prints GC_ROOT_OK.
+from json import kind
+
+class Node {
+    var value: int;
+
+    fn __init__(self, v: int) {
+        self.value = v;
+    }
+
+    fn get(self) -> int {
+        return self.value;
+    }
+}
+
+var gheld: any = Node(100);
+
+fn make_node() -> Node {
+    try {
+        return Node(42);
+    } finally {
+        gc_collect();
+    }
+}
+
+fn make_list() -> list<Node> {
+    try {
+        return [Node(7)];
+    } finally {
+        gc_collect();
+    }
+}
+
+fn make_any() -> any {
+    try {
+        return Node(9);
+    } finally {
+        gc_collect();
+    }
+}
+
+fn blow_up() -> int {
+    var total: int = 0;
+    var i: int = 0;
+    while i < 50000 {
+        let t: Node = Node(i);
+        total += t.get();
+        i += 1;
+    }
+    if total >= 0 {
+        raise ValueError("boom");
+    }
+    return total;
+}
+
+fn main() {
+    # any declaration holding an object
+    var held: any = Node(42);
+    gc_collect();
+    var node: Node = held;
+    assert(node.get() == 42);
+
+    # any declaration holding a list / a map (box + payload traced)
+    var held_list: any = [Node(1), Node(2)];
+    var held_map: any = {"k": Node(3)};
+    gc_collect();
+    gc_collect();
+    assert(kind(held_list) == "list");
+    assert(kind(held_map) == "map");
+
+    # global any declaration survives collection
+    gc_collect();
+    var global_node: Node = gheld;
+    assert(global_node.get() == 100);
+
+    # fresh values returned through finally + gc_collect
+    var made: Node = make_node();
+    assert(made.get() == 42);
+    var made_list: list<Node> = make_list();
+    assert(made_list[0].get() == 7);
+    var made_any: Node = make_any();
+    assert(made_any.get() == 9);
+
+    # rooted before try, read in the handler after churn + raise
+    var survivor: any = Node(55);
+    try {
+        blow_up();
+    } except ValueError {
+        gc_collect();
+        var survived: Node = survivor;
+        assert(survived.get() == 55);
+    }
+
+    print("GC_ROOT_OK");
+}

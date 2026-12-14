@@ -5,7 +5,7 @@
 # reproduces the classic TextCalendar layout byte-for-byte here.
 from calendar import isleap, leapdays, weekday, monthrange, month_name, day_name, monthcalendar, firstweekday, setfirstweekday, yeardays, formatmonth
 
-fn list_int_eq(a: List<int>, b: List<int>) -> bool {
+fn list_int_eq(a: list<int>, b: list<int>) -> bool {
     if len(a) != len(b) {
         return false;
     }
@@ -19,7 +19,7 @@ fn list_int_eq(a: List<int>, b: List<int>) -> bool {
     return true;
 }
 
-fn weeks_eq(a: List<List<int> >, b: List<List<int> >) -> bool {
+fn weeks_eq(a: list<list<int> >, b: list<list<int> >) -> bool {
     if len(a) != len(b) {
         return false;
     }
@@ -71,7 +71,7 @@ fn main() {
     assert(day_name(3) == "Thursday");
     assert(day_name(6) == "Sunday");
 
-    var feb24: List<List<int> > = [[0, 0, 0, 1, 2, 3, 4], [5, 6, 7, 8, 9, 10, 11], [12, 13, 14, 15, 16, 17, 18], [19, 20, 21, 22, 23, 24, 25], [26, 27, 28, 29, 0, 0, 0]];
+    var feb24: list<list<int> > = [[0, 0, 0, 1, 2, 3, 4], [5, 6, 7, 8, 9, 10, 11], [12, 13, 14, 15, 16, 17, 18], [19, 20, 21, 22, 23, 24, 25], [26, 27, 28, 29, 0, 0, 0]];
     assert(weeks_eq(monthcalendar(2024, 2), feb24));
 
     setfirstweekday(6);
@@ -79,7 +79,7 @@ fn main() {
     # CPython: monthrange's first element is the absolute weekday
     # of day 1, unaffected by firstweekday state.
     assert(list_int_eq(monthrange(2024, 2), [3, 29]));
-    var feb24_sun: List<List<int> > = [[0, 0, 0, 0, 1, 2, 3], [4, 5, 6, 7, 8, 9, 10], [11, 12, 13, 14, 15, 16, 17], [18, 19, 20, 21, 22, 23, 24], [25, 26, 27, 28, 29, 0, 0]];
+    var feb24_sun: list<list<int> > = [[0, 0, 0, 0, 1, 2, 3], [4, 5, 6, 7, 8, 9, 10], [11, 12, 13, 14, 15, 16, 17], [18, 19, 20, 21, 22, 23, 24], [25, 26, 27, 28, 29, 0, 0]];
     assert(weeks_eq(monthcalendar(2024, 2), feb24_sun));
     setfirstweekday(0);
     assert(firstweekday() == 0);

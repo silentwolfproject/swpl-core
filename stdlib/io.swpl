@@ -13,14 +13,14 @@ fn write_file(path: str, contents: str) -> bool {
     return write_text(path, contents);
 }
 
-# Binary I/O: raw bytes (List<int> values 0..255) round-trip 1:1 for any
+# Binary I/O: raw bytes (list<int> values 0..255) round-trip 1:1 for any
 # file content -- images, PDFs, archives -- including NUL bytes. This is
 # the lossless counterpart of read_file/write_file (UTF-8 text).
-fn read_bytes_file(path: str) -> List<int> {
+fn read_bytes_file(path: str) -> list<int> {
     return file_read_bytes(path);
 }
 
-fn write_bytes_file(path: str, data: List<int>) -> bool {
+fn write_bytes_file(path: str, data: list<int>) -> bool {
     return file_write_bytes(path, data);
 }
 
@@ -67,7 +67,8 @@ class TextFile {
         self.handle = file_open(path, mode);
     }
 
-    fn read(self, count: int) -> str {
+    # Python-exact default: read() returns all remaining text (-1).
+    fn read(self, count: int = -1) -> str {
         return file_read(self.handle, count);
     }
 
@@ -136,12 +137,12 @@ fn _io_drop_cr(line: str) -> str {
     return line;
 }
 
-fn split_lines(text: str) -> List<str> {
-    var result: List<str> = [];
+fn split_lines(text: str) -> list<str> {
+    var result: list<str> = [];
     if len(text) == 0 {
         return result;
     }
-    var parts: List<str> = str_split(text, "\n");
+    var parts: list<str> = str_split(text, "\n");
     var i: int = 0;
     while i < len(parts) {
         var line: str = _io_drop_cr(parts[i]);
@@ -156,11 +157,11 @@ fn split_lines(text: str) -> List<str> {
     return result;
 }
 
-fn read_lines(path: str) -> List<str> {
+fn read_lines(path: str) -> list<str> {
     return split_lines(read_text(path));
 }
 
-fn write_lines(path: str, lines: List<str>) -> bool {
+fn write_lines(path: str, lines: list<str>) -> bool {
     var text: str = "";
     var i: int = 0;
     while i < len(lines) {

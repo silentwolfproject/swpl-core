@@ -50,14 +50,14 @@ fn _array_float_typecode_ok(typecode: str) -> bool {
 
 class IntArray {
     var typecode: str;
-    var items: List<int>;
+    var items: list<int>;
 
-    fn __init__(self, typecode: str = "l", values: List<int> = []) {
+    fn __init__(self, typecode: str = "l", values: list<int> = []) {
         if !_array_int_typecode_ok(typecode) {
             raise TypeError("bad typecode (must be b, B, h, H, i, I, l, L, q, Q)");
         }
         self.typecode = typecode;
-        var copied: List<int> = [];
+        var copied: list<int> = [];
         var i: int = 0;
         while i < len(values) {
             _array_validate_int(typecode, values[i]);
@@ -72,7 +72,7 @@ class IntArray {
         list_append(self.items, value);
     }
 
-    fn extend(self, values: List<int>) {
+    fn extend(self, values: list<int>) {
         var i: int = 0;
         while i < len(values) {
             self.append(values[i]);
@@ -165,8 +165,8 @@ class IntArray {
         return list_count(self.items, value);
     }
 
-    fn tolist(self) -> List<int> {
-        var result: List<int> = [];
+    fn tolist(self) -> list<int> {
+        var result: list<int> = [];
         var i: int = 0;
         while i < len(self.items) {
             list_append(result, self.items[i]);
@@ -175,7 +175,7 @@ class IntArray {
         return result;
     }
 
-    fn to_list(self) -> List<int> {
+    fn to_list(self) -> list<int> {
         return self.tolist();
     }
 
@@ -196,7 +196,7 @@ class IntArray {
         return 4;
     }
 
-    fn buffer_info(self) -> List<int> {
+    fn buffer_info(self) -> list<int> {
         return [0, len(self.items)];
     }
 
@@ -211,14 +211,14 @@ class IntArray {
 
 class FloatArray {
     var typecode: str;
-    var items: List<float>;
+    var items: list<float>;
 
-    fn __init__(self, typecode: str = "d", values: List<float> = []) {
+    fn __init__(self, typecode: str = "d", values: list<float> = []) {
         if !_array_float_typecode_ok(typecode) {
             raise TypeError("bad typecode (must be f or d)");
         }
         self.typecode = typecode;
-        var copied: List<float> = [];
+        var copied: list<float> = [];
         var i: int = 0;
         while i < len(values) {
             list_append(copied, values[i]);
@@ -231,7 +231,7 @@ class FloatArray {
         list_append(self.items, value);
     }
 
-    fn extend(self, values: List<float>) {
+    fn extend(self, values: list<float>) {
         var i: int = 0;
         while i < len(values) {
             self.append(values[i]);
@@ -286,8 +286,8 @@ class FloatArray {
         list_reverse_inplace(self.items);
     }
 
-    fn tolist(self) -> List<float> {
-        var result: List<float> = [];
+    fn tolist(self) -> list<float> {
+        var result: list<float> = [];
         var i: int = 0;
         while i < len(self.items) {
             list_append(result, self.items[i]);
@@ -296,7 +296,7 @@ class FloatArray {
         return result;
     }
 
-    fn to_list(self) -> List<float> {
+    fn to_list(self) -> list<float> {
         return self.tolist();
     }
 
@@ -311,7 +311,7 @@ class FloatArray {
         return 8;
     }
 
-    fn buffer_info(self) -> List<int> {
+    fn buffer_info(self) -> list<int> {
         return [0, len(self.items)];
     }
 
@@ -324,10 +324,10 @@ class FloatArray {
     }
 }
 
-fn array_int(typecode: str, values: List<int>) -> IntArray {
+fn array_int(typecode: str, values: list<int>) -> IntArray {
     return IntArray(typecode, values);
 }
 
-fn array_float(typecode: str, values: List<float>) -> FloatArray {
+fn array_float(typecode: str, values: list<float>) -> FloatArray {
     return FloatArray(typecode, values);
 }

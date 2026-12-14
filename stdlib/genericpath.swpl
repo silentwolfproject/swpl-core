@@ -3,7 +3,7 @@
 # return 0.0 (SWPL has no stat-time native) and samefile-family checks
 # compare normalized path strings instead of device/inode identity.
 
-fn commonprefix(paths: List<str>) -> str {
+fn commonprefix(paths: list<str>) -> str {
     if len(paths) == 0 { return ""; }
     var prefix: str = paths[0];
     var i: int = 1;

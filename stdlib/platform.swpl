@@ -73,12 +73,12 @@ fn python_implementation() -> str { return "SWPL"; }
 fn python_compiler() -> str { return "SWPL"; }
 fn python_branch() -> str { return ""; }
 fn python_revision() -> str { return ""; }
-fn python_version_tuple() -> List<str> { return [python_version_text()]; }
-fn architecture() -> List<str> { return [platform_system(), ""]; }
-fn system_alias() -> List<str> { return [platform_system(), "", "", ""]; }
-fn uname() -> List<str> { return [platform_system(), "", platform_release(), version(), machine()]; }
-fn libc_ver() -> List<str> { return ["", ""]; }
-fn mac_ver() -> List<str> { return ["", "", ""]; }
-fn win32_ver() -> List<str> { return ["", "", "", ""]; }
-fn java_ver() -> List<str> { return ["", "", "", ""]; }
+fn python_version_tuple() -> list<str> { return [python_version_text()]; }
+fn architecture() -> list<str> { return [platform_system(), ""]; }
+fn system_alias() -> list<str> { return [platform_system(), "", "", ""]; }
+fn uname() -> list<str> { return [platform_system(), "", platform_release(), version(), machine()]; }
+fn libc_ver() -> list<str> { return ["", ""]; }
+fn mac_ver() -> list<str> { return ["", "", ""]; }
+fn win32_ver() -> list<str> { return ["", "", "", ""]; }
+fn java_ver() -> list<str> { return ["", "", "", ""]; }
 fn invalidate_caches() -> bool { return true; }

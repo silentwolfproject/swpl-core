@@ -1,7 +1,7 @@
 # Localization, modeled on Python's `gettext`.
 # Documented divergences: no .mo binary catalogues are read; the module
 # functions are the identity/null translations (CPython NullTranslations
-# behaviour) and Catalog is an in-memory Map<str,str> wrapper. find()
+# behaviour) and Catalog is an in-memory dict<str,str> wrapper. find()
 # therefore returns "" (not found) and translation() returns a
 # NullTranslations instance. c2py's returned callable is replaced by
 # eval_plural(expr, n) because SWPL has no first-class callables.
@@ -35,9 +35,9 @@ class NullTranslations {
 }
 
 class GNUTranslations {
-    var _catalog: Map<str, str>;
+    var _catalog: dict<str, str>;
 
-    fn __init__(self, catalog: Map<str, str> = {}) { self._catalog = catalog; }
+    fn __init__(self, catalog: dict<str, str> = {}) { self._catalog = catalog; }
 
     fn gettext(self, message: str) -> str {
         if map_contains_str(self._catalog, message) { return self._catalog[message]; }
@@ -73,10 +73,10 @@ class GNUTranslations {
 }
 
 class Catalog {
-    var _map: Map<str, str>;
+    var _map: dict<str, str>;
 
     fn __init__(self) {
-        var m: Map<str, str> = {};
+        var m: dict<str, str> = {};
         self._map = m;
     }
 
@@ -123,11 +123,11 @@ fn dnpgettext(domain: str, context: str, singular: str, plural: str, n: int) -> 
     return plural;
 }
 
-fn find(domain: str, localedir: str = "", languages: List<str> = [], all: bool = false) -> str {
+fn find(domain: str, localedir: str = "", languages: list<str> = [], all: bool = false) -> str {
     return "";
 }
 
-fn translation(domain: str, localedir: str = "", languages: List<str> = [], class_: str = "", fallback: bool = false) -> NullTranslations {
+fn translation(domain: str, localedir: str = "", languages: list<str> = [], class_: str = "", fallback: bool = false) -> NullTranslations {
     return NullTranslations();
 }
 

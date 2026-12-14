@@ -22,10 +22,10 @@ fn remove(path: str) -> bool {
 
 # Binary reads/writes (lossless for any content, including NUL bytes):
 # the byte-level counterpart of reading/writing text files.
-fn read_bytes(path: str) -> List<int> {
+fn read_bytes(path: str) -> list<int> {
     return file_read_bytes(path);
 }
 
-fn write_bytes(path: str, data: List<int>) -> bool {
+fn write_bytes(path: str, data: list<int>) -> bool {
     return file_write_bytes(path, data);
 }

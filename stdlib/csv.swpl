@@ -4,20 +4,20 @@
 #
 # Python readers are lazy iterables over a file object; SWPL has no
 # iterator protocol, so `reader(text)` parses a whole CSV document
-# and returns every row as List<List<str> >, and `writer(rows)`
+# and returns every row as list<list<str> >, and `writer(rows)`
 # renders rows back to a document string. DictReader/DictWriter
 # keep Python's class names and operate on in-memory text/rows:
 #
-#     var rows: List<List<str> > = reader("a,b\n1,2\n");
+#     var rows: list<list<str> > = reader("a,b\n1,2\n");
 #     var text: str = writer(rows);
 #
 # The delimiter is the one dialect knob SWPL exposes (second
 # argument overloads); quotechar is always '"' and quoting follows
 # csv.QUOTE_MINIMAL. All values are strings, like CPython's csv.
 
-fn _csv_parse(text: str, delimiter: str) -> List<List<str> > {
-    var rows: List<List<str> > = [];
-    var row: List<str> = [];
+fn _csv_parse(text: str, delimiter: str) -> list<list<str> > {
+    var rows: list<list<str> > = [];
+    var row: list<str> = [];
     var field: str = "";
     var in_quotes: bool = false;
     var field_started: bool = false;
@@ -47,7 +47,7 @@ fn _csv_parse(text: str, delimiter: str) -> List<List<str> > {
             # CRLF: row terminator; a following \n is consumed below.
             list_append(row, field);
             list_append(rows, row);
-            var new_row: List<str> = [];
+            var new_row: list<str> = [];
             row = new_row;
             field = "";
             field_started = false;
@@ -57,7 +57,7 @@ fn _csv_parse(text: str, delimiter: str) -> List<List<str> > {
         } else if ch == "\n" {
             list_append(row, field);
             list_append(rows, row);
-            var new_row2: List<str> = [];
+            var new_row2: list<str> = [];
             row = new_row2;
             field = "";
             field_started = false;
@@ -77,11 +77,11 @@ fn _csv_parse(text: str, delimiter: str) -> List<List<str> > {
     return rows;
 }
 
-fn reader(text: str) -> List<List<str> > {
+fn reader(text: str) -> list<list<str> > {
     return _csv_parse(text, ",");
 }
 
-fn reader_with_delimiter(text: str, delimiter: str) -> List<List<str> > {
+fn reader_with_delimiter(text: str, delimiter: str) -> list<list<str> > {
     return _csv_parse(text, delimiter);
 }
 
@@ -116,7 +116,7 @@ fn _csv_escape_field(field: str, delimiter: str) -> str {
     return result;
 }
 
-fn _csv_render(rows: List<List<str> >, delimiter: str) -> str {
+fn _csv_render(rows: list<list<str> >, delimiter: str) -> str {
     var result: str = "";
     var i: int = 0;
     while i < len(rows) {
@@ -134,25 +134,25 @@ fn _csv_render(rows: List<List<str> >, delimiter: str) -> str {
     return result;
 }
 
-fn writer(rows: List<List<str> >) -> str {
+fn writer(rows: list<list<str> >) -> str {
     return _csv_render(rows, ",");
 }
 
-fn writer_with_delimiter(rows: List<List<str> >, delimiter: str) -> str {
+fn writer_with_delimiter(rows: list<list<str> >, delimiter: str) -> str {
     return _csv_render(rows, delimiter);
 }
 
 # --- DictReader / DictWriter over in-memory documents ---
 
 class DictReader {
-    var fieldnames: List<str>;
-    var rows: List<Map<str, str> >;
+    var fieldnames: list<str>;
+    var rows: list<dict<str, str> >;
 
     fn __init__(self, text: str, delimiter: str = ",") {
-        var parsed: List<List<str> > = _csv_parse(text, delimiter);
-        var empty_fields: List<str> = [];
+        var parsed: list<list<str> > = _csv_parse(text, delimiter);
+        var empty_fields: list<str> = [];
         self.fieldnames = empty_fields;
-        var empty_rows: List<Map<str, str> > = [];
+        var empty_rows: list<dict<str, str> > = [];
         self.rows = empty_rows;
         if len(parsed) == 0 {
             return;
@@ -160,7 +160,7 @@ class DictReader {
         self.fieldnames = parsed[0];
         var i: int = 1;
         while i < len(parsed) {
-            var record: Map<str, str> = {};
+            var record: dict<str, str> = {};
             var j: int = 0;
             while j < len(self.fieldnames) {
                 var value: str = "";
@@ -180,7 +180,7 @@ class DictReader {
     }
 
     fn get(self, row_index: int, field: str) -> str {
-        var record: Map<str, str> = self.rows[row_index];
+        var record: dict<str, str> = self.rows[row_index];
         if map_contains_str(record, field) {
             return record[field];
         }
@@ -189,12 +189,12 @@ class DictReader {
 }
 
 class DictWriter {
-    var fieldnames: List<str>;
+    var fieldnames: list<str>;
     var delimiter: str;
     var buffer: str;
     var header_written: bool;
 
-    fn __init__(self, fieldnames: List<str>, delimiter: str = ",") {
+    fn __init__(self, fieldnames: list<str>, delimiter: str = ",") {
         self.fieldnames = fieldnames;
         self.delimiter = delimiter;
         self.buffer = "";
@@ -202,19 +202,19 @@ class DictWriter {
     }
 
     fn writeheader(self) {
-        var row: List<str> = [];
+        var row: list<str> = [];
         var i: int = 0;
         while i < len(self.fieldnames) {
             list_append(row, self.fieldnames[i]);
             i += 1;
         }
-        var rows: List<List<str> > = [row];
+        var rows: list<list<str> > = [row];
         self.buffer += _csv_render(rows, self.delimiter);
         self.header_written = true;
     }
 
-    fn writerow(self, record: Map<str, str>) {
-        var row: List<str> = [];
+    fn writerow(self, record: dict<str, str>) {
+        var row: list<str> = [];
         var i: int = 0;
         while i < len(self.fieldnames) {
             var value: str = "";
@@ -224,7 +224,7 @@ class DictWriter {
             list_append(row, value);
             i += 1;
         }
-        var rows: List<List<str> > = [row];
+        var rows: list<list<str> > = [row];
         self.buffer += _csv_render(rows, self.delimiter);
     }
 
@@ -236,13 +236,13 @@ class DictWriter {
 # --- sniff: guess the delimiter of a sample document ---
 
 fn sniff(sample: str) -> str {
-    var candidates: List<str> = [",", ";", "\t", "|"];
+    var candidates: list<str> = [",", ";", "\t", "|"];
     var best: str = ",";
     var best_score: int = -1;
     var c: int = 0;
     while c < len(candidates) {
         var delim: str = candidates[c];
-        var rows: List<List<str> > = _csv_parse(sample, delim);
+        var rows: list<list<str> > = _csv_parse(sample, delim);
         var score: int = 0;
         if len(rows) > 0 {
             score = len(rows[0]);

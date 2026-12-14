@@ -3,7 +3,7 @@
 # SWPL adaptations (documented, following the statistics/math
 # convention): Python iterators are lazy and infinite (`count`,
 # `cycle`, `repeat` without a count); SWPL has no iterator protocol,
-# so every function here is EAGER and returns a concrete List. The
+# so every function here is EAGER and returns a concrete list. The
 # infinite forms take an explicit element count:
 #
 #     count(0, 2, 4)        -> [0, 2, 4, 6]     (like islice(count(0, 2), 4))
@@ -47,8 +47,8 @@ class IterStrOp {
 
 # --- count / cycle / repeat (eager forms of the infinite iterators) ---
 
-fn count(start: int = 0, step: int = 1, n: int = 10) -> List<int> {
-    var result: List<int> = [];
+fn count(start: int = 0, step: int = 1, n: int = 10) -> list<int> {
+    var result: list<int> = [];
     var i: int = 0;
     var value: int = start;
     while i < n {
@@ -59,8 +59,8 @@ fn count(start: int = 0, step: int = 1, n: int = 10) -> List<int> {
     return result;
 }
 
-fn cycle(values: List<int>, times: int) -> List<int> {
-    var result: List<int> = [];
+fn cycle(values: list<int>, times: int) -> list<int> {
+    var result: list<int> = [];
     if len(values) == 0 {
         return result;
     }
@@ -76,8 +76,8 @@ fn cycle(values: List<int>, times: int) -> List<int> {
     return result;
 }
 
-fn cycle_str(values: List<str>, times: int) -> List<str> {
-    var result: List<str> = [];
+fn cycle_str(values: list<str>, times: int) -> list<str> {
+    var result: list<str> = [];
     if len(values) == 0 {
         return result;
     }
@@ -93,8 +93,8 @@ fn cycle_str(values: List<str>, times: int) -> List<str> {
     return result;
 }
 
-fn repeat(value: int, times: int = 1) -> List<int> {
-    var result: List<int> = [];
+fn repeat(value: int, times: int = 1) -> list<int> {
+    var result: list<int> = [];
     var i: int = 0;
     while i < times {
         list_append(result, value);
@@ -103,8 +103,8 @@ fn repeat(value: int, times: int = 1) -> List<int> {
     return result;
 }
 
-fn repeat_str(value: str, times: int = 1) -> List<str> {
-    var result: List<str> = [];
+fn repeat_str(value: str, times: int = 1) -> list<str> {
+    var result: list<str> = [];
     var i: int = 0;
     while i < times {
         list_append(result, value);
@@ -115,8 +115,8 @@ fn repeat_str(value: str, times: int = 1) -> List<str> {
 
 # --- accumulate ---
 
-fn accumulate(values: List<int>) -> List<int> {
-    var result: List<int> = [];
+fn accumulate(values: list<int>) -> list<int> {
+    var result: list<int> = [];
     var total: int = 0;
     var i: int = 0;
     while i < len(values) {
@@ -127,8 +127,8 @@ fn accumulate(values: List<int>) -> List<int> {
     return result;
 }
 
-fn accumulate_with_initial(values: List<int>, initial: int) -> List<int> {
-    var result: List<int> = [];
+fn accumulate_with_initial(values: list<int>, initial: int) -> list<int> {
+    var result: list<int> = [];
     list_append(result, initial);
     var total: int = initial;
     var i: int = 0;
@@ -140,8 +140,8 @@ fn accumulate_with_initial(values: List<int>, initial: int) -> List<int> {
     return result;
 }
 
-fn accumulate_op(op: IterIntOp, values: List<int>) -> List<int> {
-    var result: List<int> = [];
+fn accumulate_op(op: IterIntOp, values: list<int>) -> list<int> {
+    var result: list<int> = [];
     if len(values) == 0 {
         return result;
     }
@@ -156,8 +156,8 @@ fn accumulate_op(op: IterIntOp, values: List<int>) -> List<int> {
     return result;
 }
 
-fn accumulate_str(values: List<str>) -> List<str> {
-    var result: List<str> = [];
+fn accumulate_str(values: list<str>) -> list<str> {
+    var result: list<str> = [];
     var total: str = "";
     var i: int = 0;
     while i < len(values) {
@@ -170,8 +170,8 @@ fn accumulate_str(values: List<str>) -> List<str> {
 
 # --- chain / compress ---
 
-fn chain(groups: List<List<int> >) -> List<int> {
-    var result: List<int> = [];
+fn chain(groups: list<list<int> >) -> list<int> {
+    var result: list<int> = [];
     var i: int = 0;
     while i < len(groups) {
         var j: int = 0;
@@ -184,8 +184,8 @@ fn chain(groups: List<List<int> >) -> List<int> {
     return result;
 }
 
-fn chain_str(groups: List<List<str> >) -> List<str> {
-    var result: List<str> = [];
+fn chain_str(groups: list<list<str> >) -> list<str> {
+    var result: list<str> = [];
     var i: int = 0;
     while i < len(groups) {
         var j: int = 0;
@@ -198,8 +198,8 @@ fn chain_str(groups: List<List<str> >) -> List<str> {
     return result;
 }
 
-fn compress(values: List<int>, selectors: List<bool>) -> List<int> {
-    var result: List<int> = [];
+fn compress(values: list<int>, selectors: list<bool>) -> list<int> {
+    var result: list<int> = [];
     var i: int = 0;
     while i < len(values) && i < len(selectors) {
         if selectors[i] {
@@ -210,8 +210,8 @@ fn compress(values: List<int>, selectors: List<bool>) -> List<int> {
     return result;
 }
 
-fn compress_str(values: List<str>, selectors: List<bool>) -> List<str> {
-    var result: List<str> = [];
+fn compress_str(values: list<str>, selectors: list<bool>) -> list<str> {
+    var result: list<str> = [];
     var i: int = 0;
     while i < len(values) && i < len(selectors) {
         if selectors[i] {
@@ -224,8 +224,8 @@ fn compress_str(values: List<str>, selectors: List<bool>) -> List<str> {
 
 # --- dropwhile / takewhile ---
 
-fn dropwhile(pred: IntPredicate, values: List<int>) -> List<int> {
-    var result: List<int> = [];
+fn dropwhile(pred: IntPredicate, values: list<int>) -> list<int> {
+    var result: list<int> = [];
     var dropping: bool = true;
     var i: int = 0;
     while i < len(values) {
@@ -240,8 +240,8 @@ fn dropwhile(pred: IntPredicate, values: List<int>) -> List<int> {
     return result;
 }
 
-fn takewhile(pred: IntPredicate, values: List<int>) -> List<int> {
-    var result: List<int> = [];
+fn takewhile(pred: IntPredicate, values: list<int>) -> list<int> {
+    var result: list<int> = [];
     var taking: bool = true;
     var i: int = 0;
     while i < len(values) {
@@ -255,8 +255,8 @@ fn takewhile(pred: IntPredicate, values: List<int>) -> List<int> {
     return result;
 }
 
-fn dropwhile_str(pred: StrPredicate, values: List<str>) -> List<str> {
-    var result: List<str> = [];
+fn dropwhile_str(pred: StrPredicate, values: list<str>) -> list<str> {
+    var result: list<str> = [];
     var dropping: bool = true;
     var i: int = 0;
     while i < len(values) {
@@ -271,8 +271,8 @@ fn dropwhile_str(pred: StrPredicate, values: List<str>) -> List<str> {
     return result;
 }
 
-fn takewhile_str(pred: StrPredicate, values: List<str>) -> List<str> {
-    var result: List<str> = [];
+fn takewhile_str(pred: StrPredicate, values: list<str>) -> list<str> {
+    var result: list<str> = [];
     var taking: bool = true;
     var i: int = 0;
     while i < len(values) {
@@ -288,8 +288,8 @@ fn takewhile_str(pred: StrPredicate, values: List<str>) -> List<str> {
 
 # --- islice: islice(values, stop) and islice(values, start, stop, step) ---
 
-fn islice(values: List<int>, stop: int) -> List<int> {
-    var result: List<int> = [];
+fn islice(values: list<int>, stop: int) -> list<int> {
+    var result: list<int> = [];
     var end: int = stop;
     if end > len(values) {
         end = len(values);
@@ -305,8 +305,8 @@ fn islice(values: List<int>, stop: int) -> List<int> {
     return result;
 }
 
-fn _itertools_islice_range(values: List<int>, start: int, stop: int, step: int) -> List<int> {
-    var result: List<int> = [];
+fn _itertools_islice_range(values: list<int>, start: int, stop: int, step: int) -> list<int> {
+    var result: list<int> = [];
     var s: int = start;
     if s < 0 {
         s = 0;
@@ -327,12 +327,12 @@ fn _itertools_islice_range(values: List<int>, start: int, stop: int, step: int) 
     return result;
 }
 
-fn islice_range(values: List<int>, start: int, stop: int, step: int) -> List<int> {
+fn islice_range(values: list<int>, start: int, stop: int, step: int) -> list<int> {
     return _itertools_islice_range(values, start, stop, step);
 }
 
-fn islice_str(values: List<str>, stop: int) -> List<str> {
-    var result: List<str> = [];
+fn islice_str(values: list<str>, stop: int) -> list<str> {
+    var result: list<str> = [];
     var end: int = stop;
     if end > len(values) {
         end = len(values);
@@ -348,8 +348,8 @@ fn islice_str(values: List<str>, stop: int) -> List<str> {
     return result;
 }
 
-fn islice_range_str(values: List<str>, start: int, stop: int, step: int) -> List<str> {
-    var result: List<str> = [];
+fn islice_range_str(values: list<str>, start: int, stop: int, step: int) -> list<str> {
+    var result: list<str> = [];
     var s: int = start;
     if s < 0 {
         s = 0;
@@ -372,9 +372,9 @@ fn islice_range_str(values: List<str>, start: int, stop: int, step: int) -> List
 
 # --- permutations ---
 
-fn _itertools_perm_rec(values: List<int>, r: int, current: List<int>, used: List<bool>, out: List<List<int> >) {
+fn _itertools_perm_rec(values: list<int>, r: int, current: list<int>, used: list<bool>, out: list<list<int> >) {
     if len(current) == r {
-        var snapshot: List<int> = [];
+        var snapshot: list<int> = [];
         var k: int = 0;
         while k < len(current) {
             list_append(snapshot, current[k]);
@@ -396,18 +396,18 @@ fn _itertools_perm_rec(values: List<int>, r: int, current: List<int>, used: List
     }
 }
 
-fn permutations(values: List<int>, r: int) -> List<List<int> > {
-    var out: List<List<int> > = [];
+fn permutations(values: list<int>, r: int) -> list<list<int> > {
+    var out: list<list<int> > = [];
     if r < 0 || r > len(values) {
         return out;
     }
     if r == 0 {
-        var empty_row: List<int> = [];
+        var empty_row: list<int> = [];
         list_append(out, empty_row);
         return out;
     }
-    var current: List<int> = [];
-    var used: List<bool> = [];
+    var current: list<int> = [];
+    var used: list<bool> = [];
     var i: int = 0;
     while i < len(values) {
         list_append(used, false);
@@ -417,9 +417,9 @@ fn permutations(values: List<int>, r: int) -> List<List<int> > {
     return out;
 }
 
-fn _itertools_perm_rec_str(values: List<str>, r: int, current: List<str>, used: List<bool>, out: List<List<str> >) {
+fn _itertools_perm_rec_str(values: list<str>, r: int, current: list<str>, used: list<bool>, out: list<list<str> >) {
     if len(current) == r {
-        var snapshot: List<str> = [];
+        var snapshot: list<str> = [];
         var k: int = 0;
         while k < len(current) {
             list_append(snapshot, current[k]);
@@ -441,18 +441,18 @@ fn _itertools_perm_rec_str(values: List<str>, r: int, current: List<str>, used: 
     }
 }
 
-fn permutations_str(values: List<str>, r: int) -> List<List<str> > {
-    var out: List<List<str> > = [];
+fn permutations_str(values: list<str>, r: int) -> list<list<str> > {
+    var out: list<list<str> > = [];
     if r < 0 || r > len(values) {
         return out;
     }
     if r == 0 {
-        var empty_row: List<str> = [];
+        var empty_row: list<str> = [];
         list_append(out, empty_row);
         return out;
     }
-    var current: List<str> = [];
-    var used: List<bool> = [];
+    var current: list<str> = [];
+    var used: list<bool> = [];
     var i: int = 0;
     while i < len(values) {
         list_append(used, false);
@@ -464,17 +464,17 @@ fn permutations_str(values: List<str>, r: int) -> List<List<str> > {
 
 # --- combinations / combinations_with_replacement ---
 
-fn combinations(values: List<int>, r: int) -> List<List<int> > {
-    var out: List<List<int> > = [];
+fn combinations(values: list<int>, r: int) -> list<list<int> > {
+    var out: list<list<int> > = [];
     if r < 0 || r > len(values) {
         return out;
     }
     if r == 0 {
-        var empty_row: List<int> = [];
+        var empty_row: list<int> = [];
         list_append(out, empty_row);
         return out;
     }
-    var idx: List<int> = [];
+    var idx: list<int> = [];
     var i: int = 0;
     while i < r {
         list_append(idx, i);
@@ -482,7 +482,7 @@ fn combinations(values: List<int>, r: int) -> List<List<int> > {
     }
     var more: bool = true;
     while more {
-        var row: List<int> = [];
+        var row: list<int> = [];
         var k: int = 0;
         while k < r {
             list_append(row, values[idx[k]]);
@@ -508,17 +508,17 @@ fn combinations(values: List<int>, r: int) -> List<List<int> > {
     return out;
 }
 
-fn combinations_str(values: List<str>, r: int) -> List<List<str> > {
-    var out: List<List<str> > = [];
+fn combinations_str(values: list<str>, r: int) -> list<list<str> > {
+    var out: list<list<str> > = [];
     if r < 0 || r > len(values) {
         return out;
     }
     if r == 0 {
-        var empty_row: List<str> = [];
+        var empty_row: list<str> = [];
         list_append(out, empty_row);
         return out;
     }
-    var idx: List<int> = [];
+    var idx: list<int> = [];
     var i: int = 0;
     while i < r {
         list_append(idx, i);
@@ -526,7 +526,7 @@ fn combinations_str(values: List<str>, r: int) -> List<List<str> > {
     }
     var more: bool = true;
     while more {
-        var row: List<str> = [];
+        var row: list<str> = [];
         var k: int = 0;
         while k < r {
             list_append(row, values[idx[k]]);
@@ -552,20 +552,20 @@ fn combinations_str(values: List<str>, r: int) -> List<List<str> > {
     return out;
 }
 
-fn combinations_with_replacement(values: List<int>, r: int) -> List<List<int> > {
-    var out: List<List<int> > = [];
+fn combinations_with_replacement(values: list<int>, r: int) -> list<list<int> > {
+    var out: list<list<int> > = [];
     if r < 0 {
         return out;
     }
     if r == 0 {
-        var empty_row: List<int> = [];
+        var empty_row: list<int> = [];
         list_append(out, empty_row);
         return out;
     }
     if len(values) == 0 {
         return out;
     }
-    var idx: List<int> = [];
+    var idx: list<int> = [];
     var i: int = 0;
     while i < r {
         list_append(idx, 0);
@@ -573,7 +573,7 @@ fn combinations_with_replacement(values: List<int>, r: int) -> List<List<int> > 
     }
     var more: bool = true;
     while more {
-        var row: List<int> = [];
+        var row: list<int> = [];
         var k: int = 0;
         while k < r {
             list_append(row, values[idx[k]]);
@@ -599,20 +599,20 @@ fn combinations_with_replacement(values: List<int>, r: int) -> List<List<int> > 
     return out;
 }
 
-fn combinations_with_replacement_str(values: List<str>, r: int) -> List<List<str> > {
-    var out: List<List<str> > = [];
+fn combinations_with_replacement_str(values: list<str>, r: int) -> list<list<str> > {
+    var out: list<list<str> > = [];
     if r < 0 {
         return out;
     }
     if r == 0 {
-        var empty_row: List<str> = [];
+        var empty_row: list<str> = [];
         list_append(out, empty_row);
         return out;
     }
     if len(values) == 0 {
         return out;
     }
-    var idx: List<int> = [];
+    var idx: list<int> = [];
     var i: int = 0;
     while i < r {
         list_append(idx, 0);
@@ -620,7 +620,7 @@ fn combinations_with_replacement_str(values: List<str>, r: int) -> List<List<str
     }
     var more: bool = true;
     while more {
-        var row: List<str> = [];
+        var row: list<str> = [];
         var k: int = 0;
         while k < r {
             list_append(row, values[idx[k]]);
@@ -648,10 +648,10 @@ fn combinations_with_replacement_str(values: List<str>, r: int) -> List<List<str
 
 # --- product (cartesian product over groups) ---
 
-fn product(groups: List<List<int> >) -> List<List<int> > {
-    var out: List<List<int> > = [];
+fn product(groups: list<list<int> >) -> list<list<int> > {
+    var out: list<list<int> > = [];
     if len(groups) == 0 {
-        var empty_row: List<int> = [];
+        var empty_row: list<int> = [];
         list_append(out, empty_row);
         return out;
     }
@@ -666,7 +666,7 @@ fn product(groups: List<List<int> >) -> List<List<int> > {
     if has_empty {
         return out;
     }
-    var idx: List<int> = [];
+    var idx: list<int> = [];
     var i: int = 0;
     while i < len(groups) {
         list_append(idx, 0);
@@ -674,7 +674,7 @@ fn product(groups: List<List<int> >) -> List<List<int> > {
     }
     var more: bool = true;
     while more {
-        var row: List<int> = [];
+        var row: list<int> = [];
         var k: int = 0;
         while k < len(groups) {
             list_append(row, groups[k][idx[k]]);
@@ -700,10 +700,10 @@ fn product(groups: List<List<int> >) -> List<List<int> > {
     return out;
 }
 
-fn product_str(groups: List<List<str> >) -> List<List<str> > {
-    var out: List<List<str> > = [];
+fn product_str(groups: list<list<str> >) -> list<list<str> > {
+    var out: list<list<str> > = [];
     if len(groups) == 0 {
-        var empty_row: List<str> = [];
+        var empty_row: list<str> = [];
         list_append(out, empty_row);
         return out;
     }
@@ -718,7 +718,7 @@ fn product_str(groups: List<List<str> >) -> List<List<str> > {
     if has_empty {
         return out;
     }
-    var idx: List<int> = [];
+    var idx: list<int> = [];
     var i: int = 0;
     while i < len(groups) {
         list_append(idx, 0);
@@ -726,7 +726,7 @@ fn product_str(groups: List<List<str> >) -> List<List<str> > {
     }
     var more: bool = true;
     while more {
-        var row: List<str> = [];
+        var row: list<str> = [];
         var k: int = 0;
         while k < len(groups) {
             list_append(row, groups[k][idx[k]]);
@@ -754,14 +754,14 @@ fn product_str(groups: List<List<str> >) -> List<List<str> > {
 
 # --- batched (Python 3.12+) ---
 
-fn batched(values: List<int>, n: int) -> List<List<int> > {
-    var out: List<List<int> > = [];
+fn batched(values: list<int>, n: int) -> list<list<int> > {
+    var out: list<list<int> > = [];
     if n <= 0 {
         raise ValueError("batched(): n must be at least one");
     }
     var i: int = 0;
     while i < len(values) {
-        var row: List<int> = [];
+        var row: list<int> = [];
         var j: int = 0;
         while j < n && i + j < len(values) {
             list_append(row, values[i + j]);
@@ -773,14 +773,14 @@ fn batched(values: List<int>, n: int) -> List<List<int> > {
     return out;
 }
 
-fn batched_str(values: List<str>, n: int) -> List<List<str> > {
-    var out: List<List<str> > = [];
+fn batched_str(values: list<str>, n: int) -> list<list<str> > {
+    var out: list<list<str> > = [];
     if n <= 0 {
         raise ValueError("batched(): n must be at least one");
     }
     var i: int = 0;
     while i < len(values) {
-        var row: List<str> = [];
+        var row: list<str> = [];
         var j: int = 0;
         while j < n && i + j < len(values) {
             list_append(row, values[i + j]);

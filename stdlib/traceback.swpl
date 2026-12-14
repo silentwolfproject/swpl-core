@@ -9,8 +9,8 @@
 # byte-for-byte ("ValueError: bad\n"); `format_exception` prepends
 # CPython's "Traceback (most recent call last):\n" header line.
 
-fn format_exception_only(type_name: str, message: str) -> List<str> {
-    var out: List<str> = [];
+fn format_exception_only(type_name: str, message: str) -> list<str> {
+    var out: list<str> = [];
     if len(message) > 0 {
         list_append(out, type_name + ": " + message + "\n");
     } else {
@@ -19,10 +19,10 @@ fn format_exception_only(type_name: str, message: str) -> List<str> {
     return out;
 }
 
-fn format_exception(type_name: str, message: str) -> List<str> {
-    var out: List<str> = [];
+fn format_exception(type_name: str, message: str) -> list<str> {
+    var out: list<str> = [];
     list_append(out, "Traceback (most recent call last):\n");
-    var tail: List<str> = format_exception_only(type_name, message);
+    var tail: list<str> = format_exception_only(type_name, message);
     var i: int = 0;
     while i < len(tail) {
         list_append(out, tail[i]);
@@ -32,7 +32,7 @@ fn format_exception(type_name: str, message: str) -> List<str> {
 }
 
 fn format_exc(type_name: str = "Exception", message: str = "") -> str {
-    var lines: List<str> = format_exception(type_name, message);
+    var lines: list<str> = format_exception(type_name, message);
     var out: str = "";
     var i: int = 0;
     while i < len(lines) {
@@ -60,11 +60,11 @@ class TracebackException {
         self._message = message;
     }
 
-    fn format(self) -> List<str> {
+    fn format(self) -> list<str> {
         return format_exception(self._type_name, self._message);
     }
 
-    fn format_only(self) -> List<str> {
+    fn format_only(self) -> list<str> {
         return format_exception_only(self._type_name, self._message);
     }
 

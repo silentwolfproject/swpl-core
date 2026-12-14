@@ -21,13 +21,13 @@ fn _cfg_trim(text: str) -> str {
     return out;
 }
 
-fn _cfg_split_lines(text: str) -> List<str> {
+fn _cfg_split_lines(text: str) -> list<str> {
     return str_split(text, "\n");
 }
 
 class ConfigParser {
-    var _sec_names: List<str>;
-    var _sec_data: List<Map<str, str> >;
+    var _sec_names: list<str>;
+    var _sec_data: list<dict<str, str> >;
 
     fn __init__(self) {
         self._sec_names = [];
@@ -46,7 +46,7 @@ class ConfigParser {
     fn read_string(self, text: str) -> bool {
         var current: str = "";
         var have_current: bool = false;
-        var lines: List<str> = _cfg_split_lines(text);
+        var lines: list<str> = _cfg_split_lines(text);
         var i: int = 0;
         while i < len(lines) {
             var line: str = _cfg_trim(lines[i]);
@@ -62,7 +62,7 @@ class ConfigParser {
                 have_current = true;
                 if self._find(name) < 0 {
                     list_append(self._sec_names, name);
-                    var blank: Map<str, str> = {};
+                    var blank: dict<str, str> = {};
                     list_append(self._sec_data, blank);
                 }
                 continue;
@@ -84,7 +84,7 @@ class ConfigParser {
             var key: str = _cfg_trim(_cfg_slice(line, 0, cut));
             var value: str = _cfg_trim(_cfg_slice(line, cut + 1, len(line)));
             var idx: int = self._find(current);
-            var section_map: Map<str, str> = self._sec_data[idx];
+            var section_map: dict<str, str> = self._sec_data[idx];
             section_map[key] = value;
         }
         return true;
@@ -94,8 +94,8 @@ class ConfigParser {
         return self.read_string(read_text(path));
     }
 
-    fn sections(self) -> List<str> {
-        var out: List<str> = [];
+    fn sections(self) -> list<str> {
+        var out: list<str> = [];
         var i: int = 0;
         while i < len(self._sec_names) { list_append(out, self._sec_names[i]); i += 1; }
         return out;
@@ -108,14 +108,14 @@ class ConfigParser {
     fn has_option(self, section: str, option: str) -> bool {
         var idx: int = self._find(section);
         if idx < 0 { return false; }
-        var section_map: Map<str, str> = self._sec_data[idx];
+        var section_map: dict<str, str> = self._sec_data[idx];
         return map_contains_str(section_map, option);
     }
 
     fn get(self, section: str, option: str, fallback: str = "") -> str {
         if not self.has_option(section, option) { return fallback; }
         var idx: int = self._find(section);
-        var section_map: Map<str, str> = self._sec_data[idx];
+        var section_map: dict<str, str> = self._sec_data[idx];
         return section_map[option];
     }
 
@@ -135,20 +135,20 @@ class ConfigParser {
         return v == "1" or v == "true" or v == "yes" or v == "on";
     }
 
-    fn options(self, section: str) -> List<str> {
-        var out: List<str> = [];
+    fn options(self, section: str) -> list<str> {
+        var out: list<str> = [];
         var idx: int = self._find(section);
         if idx < 0 { return out; }
-        var section_map: Map<str, str> = self._sec_data[idx];
+        var section_map: dict<str, str> = self._sec_data[idx];
         for key in section_map {
             list_append(out, key);
         }
         return out;
     }
 
-    fn items(self, section: str) -> List<str> {
-        var out: List<str> = [];
-        var opts: List<str> = self.options(section);
+    fn items(self, section: str) -> list<str> {
+        var out: list<str> = [];
+        var opts: list<str> = self.options(section);
         var i: int = 0;
         while i < len(opts) {
             list_append(out, opts[i] + "=" + self.get(section, opts[i], ""));

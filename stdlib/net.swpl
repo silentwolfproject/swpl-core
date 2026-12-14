@@ -1,4 +1,4 @@
-# Blocking sockets expose text helpers and binary-safe List<int> methods.
+# Blocking sockets expose text helpers and binary-safe list<int> methods.
 class TcpSocket {
     var handle: int;
 
@@ -10,7 +10,7 @@ class TcpSocket {
         return tcp_send(self.handle, text);
     }
 
-    fn send_bytes(self, data: List<int>) -> int {
+    fn send_bytes(self, data: list<int>) -> int {
         return tcp_send_bytes(self.handle, data);
     }
 
@@ -18,7 +18,7 @@ class TcpSocket {
         return tcp_recv(self.handle, count);
     }
 
-    fn recv_bytes(self, count: int) -> List<int> {
+    fn recv_bytes(self, count: int) -> list<int> {
         return tcp_recv_bytes(self.handle, count);
     }
 
@@ -47,11 +47,11 @@ class UdpSocket {
         self.handle = handle;
     }
 
-    fn send_to(self, host: str, port: int, data: List<int>) -> int {
+    fn send_to(self, host: str, port: int, data: list<int>) -> int {
         return udp_send_to(self.handle, host, port, data);
     }
 
-    fn recv_from(self, count: int) -> List<int> {
+    fn recv_from(self, count: int) -> list<int> {
         return udp_recv_from(self.handle, count);
     }
 

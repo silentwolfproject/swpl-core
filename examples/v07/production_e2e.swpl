@@ -1,0 +1,190 @@
+# Production end-to-end proof: generics, classes + inheritance dispatch,
+# maps/lists, per-line exception recovery (including an exception raised
+# inside a list literal), recursive data, sorting, and a file round-trip.
+# Every assertion must hold; prints PRODUCTION_E2E_OK at the end.
+import tempfile
+
+class Stack<T> {
+    var items: list<T>;
+    fn __init__(self) {
+        self.items = [];
+    }
+    fn push(self, v: T) {
+        list_append(self.items, v);
+    }
+    fn pop(self) -> T {
+        if len(self.items) == 0 {
+            raise IndexError("pop from empty stack");
+        }
+        return list_pop(self.items);
+    }
+    fn count(self) -> int {
+        return len(self.items);
+    }
+}
+
+class Animal {
+    fn sound(self) -> str {
+        return "...";
+    }
+}
+
+class Dog(Animal) {
+    fn sound(self) -> str {
+        return "woof";
+    }
+}
+
+class Cat(Animal) {
+    fn sound(self) -> str {
+        return "meow";
+    }
+}
+
+class Node {
+    var value: int;
+    var children: list<Node>;
+    fn __init__(self, v: int) {
+        self.value = v;
+        self.children = [];
+    }
+    fn total(self) -> int {
+        var sum: int = self.value;
+        for child in self.children {
+            sum += child.total();
+        }
+        return sum;
+    }
+}
+
+# Exception inside a list literal must unwind cleanly (GC root frames)
+# and leave the catcher able to keep running.
+fn safe_ratio(a: int, b: int) -> int {
+    try {
+        var pair: list<int> = [a, a % b];
+        return pair[0] + pair[1];
+    } except ZeroDivisionError {
+        return -1;
+    }
+}
+
+fn parse_scores(lines: list<str>, invalid: list<int>) -> dict<str, list<int>> {
+    var groups: dict<str, list<int>> = {};
+    for line in lines {
+        try {
+            var parts: list<str> = line.split(":");
+            if len(parts) != 2 {
+                invalid[0] += 1;
+                continue;
+            }
+            var score: int = str_to_int(parts[1]);
+            var name: str = parts[0];
+            if map_contains_str(groups, name) {
+                list_append(groups[name], score);
+            } else {
+                groups[name] = [score];
+            }
+        } except ValueError {
+            invalid[0] += 1;
+        }
+    }
+    return groups;
+}
+
+fn main() {
+    # Generics: typed stacks of two element types.
+    var ints: Stack<int> = Stack<int>();
+    for i in range(1, 6) {
+        ints.push(i);
+    }
+    var popped_sum: int = 0;
+    while ints.count() > 0 {
+        var popped: int = ints.pop();
+        popped_sum += popped;
+    }
+    assert(popped_sum == 15);
+    var words: Stack<str> = Stack<str>();
+    words.push("swpl");
+    words.push("ready");
+    assert(words.pop() == "ready");
+    assert(words.pop() == "swpl");
+
+    # Exception-in-list-literal recovery, then normal work continues.
+    assert(safe_ratio(10, 0) == -1);
+    assert(safe_ratio(10, 3) == 11);
+    assert(safe_ratio(9, 2) == 10);
+
+    # Polymorphic dispatch.
+    var pets: list<Animal> = [Dog(), Cat(), Dog()];
+    var sounds: list<str> = [];
+    for pet in pets {
+        list_append(sounds, pet.sound());
+    }
+    assert(len(sounds) == 3);
+    assert(sounds[0] == "woof");
+    assert(sounds[1] == "meow");
+    assert(sounds[2] == "woof");
+
+    # Recursive tree aggregation.
+    var root: Node = Node(1);
+    var left: Node = Node(2);
+    left.children = [Node(4)];
+    root.children = [left, Node(3)];
+    assert(root.total() == 10);
+
+    # Parse/group with per-line recovery; bad lines are counted, not fatal.
+    var invalid: list<int> = [0];
+    var groups: dict<str, list<int>> = parse_scores(
+        ["ana:10", "bo:7", "ana:20", "badline", "bo:x", "cy:5", "ana:0"],
+        invalid,
+    );
+    assert(invalid[0] == 2);
+    assert(len(groups["ana"]) == 3);
+    assert(groups["ana"][0] == 10);
+    assert(groups["ana"][1] == 20);
+    assert(groups["ana"][2] == 0);
+    assert(len(groups["bo"]) == 1);
+    assert(groups["bo"][0] == 7);
+    assert(len(groups["cy"]) == 1);
+    assert(groups["cy"][0] == 5);
+
+    # Deterministic report over sorted keys.
+    var keys: list<str> = [];
+    for key in groups {
+        list_append(keys, key);
+    }
+    var report: str = "";
+    for key in sorted(keys) {
+        var kname: str = key;
+        var scores: list<int> = groups[kname];
+        var total: int = 0;
+        var lo: int = scores[0];
+        var hi: int = scores[0];
+        for s in scores {
+            total += s;
+            if s < lo {
+                lo = s;
+            }
+            if s > hi {
+                hi = s;
+            }
+        }
+        var line_out: str = kname + " count=" + int_to_str(len(scores));
+        line_out += " sum=" + int_to_str(total);
+        line_out += " min=" + int_to_str(lo);
+        line_out += " max=" + int_to_str(hi) + "\n";
+        report += line_out;
+    }
+    var expected: str = "ana count=3 sum=30 min=0 max=20\n";
+    expected += "bo count=1 sum=7 min=7 max=7\n";
+    expected += "cy count=1 sum=5 min=5 max=5\n";
+    assert(report == expected);
+
+    # File round-trip in a fresh temp directory.
+    var path: str = tempfile.mkdtemp("swpl_e2e") + "/report.txt";
+    assert(write_text(path, report));
+    assert(read_text(path) == expected);
+
+    print(report);
+    print("PRODUCTION_E2E_OK");
+}

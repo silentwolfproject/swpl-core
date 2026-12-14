@@ -1,0 +1,148 @@
+# tuple Python surface: bare/paren tuples, multi-target assignment,
+# swaps, member/index targets, nested groups, starred targets,
+# chained assignment, for-unpack, string/range unpack, and typed
+# tuple annotations. Prints TUPLE_PYTHON_OK on success.
+class Box {
+    var x: int;
+    var y: int;
+
+    fn __init__(self, a: int, b: int) {
+        self.x = a;
+        self.y = b;
+    }
+}
+
+fn get_pair() -> (int, str) {
+    var n = 7;
+    var s = "seven";
+    return n, s;
+}
+
+fn get_pair2() -> (int, str) {
+    return (8, "eight");
+}
+
+fn main() {
+    let nama, status = "juan", "oke";
+    print(nama);
+    print(status);
+
+    var a = 1;
+    var b = 2;
+    a, b = b, a;
+    print(a);
+    print(b);
+
+    var x = 0;
+    var y = 0;
+    (x, y) = (10, 20);
+    print(x);
+    print(y);
+
+    var pair = (7, 8);
+    var p = 0;
+    var q = 0;
+    p, q = pair;
+    print(p + q);
+
+    let whole = 1, 2;
+    print(whole);
+
+    var arr = [0, 0];
+    arr[0], arr[1] = 5, 6;
+    print(arr);
+
+    var first = 0;
+    var rest: list<any> = [];
+    first, *rest = [1, 2, 3, 4];
+    print(first);
+    print(rest);
+
+    var t1 = 0;
+    var t2: list<int> = [];
+    var t3 = 0;
+    t1, *t2, t3 = 1, 2, 3, 4, 5;
+    print(t1);
+    print(t2);
+    print(t3);
+
+    var na = 0;
+    var nb = 0;
+    var nc = 0;
+    (na, (nb, nc)) = (1, (2, 3));
+    print(na + nb + nc);
+
+    var ch1: list<int> = [];
+    var ch2: list<int> = [];
+    ch1 = ch2 = 9, 10;
+    print(ch1);
+    print(ch2);
+
+    for h in enumerate(range(3)) { print(h); }
+    for k, v in enumerate(range(3)) { print(k); print(v); }
+
+    var single = 0;
+    single, = [42];
+    print(single);
+
+    a, b = 100, 200;
+    print(a + b);
+
+    print(get_pair());
+    print(get_pair2());
+
+    var ta, tb: (int, str) = (3, "three");
+    print(ta);
+    print(tb);
+
+    var tc: (int, str) = 4, "four";
+    print(tc);
+
+    var d = get_pair();
+    print(d);
+
+    var e1 = 0;
+    var e2 = "";
+    e1, e2 = get_pair();
+    print(e1);
+    print(e2);
+
+    var s1 = "";
+    var s2 = "";
+    s1, s2 = "xy";
+    print(s1);
+    print(s2);
+
+    var r1 = 0;
+    var r2 = 0;
+    var r3 = 0;
+    r1, r2, r3 = range(3);
+    print(r1 + r2 + r3);
+
+    var head = 0;
+    var tail: list<int> = [];
+    head, *tail = range(4);
+    print(head);
+    print(tail);
+
+    var solo = 0;
+    solo, = (99,);
+    print(solo);
+
+    var bx = Box(1, 2);
+    bx.x, bx.y = bx.y, bx.x;
+    print(bx.x);
+    print(bx.y);
+
+    var m = {"k": 0};
+    var keys = ["k"];
+    m[keys[0]], bx.x = 42, 7;
+    print(m["k"]);
+    print(bx.x);
+
+    var lst = [0, 0, 0];
+    lst[1] += 5;
+    print(lst);
+
+    print("TUPLE_PYTHON_OK");
+}

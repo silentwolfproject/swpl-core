@@ -63,10 +63,10 @@ class ContextVar {
 }
 
 class Context {
-    var _values: Map<str, str>;
+    var _values: dict<str, str>;
 
     fn __init__(self) {
-        var m: Map<str, str> = {};
+        var m: dict<str, str> = {};
         self._values = m;
     }
 

@@ -7,7 +7,7 @@
 #     var db: Connection = sqlite3.connect(":memory:");
 #     db.executescript("CREATE TABLE t(id INTEGER, name TEXT);");
 #     db.execute("INSERT INTO t VALUES(?, ?)", ["42", "swpl"]);
-#     var rows: List<List<str> > = db.query("SELECT id, name FROM t", []);
+#     var rows: list<list<str> > = db.query("SELECT id, name FROM t", []);
 #
 # Honest SWPL adaptations (documented divergence):
 # - Python raises sqlite3.Error; SWPL stdlib APIs report through
@@ -114,7 +114,7 @@ class Connection {
 
     # Run one statement with ? parameters; returns rows changed
     # (sqlite3_changes), or -1 on failure with last_error_msg() set.
-    fn execute(self, sql: str, params: List<str>) -> int {
+    fn execute(self, sql: str, params: list<str>) -> int {
         if !self.opened {
             return -1;
         }
@@ -136,8 +136,8 @@ class Connection {
 
     # Run a query; every column of every row comes back as text
     # (NULL -> ""). Returns [] on failure (see last_error_msg()).
-    fn query(self, sql: str, params: List<str>) -> List<List<str> > {
-        var rows: List<List<str> > = [];
+    fn query(self, sql: str, params: list<str>) -> list<list<str> > {
+        var rows: list<list<str> > = [];
         if !self.opened {
             return rows;
         }
@@ -147,7 +147,7 @@ class Connection {
         }
         var rc: int = sqlite3_step(stmt);
         while rc == _SQLITE_ROW {
-            var row: List<str> = [];
+            var row: list<str> = [];
             var cols: int = sqlite3_column_count(stmt);
             var c: int = 0;
             while c < cols {
@@ -169,7 +169,7 @@ class Connection {
         return rows;
     }
 
-    fn _prepare(self, sql: str, params: List<str>) -> ptr {
+    fn _prepare(self, sql: str, params: list<str>) -> ptr {
         var cell: ptr = ffi_alloc_ptr(ffi_null());
         var rc: int = sqlite3_prepare_v2(self.handle, sql, -1, cell, ffi_null());
         if rc != 0 {

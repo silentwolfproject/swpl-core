@@ -17,6 +17,10 @@ class Dog(Animal) {
     fn speak(self) -> str { return "woof"; }
 }
 
+fn batch2_add1(x: int) -> int {
+    return x + 1;
+}
+
 fn main() -> int {
     # hex/oct/bin
     assert(hex(255) == "0xff")
@@ -33,7 +37,7 @@ fn main() -> int {
     assert(hash("abc") == hash("abc"))
     assert(hash(2.5) == hash(2.5))
     assert(hash(true) == hash(true))
-    var nums: List<int> = [1, 2, 3]
+    var nums: list<int> = [1, 2, 3]
     try {
         var h: int = hash(nums)
         print("hash-list NO ERROR", h)
@@ -56,27 +60,27 @@ fn main() -> int {
     }
 
     # divmod int (floor semantics) + float; zero division raises
-    var dm: List<any> = divmod(17, 5)
+    var dm: list<any> = divmod(17, 5)
     assert(len(dm) == 2)
     assert(int(dm[0]) == 3 and int(dm[1]) == 2)
-    var dm2: List<any> = divmod(-17, 5)
+    var dm2: list<any> = divmod(-17, 5)
     assert(int(dm2[0]) == -4 and int(dm2[1]) == 3)
-    var dmf: List<any> = divmod(17.0, 5.0)
+    var dmf: list<any> = divmod(17.0, 5.0)
     assert(float(dmf[0]) == 3.0 and float(dmf[1]) == 2.0)
     try {
-        var dmz: List<any> = divmod(1, 0)
+        var dmz: list<any> = divmod(1, 0)
         print("divmod0 NO ERROR", len(dmz))
         return 1
     } except Exception {
     }
 
     # all/any over typed lists, empty lists, and strings
-    var bits: List<bool> = [true, true]
+    var bits: list<bool> = [true, true]
     assert(all(bits) and any(bits))
-    var bits2: List<bool> = [true, false]
+    var bits2: list<bool> = [true, false]
     assert(!all(bits2) and any(bits2))
     assert(!all(nums) == false)
-    var empty_b: List<bool> = []
+    var empty_b: list<bool> = []
     assert(all(empty_b))
     assert(!any(empty_b))
     assert(all("ab"))
@@ -87,43 +91,43 @@ fn main() -> int {
     assert(repr(42) == "42")
     assert(repr(true) == "True")
     assert(repr(1.5) == "1.5")
-    var words: List<str> = ["a", "b"]
+    var words: list<str> = ["a", "b"]
     assert(repr(words) == "['a', 'b']")
     assert(repr(nums) == "[1, 2, 3]")
     assert(ascii("é") == "'\\xe9'" or ascii("é") == "'\\u00e9'")
-    var nested: List<List<int> > = [[1, 2], [3]]
+    var nested: list<list<int> > = [[1, 2], [3]]
     assert(repr(nested) == "[[1, 2], [3]]")
-    var en: List<List<any> > = enumerate(nums)
-    assert(repr(en) == "[[0, 1], [1, 2], [2, 3]]")
+    var en: list<list<any> > = enumerate(nums)
+    assert(repr(en) == "[(0, 1), (1, 2), (2, 3)]")
     var ens = enumerate("ab")
-    assert(repr(ens) == "[[0, 'a'], [1, 'b']]")
+    assert(repr(ens) == "[(0, 'a'), (1, 'b')]")
     var zs = zip([1, 2, 3], "ab")
-    assert(repr(zs) == "[[1, 'a'], [2, 'b']]")
-    var m1: Map<str, int> = {}
+    assert(repr(zs) == "[(1, 'a'), (2, 'b')]")
+    var m1: dict<str, int> = {}
     map_set_str(m1, "a", 1)
     assert(repr(m1) == "{'a': 1}")
-    var m2: Map<str, str> = {}
+    var m2: dict<str, str> = {}
     map_set_str(m2, "k", "v")
     assert(repr(m2) == "{'k': 'v'}")
-    var m3: Map<str, float> = {}
+    var m3: dict<str, float> = {}
     map_set_str(m3, "k", 2.5)
     assert(repr(m3) == "{'k': 2.5}")
-    var slit: List<any> = set([1, 1, 2])
+    var slit: list<any> = set([1, 1, 2])
     assert(len(slit) == 2)
     assert(repr(slit) == "[1, 2]")
 
     # bytes / bytearray
-    var b1: List<int> = bytes(3)
+    var b1: list<int> = bytes(3)
     assert(len(b1) == 3 and b1[0] == 0)
-    var b2: List<int> = bytes("AB")
+    var b2: list<int> = bytes("AB")
     assert(len(b2) == 2 and b2[1] == 66)
-    var src: List<int> = [65, 66]
-    var b3: List<int> = bytes(src)
+    var src: list<int> = [65, 66]
+    var b3: list<int> = bytes(src)
     assert(len(b3) == 2 and b3[1] == 66)
-    var b4: List<int> = bytearray("A")
+    var b4: list<int> = bytearray("A")
     assert(len(b4) == 1 and b4[0] == 65)
     try {
-        var bb: List<int> = bytes([999])
+        var bb: list<int> = bytes([999])
         print("bytes999 NO ERROR", len(bb))
         return 1
     } except Exception {
@@ -133,7 +137,7 @@ fn main() -> int {
     assert(len(en) == 3)
     assert(int(en[0][0]) == 0 and int(en[0][1]) == 1)
     assert(int(en[2][0]) == 2 and int(en[2][1]) == 3)
-    var pairs: List<List<any> > = zip(nums, words)
+    var pairs: list<list<any> > = zip(nums, words)
     assert(len(pairs) == 2)
     assert(int(pairs[0][0]) == 1 and str(pairs[0][1]) == "a")
     assert(int(pairs[1][0]) == 2)
@@ -198,25 +202,25 @@ fn main() -> int {
     assert(round(2.5) == 2.0)
 
     # dict() copy / dict() empty; set/frozenset dedup
-    var cp: Map<str, int> = dict(m1)
+    var cp: dict<str, int> = dict(m1)
     assert(len(cp) == 1)
-    var e: Map<str, int> = dict()
+    var e: dict<str, int> = dict()
     assert(len(e) == 0)
     map_set_str(e, "k", 7)
     assert(len(e) == 1)
-    var s1: List<any> = set(nums)
+    var s1: list<any> = set(nums)
     assert(len(s1) == 3)
-    var dup: List<int> = [1, 1, 2, 1]
-    var s2: List<any> = set(dup)
+    var dup: list<int> = [1, 1, 2, 1]
+    var s2: list<any> = set(dup)
     assert(len(s2) == 2)
     assert(int(s2[0]) == 1 and int(s2[1]) == 2)
-    var fs1: List<any> = frozenset(dup)
+    var fs1: list<any> = frozenset(dup)
     assert(len(fs1) == 2)
     var sstr = set("aab")
     assert(len(sstr) == 2)
 
     # iter identity, gc
-    var it: List<int> = iter(nums)
+    var it: list<int> = iter(nums)
     assert(len(it) == 3 and it[1] == 2)
     assert(gc_live_objects() >= 0)
     assert(gc_collect() >= 0)
@@ -232,6 +236,96 @@ fn main() -> int {
     print()
     print(enumerate("ab"))
     print(zip([1, 2, 3], "ab"))
+    # builtin audit: zero-arg conversions, None type name, direct callable
+    assert(bool() == false)
+    assert(bool(None) == false)
+    var el0 = list()
+    assert(len(el0) == 0)
+    var es0 = set()
+    assert(len(es0) == 0)
+    assert(type_of(None) == "NoneType")
+    assert(type(None) == "NoneType")
+    assert(callable(batch2_add1))
+
+    # pow: negative exponent -> float, modular inverse, zero base error
+    assert(pow(2, -1) == 0.5)
+    assert(pow(2, 10) == 1024)
+    assert(type_of(pow(2, -1)) == "float")
+    assert(type_of(pow(2, 3)) == "int")
+    var pm: int = pow(2, -1, 5)
+    assert(pm == 3)
+    var pm2: int = pow(2, -2, 5)
+    assert(pm2 == 4)
+    try {
+        var pz = pow(0, -1)
+        assert(false)
+    } except ZeroDivisionError {
+    }
+    try {
+        var pn = pow(2, -1, 4)
+        assert(false)
+    } except ValueError {
+    }
+
+    # ord: multi-char / empty strings raise TypeError
+    try {
+        var oa: int = ord("AB")
+        assert(false)
+    } except TypeError {
+    }
+    try {
+        var ob: int = ord("")
+        assert(false)
+    } except TypeError {
+    }
+
+    # round: 1-arg returns int (ties to even); 2-arg keeps float for float input
+    assert(round(2.5) == 2)
+    assert(round(3.5) == 4)
+    assert(round(-2.5) == -2)
+    assert(type_of(round(2.5)) == "int")
+    var rf: float = round(123.456, -1)
+    assert(rf == 120.0)
+    var ra: int = round(2.5)
+    assert(ra == 2)
+
+    # format: center alignment matches CPython (extra pad goes right)
+    assert(format("ab", "^5") == " ab  ")
+    assert(format("ab", "^6") == "  ab  ")
+
+    # Range values flow into every collection builtin (direct and via var)
+    var rr = range(3)
+    var rl: list<int> = list(rr)
+    assert(len(rl) == 3 and rl[2] == 2)
+    assert(sum(range(4)) == 6)
+    assert(sum(rr) == 3)
+    assert(min(range(3)) == 0)
+    assert(max(range(3)) == 2)
+    var rset = set(range(3))
+    assert(len(rset) == 3)
+    var rrev: list<int> = list(reversed(range(3)))
+    assert(rrev[0] == 2)
+    var ren = enumerate(range(2))
+    assert(len(ren) == 2 and int(ren[1][1]) == 1)
+    var rz = zip(range(3), "ab")
+    assert(len(rz) == 2)
+    var rsort = sorted(range(3, 0, -1))
+    assert(list(rsort)[0] == 1)
+    assert(any(range(0)) == false)
+    assert(len(range(5)) == 5)
+
+    # zip strict: positional and keyword forms both enforced
+    try {
+        var zs1 = zip([1, 2], [1], true)
+        assert(false)
+    } except ValueError {
+    }
+    try {
+        var zs2 = zip([1, 2], [1], strict=true)
+        assert(false)
+    } except ValueError {
+    }
+
     print(set("aab"))
     print("words=", words)
     print("BATCH2_OK")

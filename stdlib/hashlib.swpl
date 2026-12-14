@@ -1,5 +1,5 @@
 # Hashing, modeled on Python's `hashlib` module and backed by the native
-# C digests (`crypto_hash`). Digests are byte lists (`List<int>`), which
+# C digests (`crypto_hash`). Digests are byte lists (`list<int>`), which
 # is SWPL's `bytes` representation. Supported algorithms (matching
 # Python's guaranteed set minus SHAKE): md5, sha1, sha224, sha256,
 # sha384, sha512, blake2b, sha3_224, sha3_256, sha3_384, sha3_512.
@@ -9,8 +9,8 @@
 # Flat-namespace note: `new` also exists in the `hmac` module; import
 # only one of them with `from`, or use qualified `hashlib.new(...)`.
 
-fn _hashlib_hex(data: List<int>) -> str {
-    var digits: List<str> = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"];
+fn _hashlib_hex(data: list<int>) -> str {
+    var digits: list<str> = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"];
     var out: str = "";
     var i: int = 0;
     while i < len(data) {
@@ -60,8 +60,8 @@ fn _hashlib_block_size(algo: str) -> int {
     return 64;
 }
 
-fn _hashlib_copy_bytes(data: List<int>) -> List<int> {
-    var out: List<int> = [];
+fn _hashlib_copy_bytes(data: list<int>) -> list<int> {
+    var out: list<int> = [];
     var i: int = 0;
     while i < len(data) {
         list_append(out, data[i]);
@@ -72,14 +72,14 @@ fn _hashlib_copy_bytes(data: List<int>) -> List<int> {
 
 class Hash {
     var algo_name: str;
-    var buffer: List<int>;
+    var buffer: list<int>;
 
-    fn __init__(self, algo_name: str, data: List<int>) {
+    fn __init__(self, algo_name: str, data: list<int>) {
         self.algo_name = algo_name;
         self.buffer = _hashlib_copy_bytes(data);
         # Validate the algorithm eagerly so bad names raise ValueError
         # at construction time, like Python.
-        let probe: List<int> = crypto_hash(algo_name, []);
+        let probe: list<int> = crypto_hash(algo_name, []);
         self.buffer = _hashlib_copy_bytes(data);
         if len(probe) == 0 {
             raise ValueError("unsupported hash algorithm");
@@ -90,7 +90,7 @@ class Hash {
         return self.algo_name;
     }
 
-    fn update(self, data: List<int>) {
+    fn update(self, data: list<int>) {
         var i: int = 0;
         while i < len(data) {
             list_append(self.buffer, data[i]);
@@ -98,7 +98,7 @@ class Hash {
         }
     }
 
-    fn digest(self) -> List<int> {
+    fn digest(self) -> list<int> {
         return crypto_hash(self.algo_name, self.buffer);
     }
 
@@ -119,15 +119,15 @@ class Hash {
     }
 }
 
-fn algorithms_available() -> List<str> {
+fn algorithms_available() -> list<str> {
     return ["blake2b", "md5", "sha1", "sha224", "sha256", "sha384", "sha512", "sha3_224", "sha3_256", "sha3_384", "sha3_512"];
 }
 
-fn algorithms_guaranteed() -> List<str> {
+fn algorithms_guaranteed() -> list<str> {
     return ["blake2b", "md5", "sha1", "sha224", "sha256", "sha384", "sha512", "sha3_224", "sha3_256", "sha3_384", "sha3_512"];
 }
 
-fn new(name: str, data: List<int>) -> Hash {
+fn new(name: str, data: list<int>) -> Hash {
     return Hash(name, data);
 }
 
@@ -135,54 +135,54 @@ fn new_empty(name: str) -> Hash {
     return Hash(name, []);
 }
 
-fn sha256(data: List<int>) -> Hash {
+fn sha256(data: list<int>) -> Hash {
     return Hash("sha256", data);
 }
 
-fn sha224(data: List<int>) -> Hash {
+fn sha224(data: list<int>) -> Hash {
     return Hash("sha224", data);
 }
 
-fn sha512(data: List<int>) -> Hash {
+fn sha512(data: list<int>) -> Hash {
     return Hash("sha512", data);
 }
 
-fn sha384(data: List<int>) -> Hash {
+fn sha384(data: list<int>) -> Hash {
     return Hash("sha384", data);
 }
 
-fn sha1(data: List<int>) -> Hash {
+fn sha1(data: list<int>) -> Hash {
     return Hash("sha1", data);
 }
 
-fn md5(data: List<int>) -> Hash {
+fn md5(data: list<int>) -> Hash {
     return Hash("md5", data);
 }
 
-fn blake2b(data: List<int>) -> Hash {
+fn blake2b(data: list<int>) -> Hash {
     return Hash("blake2b", data);
 }
 
-fn sha3_224(data: List<int>) -> Hash {
+fn sha3_224(data: list<int>) -> Hash {
     return Hash("sha3_224", data);
 }
 
-fn sha3_256(data: List<int>) -> Hash {
+fn sha3_256(data: list<int>) -> Hash {
     return Hash("sha3_256", data);
 }
 
-fn sha3_384(data: List<int>) -> Hash {
+fn sha3_384(data: list<int>) -> Hash {
     return Hash("sha3_384", data);
 }
 
-fn sha3_512(data: List<int>) -> Hash {
+fn sha3_512(data: list<int>) -> Hash {
     return Hash("sha3_512", data);
 }
 
 # PBKDF2-HMAC (RFC 2898), exactly Python's
 # `hashlib.pbkdf2_hmac(hash_name, password, salt, iterations, dklen)`,
 # implemented over the native HMAC builtin. dklen must be >= 1.
-fn pbkdf2_hmac(algo: str, password: List<int>, salt: List<int>, iterations: int, dklen: int) -> List<int> {
+fn pbkdf2_hmac(algo: str, password: list<int>, salt: list<int>, iterations: int, dklen: int) -> list<int> {
     if iterations < 1 {
         raise ValueError("iterations must be >= 1");
     }
@@ -190,16 +190,16 @@ fn pbkdf2_hmac(algo: str, password: List<int>, salt: List<int>, iterations: int,
         raise ValueError("dklen must be >= 1");
     }
     var hlen: int = len(crypto_hash(algo, []));
-    var result: List<int> = [];
+    var result: list<int> = [];
     var block_index: int = 1;
     while len(result) < dklen {
-        var msg: List<int> = _hashlib_copy_bytes(salt);
+        var msg: list<int> = _hashlib_copy_bytes(salt);
         list_append(msg, (block_index // 16777216) % 256);
         list_append(msg, (block_index // 65536) % 256);
         list_append(msg, (block_index // 256) % 256);
         list_append(msg, block_index % 256);
-        var u: List<int> = crypto_hmac(algo, password, msg);
-        var t: List<int> = _hashlib_copy_bytes(u);
+        var u: list<int> = crypto_hmac(algo, password, msg);
+        var t: list<int> = _hashlib_copy_bytes(u);
         var i: int = 1;
         while i < iterations {
             u = crypto_hmac(algo, password, u);
@@ -217,7 +217,7 @@ fn pbkdf2_hmac(algo: str, password: List<int>, salt: List<int>, iterations: int,
         }
         block_index += 1;
     }
-    var out: List<int> = [];
+    var out: list<int> = [];
     var n: int = 0;
     while n < dklen {
         list_append(out, result[n]);
@@ -229,6 +229,6 @@ fn pbkdf2_hmac(algo: str, password: List<int>, salt: List<int>, iterations: int,
 # SWPL-adapted equivalent of Python 3.11's `hashlib.file_digest`:
 # digest the bytes of the file at `path` (read as UTF-8 text, like the
 # rest of the SWPL io surface, then encoded to its byte list).
-fn digest_file(path: str, algo: str) -> List<int> {
+fn digest_file(path: str, algo: str) -> list<int> {
     return crypto_hash(algo, str_to_bytes(read_text(path)));
 }

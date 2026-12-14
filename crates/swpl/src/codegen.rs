@@ -8708,15 +8708,23 @@ impl FnCompiler<'_, '_> {
                         for i in 0..3 {
                             let is_none_literal = matches!(
                                 &args.get(i + 1).map(|a| &a.kind),
-                                Some(crate::typed_hir::TypedExprKind::Literal(crate::ast::Literal::None))
+                                Some(crate::typed_hir::TypedExprKind::Literal(
+                                    crate::ast::Literal::None
+                                ))
                             );
                             if is_none_literal {
                                 // Omitted: value 0, flag bit clear.
-                            } else if matches!(kinds.get(i + 1), Some(ValueKind::Int | ValueKind::Bool)) {
+                            } else if matches!(
+                                kinds.get(i + 1),
+                                Some(ValueKind::Int | ValueKind::Bool)
+                            ) {
                                 bounds[i] = values[i + 1];
                                 let bit = self.b.ins().iconst(types::I64, 1 << i);
                                 flags = self.b.ins().bor(flags, bit);
-                            } else if matches!(kinds.get(i + 1), Some(ValueKind::Any | ValueKind::Unknown)) {
+                            } else if matches!(
+                                kinds.get(i + 1),
+                                Some(ValueKind::Any | ValueKind::Unknown)
+                            ) {
                                 let c = self
                                     .b
                                     .ins()

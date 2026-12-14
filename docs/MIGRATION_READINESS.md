@@ -98,7 +98,7 @@ serialization-heavy Python programs cannot migrate at all today.
 Ready: lambda + fn-expressions + nested fn (creation-time snapshot
 capture — see `docs/LANGUAGE_SPEC.md` "Closures and capture" for the
 honest divergence), **list comprehensions, slices, walrus `:=`, and
-`*args` — all four PASS check+run** (correcting stale TODO §0 text),
+`*args` — all four PASS check+run** (correcting stale note §0 text),
 generics (incl. direct calls with `any` args), bound-method values
 (core forms), dynamic-`any` member/call forms.
 

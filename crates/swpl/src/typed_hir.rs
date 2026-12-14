@@ -4130,11 +4130,11 @@ fn expand_call_args(
         other => other.clone(),
     });
     let push_kw_entry = |segments: &mut Vec<TypedExpr>,
-                             key: TypedExpr,
-                             val: TypedExpr,
-                             val_ty: &Type,
-                             seg_ty: &Type,
-                             bad: &mut bool| {
+                         key: TypedExpr,
+                         val: TypedExpr,
+                         val_ty: &Type,
+                         seg_ty: &Type,
+                         bad: &mut bool| {
         if loose_score(val_ty, &val.ty, bases) < 0 {
             *bad = true;
         }

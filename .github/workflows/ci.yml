@@ -235,9 +235,13 @@ jobs:
           mkdir -p release
           for dir in artifacts/*/; do
             target=$(basename "$dir")
-            cp "$dir/swpl" "release/swpl-${target}"
+            # Create tarball with binary and stdlib
+            mkdir -p "release/${target}"
+            cp "$dir/swpl" "release/${target}/swpl"
+            cp -r stdlib "release/${target}/stdlib"
+            (cd release && tar -czf "swpl-${target}.tar.gz" "${target}")
             # Create SHA256 sums
-            sha256sum "release/swpl-${target}" >> release/SHA256SUMS-${target}.txt
+            sha256sum "release/swpl-${target}.tar.gz" >> release/SHA256SUMS-${target}.txt
           done
           # Create release notes
           cat > release/RELEASE_NOTES.md << 'EOF'
@@ -259,7 +263,7 @@ jobs:
         uses: softprops/action-gh-release@v1
         with:
           files: |
-            release/swpl-*
+            release/swpl-*.tar.gz
             release/SHA256SUMS-*.txt
             release/RELEASE_NOTES.md
           draft: false

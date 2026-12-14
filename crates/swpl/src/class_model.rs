@@ -495,6 +495,7 @@ impl ClassModel {
         }
         false
     }
+    #[allow(dead_code)]
     pub fn resolve_method(&self, class: &str, method: &str) -> Option<(String, usize)> {
         let info = self.classes.get(class)?;
         let slot = *info.methods.get(method)?;

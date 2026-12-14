@@ -3027,8 +3027,7 @@ fn build_native_with_hir(
         c.push_str(&format!(
             "extern int64_t swpl_fn_{}({});\n",
             mangle(&f.name),
-            std::iter::repeat("int64_t")
-                .take(f.params.len())
+            std::iter::repeat_n("int64_t", f.params.len())
                 .collect::<Vec<_>>()
                 .join(",")
         ));
@@ -4696,7 +4695,7 @@ fn typed_expr_has_direct_scalar_lowering(
                 || name == "list_append" && args.len() == 2 && matches!(args[0].ty, crate::typed_hir::Type::List(_)) && typed_direct_type(&args[1].ty)
                 || name == "list_pop" && args.len() == 1 && matches!(args[0].ty, crate::typed_hir::Type::List(_))
                 || matches!(name.as_str(), "list_pop_at" | "list_insert" | "list_remove" | "list_index" | "list_count" | "list_extend") && matches!(args[0].ty, crate::typed_hir::Type::List(_))
-                || matches!(name.as_str(), "list_clear" | "list_copy" | "list_sort" | "list_reverse_inplace") && args.len() >= 1 && matches!(args[0].ty, crate::typed_hir::Type::List(_))
+                || matches!(name.as_str(), "list_clear" | "list_copy" | "list_sort" | "list_reverse_inplace") && !args.is_empty() && matches!(args[0].ty, crate::typed_hir::Type::List(_))
                 || name == "range" && (args.len() == 2 || args.len() == 3) && args.iter().all(|arg| matches!(arg.ty, crate::typed_hir::Type::Int))
                 || matches!(name.as_str(), "map_set" | "map_set_str") && args.len() == 3 && matches!(args[0].ty, crate::typed_hir::Type::Map(_, _)) && typed_direct_type(&args[2].ty)
                 || matches!(name.as_str(), "map_contains" | "map_contains_str" | "map_remove" | "map_remove_str") && args.len() == 2 && matches!(args[0].ty, crate::typed_hir::Type::Map(_, _))
@@ -5236,6 +5235,7 @@ fn rewrite_direct_specialized_calls(
     stmts(body, specializations);
 }
 
+#[allow(dead_code)]
 struct FnCompiler<'a, 'b> {
     b: &'a mut FunctionBuilder<'b>,
     locals: HashMap<String, (cranelift_codegen::ir::StackSlot, ValueKind)>,
@@ -5291,6 +5291,7 @@ struct TypedFinallyScope {
     body: Vec<crate::typed_hir::TypedStmt>,
     exception_target: Option<cranelift_codegen::ir::Block>,
 }
+#[allow(dead_code)]
 impl FnCompiler<'_, '_> {
     fn typed_float_compare(
         &mut self,
@@ -5793,6 +5794,7 @@ impl FnCompiler<'_, '_> {
     /// converting collection elements recursively so every nested slot
     /// holds a tagged value (never a raw concrete payload). Scalars go
     /// through the plain tag box.
+    #[allow(clippy::only_used_in_recursion)]
     fn box_any_deep(
         &mut self,
         value: cranelift_codegen::ir::Value,
@@ -8697,24 +8699,24 @@ impl FnCompiler<'_, '_> {
                         // (None) into the flags word, unpack dynamic
                         // bounds, then dispatch natively on receiver kind.
                         let (roots, frame) = self.push_temporary_roots(4);
-                        for i in 0..4 {
-                            self.store_temporary_root(roots, i, values[i]);
+                        for (i, val) in values.iter().enumerate().take(4) {
+                            self.store_temporary_root(roots, i, *val);
                         }
                         let zero = self.b.ins().iconst(types::I64, 0);
                         let mut flags = zero;
                         let mut bounds = [zero; 3];
                         for i in 0..3 {
                             let is_none_literal = matches!(
-                                &args[i + 1].kind,
-                                crate::typed_hir::TypedExprKind::Literal(crate::ast::Literal::None)
+                                &args.get(i + 1).map(|a| &a.kind),
+                                Some(crate::typed_hir::TypedExprKind::Literal(crate::ast::Literal::None))
                             );
                             if is_none_literal {
                                 // Omitted: value 0, flag bit clear.
-                            } else if matches!(kinds[i + 1], ValueKind::Int | ValueKind::Bool) {
+                            } else if matches!(kinds.get(i + 1), Some(ValueKind::Int | ValueKind::Bool)) {
                                 bounds[i] = values[i + 1];
                                 let bit = self.b.ins().iconst(types::I64, 1 << i);
                                 flags = self.b.ins().bor(flags, bit);
-                            } else if matches!(kinds[i + 1], ValueKind::Any | ValueKind::Unknown) {
+                            } else if matches!(kinds.get(i + 1), Some(ValueKind::Any | ValueKind::Unknown)) {
                                 let c = self
                                     .b
                                     .ins()
@@ -11726,10 +11728,8 @@ impl FnCompiler<'_, '_> {
                     self.exception_target = else_exception;
                     let else_terminated = self.compile_typed_stmts(else_body)?;
                     self.exception_target = outer;
-                    if !else_terminated {
-                        if !self.emit_typed_finally_since(finally_depth)? {
-                            self.b.ins().jump(merge, &[]);
-                        }
+                    if !else_terminated && !self.emit_typed_finally_since(finally_depth)? {
+                        self.b.ins().jump(merge, &[]);
                     }
                     if !finally_body.is_empty() {
                         let else_exception = else_exception.ok_or_else(|| {
@@ -11808,10 +11808,8 @@ impl FnCompiler<'_, '_> {
                                 self.locals.remove(name);
                             }
                         }
-                        if !handler_terminated {
-                            if !self.emit_typed_finally_since(finally_depth)? {
-                                self.b.ins().jump(merge, &[]);
-                            }
+                        if !handler_terminated && !self.emit_typed_finally_since(finally_depth)? {
+                            self.b.ins().jump(merge, &[]);
                         }
 
                         self.b.seal_block(handler_block);
@@ -11913,6 +11911,7 @@ impl FnCompiler<'_, '_> {
             self.b.ins().fcvt_from_sint(types::F64, v)
         }
     }
+    #[allow(clippy::wrong_self_convention)]
     fn from_f64(&mut self, v: cranelift_codegen::ir::Value) -> cranelift_codegen::ir::Value {
         self.b.ins().bitcast(types::I64, MemFlags::new(), v)
     }
@@ -13313,7 +13312,7 @@ impl FnCompiler<'_, '_> {
                             return Err(format!("{name} expects two arguments"));
                         } else {
                             (
-                                if kinds.iter().any(|k| *k == ValueKind::Float) {
+                                if kinds.contains(&ValueKind::Float) {
                                     format!("{name}_f64")
                                 } else {
                                     name.clone()

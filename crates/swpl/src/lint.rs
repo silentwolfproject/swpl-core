@@ -6,20 +6,11 @@ use crate::{
 };
 use std::collections::{HashMap, HashSet};
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct LintConfig {
     pub deny_warnings: bool,
     pub allow: HashSet<String>,
     pub deny: HashSet<String>,
-}
-impl Default for LintConfig {
-    fn default() -> Self {
-        Self {
-            deny_warnings: false,
-            allow: HashSet::new(),
-            deny: HashSet::new(),
-        }
-    }
 }
 
 fn expr(e: &Expr, used: &mut HashSet<String>) {

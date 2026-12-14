@@ -97,12 +97,15 @@ impl Ty {
             Ty::Unknown => "unknown".into(),
         }
     }
+    #[allow(dead_code)]
     fn accepts(&self, other: &Ty) -> bool {
         accepts_with_bases(self, other, &HashMap::new())
     }
+    #[allow(dead_code)]
     fn merge(&self, other: &Ty) -> Option<Ty> {
         self.merge_with_bases(other, &HashMap::new())
     }
+    #[allow(dead_code)]
     fn merge_with_bases(&self, other: &Ty, bases: &HashMap<String, String>) -> Option<Ty> {
         match (self, other) {
             (Ty::Unknown, ty) | (ty, Ty::Unknown) => Some(ty.clone()),
@@ -1257,7 +1260,7 @@ impl Checker {
     /// Built-ins are folded into flags by the parser; user decorators are
     /// checked for basic validity (name exists, arity matches) but applied
     /// during typed HIR lowering where we have access to function values.
-    fn validate_decorators(&mut self, decorators: &[crate::ast::Decorator], owner: &str) {
+    fn validate_decorators(&mut self, decorators: &[crate::ast::Decorator], _owner: &str) {
         for d in decorators {
             // Built-in decorators are already folded into flags by the parser
             // and don't appear in this list. But we still validate they exist.

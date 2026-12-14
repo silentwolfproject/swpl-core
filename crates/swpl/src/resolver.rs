@@ -167,10 +167,12 @@ impl ModuleResolver {
             .any(|root| canonical.starts_with(root) || path.starts_with(root))
     }
 
+    #[allow(dead_code)]
     pub fn roots(&self) -> &[PathBuf] {
         &self.roots
     }
 
+    #[allow(dead_code)]
     pub fn resolve(&self, import: &ImportDecl) -> Result<PathBuf, Diagnostic> {
         if import.level > 0 {
             return Err(Diagnostic::error(format!(
@@ -372,6 +374,7 @@ impl ModuleResolver {
         Ok(base)
     }
 
+    #[allow(dead_code)]
     pub fn resolve_for(
         &self,
         import: &ImportDecl,

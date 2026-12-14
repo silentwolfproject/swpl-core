@@ -2,27 +2,33 @@
 // Objects are traced only through registered pointer fields; arbitrary bytes are never scanned.
 use std::collections::HashSet;
 
+#[allow(dead_code)]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct SwplHandle(pub u64);
+#[allow(dead_code)]
 #[repr(C)]
 pub struct SwplAbiValue {
     pub tag: u32,
     pub flags: u32,
     pub payload: u64,
 }
+#[allow(dead_code)]
 pub type SwplNativeFn = unsafe extern "C" fn(*const SwplAbiValue, u64) -> SwplAbiValue;
 
+#[allow(dead_code)]
 #[derive(Clone, Debug)]
 pub struct TraceDescriptor {
     pub pointer_offsets: Vec<usize>,
 }
+#[allow(dead_code)]
 #[derive(Clone, Debug)]
 struct Object {
     bytes: Vec<u8>,
     descriptor: usize,
     marked: bool,
 }
+#[allow(dead_code)]
 #[derive(Default)]
 pub struct Heap {
     objects: Vec<Option<Object>>,
@@ -31,6 +37,7 @@ pub struct Heap {
     allocated: usize,
     threshold: usize,
 }
+#[allow(dead_code)]
 impl Heap {
     pub fn new() -> Self {
         Self {
@@ -176,6 +183,7 @@ impl Heap {
         self.threshold = (self.allocated.saturating_mul(2)).max(1024 * 1024);
         reclaimed
     }
+    #[allow(dead_code)]
     pub fn should_collect(&self) -> bool {
         self.allocated >= self.threshold
     }

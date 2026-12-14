@@ -151,6 +151,7 @@ pub fn coroutine_inner(ty: &Type) -> Type {
         other => other.clone(),
     }
 }
+#[allow(dead_code)]
 #[derive(Clone, Debug)]
 pub struct TypedClass {
     pub name: String,
@@ -585,7 +586,7 @@ pub fn lower(module: &Module) -> TypedModule {
     /// Lower a list of AST decorators to typed decorators.
     fn lower_decorators(
         decorators: &[crate::ast::Decorator],
-        scope: &HashMap<String, Type>,
+        _scope: &HashMap<String, Type>,
         ctx: &LowerCtx,
         u: &mut Unifier,
     ) -> Result<Vec<TypedDecorator>, String> {
@@ -1088,7 +1089,7 @@ pub fn lower(module: &Module) -> TypedModule {
             .map(|g| (g.name.clone(), g.ty.clone()))
             .collect();
         let mut default_diags: Vec<String> = Vec::new();
-        let mut infer_one = |f: &mut TypedFunction, ctx: &LowerCtx, diags: &mut Vec<String>| {
+        let infer_one = |f: &mut TypedFunction, ctx: &LowerCtx, diags: &mut Vec<String>| {
             for i in 0..f.default_exprs.len() {
                 let Some(expr) = f.default_exprs[i].clone() else {
                     continue;
@@ -1120,7 +1121,7 @@ pub fn lower(module: &Module) -> TypedModule {
     }
     ctx = build_ctx(&out);
     // Lower decorators for all functions and classes now that we have the full context
-    let mut deco_u = Unifier::with_bases(&class_bases);
+    let _deco_u = Unifier::with_bases(&class_bases);
     let mut deco_env = out
         .globals
         .iter()
@@ -4128,7 +4129,7 @@ fn expand_call_args(
         Type::Map(_, v) => (**v).clone(),
         other => other.clone(),
     });
-    let mut push_kw_entry = |segments: &mut Vec<TypedExpr>,
+    let push_kw_entry = |segments: &mut Vec<TypedExpr>,
                              key: TypedExpr,
                              val: TypedExpr,
                              val_ty: &Type,
@@ -4628,7 +4629,7 @@ fn build_comparison_expr(
     if let Some(cn) = concrete_class_name(ctx, &u.resolve(&left.ty)) {
         if let Some(d) = dunder_for_binary(op) {
             if class_defines_method(ctx, &cn, d) {
-                let call = synthetic_method_call(
+                let _call = synthetic_method_call(
                     &Expr::Name("__temp_left__".to_string()), // placeholder
                     d,
                     vec![Expr::Name("__temp_right__".to_string())],
@@ -4884,6 +4885,7 @@ fn static_member_rewrite(member: TypedExpr, ctx: &LowerCtx) -> TypedExpr {
     member
 }
 
+#[allow(unused_assignments)]
 fn infer_expr(
     e: &Expr,
     env: &mut HashMap<String, Type>,
@@ -5904,6 +5906,7 @@ fn infer_expr(
                         ));
                     }
                 }
+                #[allow(unused_assignments)]
                 if !resolved {
                     let mut all_args: Vec<TypedExpr> = pos.clone();
                     all_args.extend(kw.iter().map(|(_, v)| v.clone()));
@@ -5934,10 +5937,10 @@ fn infer_expr(
                 let recv_ty_opt: Option<Type> = recv_typed.as_ref().map(|r| r.ty.clone());
                 if !resolved {
                     if let (Some(recv), Some(rty)) = (&recv_typed, &recv_ty_opt) {
-                        let rty_resolved = u.resolve(rty);
-                        if matches!(rty_resolved, Type::Str | Type::List(_) | Type::Map(_, _)) {
+                        let rtyresolved = u.resolve(rty);
+                        if matches!(rtyresolved, Type::Str | Type::List(_) | Type::Map(_, _)) {
                             if let Some((builtin, marg)) =
-                                primitive_method_rewrite(name, recv, &rty_resolved, &pos, &kw)?
+                                primitive_method_rewrite(name, recv, &rtyresolved, &pos, &kw)?
                             {
                                 result_ty =
                                     infer_builtin_call(&builtin, &marg, u)?.unwrap_or(Type::Any);
@@ -6817,6 +6820,7 @@ fn infer_stmts(
     Ok(out)
 }
 
+#[allow(dead_code)]
 #[derive(Clone, Debug)]
 pub struct GenericInstance {
     pub function: String,
@@ -8122,12 +8126,15 @@ impl SpecializationWorklist {
     pub fn pop(&mut self) -> Option<SpecializedFunction> {
         self.pending.pop_front()
     }
+    #[allow(dead_code)]
     pub fn contains(&self, key: &SpecializationKey) -> bool {
         self.seen.contains(key)
     }
+    #[allow(dead_code)]
     pub fn len(&self) -> usize {
         self.pending.len()
     }
+    #[allow(dead_code)]
     pub fn is_empty(&self) -> bool {
         self.pending.is_empty()
     }

@@ -68,16 +68,16 @@ fn parse_pm_options(args: &[String]) -> PmOptions {
         } else if let Some(v) = take_value("--venv", &mut i) {
             opts.target = Some(pm::venv_site_packages(&v));
         } else if arg == "-t" || arg == "--target" || arg.starts_with("--target=") {
-            let v = if arg.starts_with("--target=") {
-                Some(std::path::PathBuf::from(&arg["--target=".len()..]))
+            let v = if let Some(stripped) = arg.strip_prefix("--target=") {
+                Some(std::path::PathBuf::from(stripped))
             } else {
                 i += 1;
                 args.get(i).map(std::path::PathBuf::from)
             };
             opts.target = v;
         } else if arg == "-r" || arg == "--requirement" || arg.starts_with("--requirement=") {
-            let v = if arg.starts_with("--requirement=") {
-                Some(std::path::PathBuf::from(&arg["--requirement=".len()..]))
+            let v = if let Some(stripped) = arg.strip_prefix("--requirement=") {
+                Some(std::path::PathBuf::from(stripped))
             } else {
                 i += 1;
                 args.get(i).map(std::path::PathBuf::from)
@@ -486,12 +486,12 @@ fn main() {
                                 }
                             };
                     }
-                    let mut lint_config = lint::LintConfig::default();
-                    lint_config.deny_warnings = env::var("SWPL_DENY_WARNINGS")
+                    let deny_warnings = env::var("SWPL_DENY_WARNINGS")
                         .map(|v| v == "1" || v == "true")
                         .unwrap_or(false);
+                    let mut allow = Vec::new();
                     if let Ok(codes) = env::var("SWPL_LINT_ALLOW") {
-                        lint_config.allow.extend(
+                        allow.extend(
                             codes
                                 .split(',')
                                 .map(str::trim)
@@ -499,8 +499,9 @@ fn main() {
                                 .map(str::to_string),
                         );
                     }
+                    let mut deny = Vec::new();
                     if let Ok(codes) = env::var("SWPL_LINT_DENY") {
-                        lint_config.deny.extend(
+                        deny.extend(
                             codes
                                 .split(',')
                                 .map(str::trim)
@@ -508,6 +509,11 @@ fn main() {
                                 .map(str::to_string),
                         );
                     }
+                    let lint_config = lint::LintConfig {
+                        deny_warnings,
+                        allow: allow.into_iter().collect(),
+                        deny: deny.into_iter().collect(),
+                    };
                     let mut lint_diagnostics = lint::analyze(&module, &lint_config);
                     if !lint_diagnostics.is_empty() {
                         let files = root_sources(path);

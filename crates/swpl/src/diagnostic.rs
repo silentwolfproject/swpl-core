@@ -19,6 +19,7 @@
 
 use std::fmt;
 
+#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Severity {
     Error,
@@ -75,10 +76,12 @@ impl Diagnostic {
         }
     }
 
+    #[allow(dead_code)]
     pub fn warning(message: impl Into<String>) -> Self {
         Self::warning_at(message, 0, 0)
     }
 
+    #[allow(dead_code)]
     pub fn warning_at(message: impl Into<String>, line: usize, column: usize) -> Self {
         Self {
             message: message.into(),
@@ -305,7 +308,7 @@ impl Diagnostic {
 
         let label = |word: &str| -> String {
             if color {
-                format!("\x1b[1;32m{} {}:\x1b[0m", "=".repeat(1), word)
+                format!("\x1b[1;32m{} {}:\x1b[0m", "=", word)
             } else {
                 format!("= {}:", word)
             }
@@ -355,6 +358,7 @@ pub fn print_diagnostics(diagnostics: &[Diagnostic]) {
     print_diagnostics_colored(diagnostics, color_enabled());
 }
 
+#[allow(clippy::type_complexity)]
 pub fn print_diagnostics_colored(diagnostics: &[Diagnostic], color: bool) {
     const MAX_SHOWN: usize = 12;
     let mut seen: Vec<(String, Option<String>, usize, usize, Option<String>)> = Vec::new();
@@ -679,6 +683,7 @@ fn mask_non_code(source: &str) -> Vec<u8> {
 /// HIR): occurrences after a `.` (member access) and before `(` (call site)
 /// are preferred, declarations (`fn name`, `class name`) are deprioritized.
 /// Diagnostics that already have a line only gain file/snippet text.
+#[allow(clippy::type_complexity)]
 pub fn locate_in_sources(diag: &mut Diagnostic, files: &[(String, String)]) {
     if files.is_empty() || diag.source_line.is_some() {
         return;

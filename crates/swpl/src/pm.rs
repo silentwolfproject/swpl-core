@@ -23,6 +23,7 @@ use std::{
 };
 
 pub const SITE_PACKAGES_SEGMENTS: &[&str] = &["share", "swpl", "site-packages"];
+#[allow(dead_code)]
 pub const VENV_SITE_PACKAGES_SEGMENTS: &[&str] = &["lib", "swpl", "site-packages"];
 
 #[cfg(windows)]
@@ -546,6 +547,7 @@ pub fn validate_manifest(manifest: &Manifest) -> Result<(), String> {
 /// Top-level importable items of a source tree: every `*.swpl` file plus
 /// every directory containing `__init__.swpl` or `mod.swpl`. When the
 /// manifest lists `packages`, exactly those names are used.
+#[allow(clippy::if_same_then_else)]
 pub fn discover_packages(src: &Path, manifest: &Manifest) -> Vec<PathBuf> {
     let mut items = Vec::new();
     let push = |p: PathBuf, items: &mut Vec<PathBuf>| {

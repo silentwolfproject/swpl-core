@@ -64,6 +64,7 @@ enum AssignTarget {
     Starred(Box<AssignTarget>),
 }
 
+#[allow(clippy::result_large_err)]
 impl Parser {
     pub fn new(tokens: Vec<Token>) -> Self {
         Self {
@@ -456,7 +457,7 @@ impl Parser {
         match token.kind {
             K::Str(s) => Ok(s),
             _ => Err(Diagnostic::at(
-                &format!("expected string literal for {what}"),
+                format!("expected string literal for {what}"),
                 token.line,
                 token.column,
             )),
@@ -2310,7 +2311,7 @@ impl Parser {
     /// Loop-else helper: rewrite this loop's own `break`s to set the
     /// "broke" flag first. Nested loops keep their own breaks; try/if/
     /// block bodies are descended into.
-    fn rewrite_loop_breaks(stmts: &mut Vec<Stmt>, flag: &str) {
+    fn rewrite_loop_breaks(stmts: &mut [Stmt], flag: &str) {
         for stmt in stmts.iter_mut() {
             match stmt {
                 Stmt::Break => {
@@ -2374,6 +2375,7 @@ impl Parser {
         ])
     }
 
+    #[allow(clippy::match_like_matches_macro)]
     fn starts_expression_at(&self, idx: usize) -> bool {
         match self.tokens.get(idx).map(|t| &t.kind) {
             Some(
@@ -2742,6 +2744,7 @@ impl Parser {
     }
 
     /// Index of the bracket matching the opener at `i` (token scan).
+    #[allow(clippy::needless_range_loop)]
     fn scan_matching_at(&self, i: usize) -> Option<usize> {
         let (open, close) = match &self.tokens.get(i)?.kind {
             K::LParen => (K::LParen, K::RParen),
@@ -3308,7 +3311,7 @@ impl Parser {
             && self
                 .tokens
                 .get(self.pos + 1)
-                .is_some_and(|t| self.starts_expression_at(self.pos + 1))
+                .is_some_and(|_t| self.starts_expression_at(self.pos + 1))
         {
             return self.parse_match_stmt();
         }
@@ -3990,6 +3993,8 @@ impl Parser {
             _ => return None,
         })
     }
+    #[allow(clippy::redundant_locals)]
+    #[allow(clippy::collapsible_match)]
     fn expression(&mut self, min: u8) -> Result<Expr, Diagnostic> {
         let mut left = self.prefix()?;
         loop {
@@ -4196,7 +4201,7 @@ impl Parser {
                 // desugaring to `and` at parse time.
                 let mut operands = vec![left.clone()];
                 let mut ops = vec![];
-                let mut current_left = left;
+                let mut _current_left = left;
                 let mut current_op = op.into();
                 let mut current_right = rhs;
 
@@ -4221,7 +4226,7 @@ impl Parser {
                         ));
                     }
                     let operand = self.expression(9)?;
-                    current_left = current_right;
+                    _current_left = current_right;
                     current_op = op2.into();
                     current_right = operand;
                 }

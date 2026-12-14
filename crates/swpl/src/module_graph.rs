@@ -21,6 +21,7 @@ fn function_signature_key(f: &Function) -> String {
     )
 }
 
+#[allow(dead_code)]
 #[derive(Clone, Debug)]
 pub struct Export {
     pub name: String,
@@ -392,6 +393,7 @@ impl ModuleGraph {
         self.order.push(canonical);
         Ok(exports)
     }
+    #[allow(dead_code)]
     pub fn modules(&self) -> impl Iterator<Item = &LoadedModule> {
         self.loaded.values()
     }
@@ -840,9 +842,9 @@ impl ModuleGraph {
                                             ))]
                                         })?;
                                     match origin_loaded.ast.items.iter().find(|it| match it {
-                                        Item::Function(f) => &f.name == &origin_name,
-                                        Item::Class(c) => &c.name == &origin_name,
-                                        Item::Statement(Stmt::Var(v)) => &v.name == &origin_name,
+                                        Item::Function(f) => f.name == origin_name,
+                                        Item::Class(c) => c.name == origin_name,
+                                        Item::Statement(Stmt::Var(v)) => v.name == origin_name,
                                         _ => false,
                                     }) {
                                         Some(Item::Function(target)) => {
@@ -1315,9 +1317,9 @@ fn find_export_origin(
     let module = loaded.get(&canonical)?;
     for item in &module.ast.items {
         let direct = match item {
-            Item::Function(f) => &f.name == name,
-            Item::Class(c) => &c.name == name,
-            Item::Statement(Stmt::Var(v)) => &v.name == name,
+            Item::Function(f) => f.name == name,
+            Item::Class(c) => c.name == name,
+            Item::Statement(Stmt::Var(v)) => v.name == name,
             _ => false,
         };
         if direct {

@@ -20,7 +20,7 @@
 #   SWPL_NO_MODIFY_RC   set to skip adding PREFIX/bin to shell startup files
 set -eu
 
-VERSION="${SWPL_VERSION:-0.2.0}"
+VERSION="${SWPL_VERSION:-0.2.1}"
 BASE="${SWPL_RELEASE_BASE:-https://github.com/silentwolfproject/swpl-core/releases}"
 BASE="${BASE%/}"
 case "$VERSION" in

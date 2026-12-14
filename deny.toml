@@ -1,0 +1,76 @@
+# Cargo deny configuration
+# https://github.com/EmbarkStudios/cargo-deny
+
+[licenses]
+# Allow common open-source licenses used by dependencies
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "Zlib",
+    "Unlicense",
+    "BSD-3-Clause",
+    "BSD-2-Clause",
+    "ISC",
+    "CC0-1.0",
+    "MPL-2.0",
+    "MIT OR Apache-2.0",
+    "Apache-2.0 OR MIT",
+]
+
+# Deny specific licenses if needed
+# deny = ["GPL-3.0-only"]
+
+# Allow licenses by crate if the license field is ambiguous
+allow-by-crate = {
+    "allocator-api2" = "MIT OR Apache-2.0",
+    "anyhow" = "MIT OR Apache-2.0",
+    "arbitrary" = "MIT OR Apache-2.0",
+    "bumpalo" = "MIT OR Apache-2.0",
+    "cfg-if" = "MIT OR Apache-2.0",
+    "cranelift-bforest" = "Apache-2.0 WITH LLVM-exception",
+    "cranelift-bitset" = "Apache-2.0 WITH LLVM-exception",
+    "cranelift-codegen" = "Apache-2.0 WITH LLVM-exception",
+    "cranelift-codegen-meta" = "Apache-2.0 WITH LLVM-exception",
+    "cranelift-codegen-shared" = "Apache-2.0 WITH LLVM-exception",
+    "cranelift-control" = "Apache-2.0 WITH LLVM-exception",
+    "cranelift-entity" = "Apache-2.0 WITH LLVM-exception",
+    "cranelift-frontend" = "Apache-2.0 WITH LLVM-exception",
+    "cranelift-isle" = "Apache-2.0 WITH LLVM-exception",
+    "cranelift-module" = "Apache-2.0 WITH LLVM-exception",
+    "cranelift-native" = "Apache-2.0 WITH LLVM-exception",
+    "cranelift-object" = "Apache-2.0 WITH LLVM-exception",
+    "crc32fast" = "MIT OR Apache-2.0",
+    "equivalent" = "Apache-2.0 OR MIT",
+    "foldhash" = "Zlib",
+    "gimli" = "MIT OR Apache-2.0",
+    "hashbrown" = "MIT OR Apache-2.0",
+    "indexmap" = "Apache-2.0 OR MIT",
+    "libc" = "MIT OR Apache-2.0",
+    "log" = "MIT OR Apache-2.0",
+    "memchr" = "Unlicense OR MIT",
+    "object" = "Apache-2.0 OR MIT",
+    "regalloc2" = "Apache-2.0 WITH LLVM-exception",
+    "rustc-hash" = "Apache-2.0 OR MIT",
+    "smallvec" = "MIT OR Apache-2.0",
+    "target-lexicon" = "Apache-2.0 WITH LLVM-exception",
+}
+
+[licenses.overrides]
+# Override license for specific crates if metadata is incorrect
+# "crate-name" = "correct-license"
+
+[bans]
+# Deny specific crates or versions if needed
+# deny = [
+#     { name = "bad-crate", version = "=1.0.0" },
+# ]
+
+[sources]
+# Allow crates from crates.io and git
+allow-unknown-registries = false
+
+[advisories]
+# Check for security vulnerabilities
+# db = "https://github.com/rustsec/advisory-db.git"
+# db-path = "advisory-db"

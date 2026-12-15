@@ -184,9 +184,96 @@ jobs:
           name: android-aarch64
           path: dist/*
 
+  build-linux-aarch64:
+    needs: version-check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ARM64 cross toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-gnu
+      - name: Cross-build (release)
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+        run: cargo build --workspace --release --target aarch64-unknown-linux-gnu
+      - name: Package tarball + .deb
+        shell: bash
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [ "$GITHUB_REF_TYPE" != "tag" ]; then VERSION=$(sed -n 's/^version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' Cargo.toml | head -1); fi
+          STAGE="swpl-${VERSION}-linux-aarch64"
+          mkdir -p "$STAGE/bin" "$STAGE/share/swpl" dist
+          cp target/aarch64-unknown-linux-gnu/release/swpl "$STAGE/bin/swpl"
+          cp -r stdlib "$STAGE/share/swpl/stdlib"
+          bash packaging/linux/build-deb.sh "$STAGE/bin/swpl" "$VERSION" arm64 "dist/swpl-${VERSION}-linux-arm64.deb"
+          tar -czf "dist/${STAGE}.tar.gz" -C "$STAGE" bin share
+          (cd dist && sha256sum "${STAGE}.tar.gz" swpl-${VERSION}-linux-arm64.deb > SHA256SUMS-linux-aarch64.txt)
+          cat dist/SHA256SUMS-linux-aarch64.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-aarch64
+          path: dist/*
+
+  build-macos-x86_64:
+    needs: version-check
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin
+      - name: Cross-build for Intel Macs (release)
+        run: cargo build --workspace --release --target x86_64-apple-darwin
+      - name: Package tarball + .dmg
+        shell: bash
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [ "$GITHUB_REF_TYPE" != "tag" ]; then VERSION=$(sed -n 's/^version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' Cargo.toml | head -1); fi
+          STAGE="swpl-${VERSION}-macos-x86_64"
+          mkdir -p "$STAGE/bin" "$STAGE/share/swpl" dist
+          cp target/x86_64-apple-darwin/release/swpl "$STAGE/bin/swpl"
+          cp -r stdlib "$STAGE/share/swpl/stdlib"
+          tar -czf "dist/${STAGE}.tar.gz" -C "$STAGE" bin share
+          bash packaging/macos/build-dmg.sh "$STAGE" "SWPL ${VERSION}" "dist/swpl-${VERSION}-macos-x86_64.dmg"
+          (cd dist && shasum -a 256 "${STAGE}.tar.gz" swpl-${VERSION}-macos-x86_64.dmg > SHA256SUMS-macos-x86_64.txt)
+          cat dist/SHA256SUMS-macos-x86_64.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-x86_64
+          path: dist/*
+
+  build-windows-aarch64:
+    needs: version-check
+    runs-on: windows-11-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build (release, ARM64 native)
+        run: cargo build --workspace --release
+      - name: Package zip
+        shell: pwsh
+        run: |
+          $version = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME.TrimStart('v') } else { (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value }
+          $stage = "swpl-$version-windows-aarch64"
+          New-Item -ItemType Directory -Force -Path @("$stage\bin", "$stage\share\swpl", "dist") | Out-Null
+          Copy-Item target\release\swpl.exe "$stage\bin\swpl.exe"
+          Copy-Item -Recurse stdlib "$stage\share\swpl\stdlib"
+          Compress-Archive -Path @("$stage\bin", "$stage\share") -DestinationPath "dist\$stage.zip"
+          $h = (Get-FileHash "dist\$stage.zip" -Algorithm SHA256).Hash.ToLower()
+          "$h  $stage.zip" | Set-Content "dist\SHA256SUMS-windows-aarch64.txt"
+          Get-Content "dist\SHA256SUMS-windows-aarch64.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-aarch64
+          path: dist/*
+
   release:
     if: github.ref_type == 'tag'
-    needs: [build-linux, build-macos, build-windows, build-android]
+    needs: [build-linux, build-linux-aarch64, build-macos, build-macos-x86_64, build-windows, build-windows-aarch64, build-android]
     runs-on: ubuntu-latest
     permissions:
       contents: write

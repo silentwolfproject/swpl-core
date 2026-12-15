@@ -8,32 +8,29 @@ Until 1.0, minor releases may contain breaking changes to the language and
 standard-library surface; patch releases contain fixes and compatible
 additions.
 
-## [0.2.0] - 2026-12-15
+## [Unreleased]
 
-### Added
-- **Canonical lowercase collection types**: `list<T>`, `dict<K,V>`, `set<T>`, `tuple<...>` now canonical; legacy `List`/`Map`/`Set`/`Tuple` still accepted as aliases. Bracket generics (`list[int]`, `dict[str, int]`, `list[dict[str, int]]`) fully supported in type positions. Exports from `collections` module updated.
-- **`datetime` stdlib module** with CPython-compliant `tzinfo`, `timezone`, `time`, `datetime` classes. Pinned by `stdlib_datetime_probe.swpl`.
-- **py2swpl.py converter enhancements**: async/await, decorators, property setters, nested functions, *args/**kwargs, f-strings, yield, chained comparisons, exception handling, generic classes, type hints (Callable, Awaitable, Union, Optional). 10/12 complex patterns verified.
-- **GitHub Actions CI/CD pipeline** (`.github/workflows/ci.yml`) with matrix tests.
-- **Dockerfile** for containerized builds.
-- **INTEROP.md** cross-language communication guide (Python, C, Rust, JS, Go, Java, C#, Swift).
+No unreleased changes yet. Cut the next release from this heading.
 
-### Changed
-- **All 122 stdlib modules** migrated to canonical lowercase types (`list<int>`, `dict<str, int>`, etc.).
-- **All 96 v07 examples** updated to latest syntax (bracket generics, canonical types).
-- **Runtime**: Added `pthread.h` include for `-Werror` compliance.
-- **Chained comparisons** now use `ChainCompare` AST node with once-evaluation semantics.
+## [0.2.8] - 2026-12-15
+
+Consolidated release: the former `[Unreleased]` notes below (foundation,
+stdlib parity, Termux installer) are recorded here as shipped. Several
+items first appeared in interim 0.2.x patches (0.2.1-0.2.7); 0.2.8 is
+the first release verified with a fully green GitHub Actions run and
+with every current-status document synchronized to this single version
+(`scripts/check-version-consistency.sh`).
 
 ### Fixed
-- Stack overflow in `and`/`or` spine flattening and iterative else-if parsing.
-- py2swpl.py: await in comprehensions, async generators, async context managers, property setters, decorator arguments.
-- Import filtering for Python-only modules (typing, asyncio, tkinter, etc.).
 
-### Removed
-- Third-party library probes (requests, flask, selenium) - moved to separate repos.
-- Ambiguous/broken examples in v07 folder.
+- **CI green-up:** clippy `-D warnings` clean, `cargo test --doc` step
+  removed (binary-only crate has no library target), duplicate release
+  job removed from `ci.yml` (`release.yml` is authoritative), Android
+  CI builds use the NDK clang linker instead of unpinned
+  `cargo install cross --git`, and `deny.toml` rewritten to a valid
+  cargo-deny schema (licenses/bans/advisories all pass).
 
-## [Unreleased]
+
 
 ### Added
 
@@ -56,7 +53,7 @@ additions.
   and Python's option forms (`casefold`, `map01`, `foldspaces`,
   `wrapcol`, `pad`, `adobe`); prior public signatures unchanged.
   Pinned byte-for-byte against CPython by
-  `examples/v07/stdlib_base64_probe.swpl`, wired into
+  `examples/stdlib_base64_probe.swpl`, wired into
   `scripts/smoke.sh`, `scripts/check-all.sh`, and matrix Level 12.
 - **Canonical Python collection type spellings:** `list`/`dict` are accepted
   beside legacy `List`/`Map` in bare and generic positions, bracket generics
@@ -64,13 +61,13 @@ additions.
   `list[dict[str, int]]`, `class Box[T]`, `fn identity[T]`), and the
   lowercase names can be imported from `collections` as type aliases
   (`from collections import list as L`, `from collections import dict as D`).
-  Pinned by `examples/v07/python_type_alias_probe.swpl`, wired into
+  Pinned by `examples/python_type_alias_probe.swpl`, wired into
   `scripts/check-all.sh` (check + build + run-binary).
 - **`datetime` tzinfo/time class surface:** `tzinfo` base methods raise
   `NotImplementedError` like CPython when installed on `time`/`datetime`,
   `timezone.fromutc` enforces the same-tzinfo rule, and `time`/`datetime`
   repr/offset/dst/tzname behavior is pinned by
-  `examples/v07/stdlib_datetime_probe.swpl`.
+  `examples/stdlib_datetime_probe.swpl`.
 - **Small-to-large foundation matrix completed (TODO section B)**
   (`scripts/test-small-to-large.sh` Levels 5–12): lexer forms and
   rejects (hex/underscore/overflow literals, `//` comments, line:col
@@ -95,10 +92,10 @@ additions.
   `optparse` (`OptionParser` → `Map<str, str>`), `cmd` (`Cmd` registry +
   scripted `cmdloop(lines)` transcript), and `socket` (`socket` class over
   the `net` intrinsics, IPv4 stream/datagram only). Pinned by
-  `examples/v07/stdlib_batch6_probe.swpl` (`STDLIB_BATCH6_OK`, run and
+  `examples/stdlib_batch6_probe.swpl` (`STDLIB_BATCH6_OK`, run and
   built binary).
 - **Batch-7 stdlib exact-name additions** (conservative surface only;
-  pinned by `examples/v07/stdlib_batch7_probe.swpl`, `STDLIB_BATCH7_OK`,
+  pinned by `examples/stdlib_batch7_probe.swpl`, `STDLIB_BATCH7_OK`,
   wired into `scripts/check-all.sh`, and added to the parity REQUIRED
   map): `abc.abstractmethod`; `cmath.inf/nan/infj/nanj` (flat
   `List<float>` pairs — documented form) plus sign fixes for
@@ -167,7 +164,7 @@ additions.
   rewriting to a specialization symbol, so `any` arguments were unboxed
   as objects (tag 6) instead of `any`; the concrete specialization
   signature is now substituted for both plain and generic-method calls.
-  Pinned by `examples/v07/closures.swpl` and `closure_call_regression_tests`.
+  Pinned by `examples/closures.swpl` and `closure_call_regression_tests`.
 - **Windows interactive spawned processes implemented.**
   `os_spawn_argv` plus `os_process_read_line`/`write`/`wait`/`kill` now
   use `CreateProcess` with inheritable stdin/stdout pipes (stderr
@@ -183,7 +180,7 @@ additions.
   invisible inside, inner mutation invisible outside, siblings do not
   share, loop closures bind early); captured objects alias both ways.
   `docs/LANGUAGE_SPEC.md` ("Closures and capture") and
-  `examples/v07/closures.swpl` pin the actual behavior; full Python
+  `examples/closures.swpl` pin the actual behavior; full Python
   cell semantics remain an open item, not a claim.
 - **Termux (`install.sh`): `swpl` installed as a plain PATH command.**
   The v0.1.0 installer always targeted `~/.local/bin`, which is not on
@@ -208,7 +205,7 @@ additions.
     `[a, a % b]` with `b == 0` inside `try`. All temp frames (including
     `for`-iterator frames, deduplicated) are now popped in unwind order on
     both handler and return paths; regression-pinned in
-    `examples/v07/gc_root_regressions.swpl` and matrix `hir_*` cases.
+    `examples/gc_root_regressions.swpl` and matrix `hir_*` cases.
   - *Exception ordering:* a pending exception raised inside a call/binary/
     index/member/await/list/map subexpression now unwinds before the outer
     expression consumes its placeholder value, so side effects of the outer
@@ -266,9 +263,9 @@ additions.
     generic methods declared on generic classes, which previously
     passed `check` with 0 discovered instances and failed at
     run/build with "class 'Box' has no method 'echo'";
-    `examples/v07/generic_library_e2e.swpl` pins the library-style
+    `examples/generic_library_e2e.swpl` pins the library-style
     combination end-to-end (check/run/build agree).
-- **Complex-program proof:** `examples/v07/production_e2e.swpl` exercises
+- **Complex-program proof:** `examples/production_e2e.swpl` exercises
   generic classes, polymorphic dispatch, recursive data, per-line exception
   recovery (including an exception raised inside a list literal), sorting/
   grouping, and a file round-trip; verified via `check`, `run`, and
@@ -333,7 +330,7 @@ additions.
   type in the storage layout but kept `any` in the declared-field
   snapshot used for member reads, so reading the field in a comparison
   crashed with "expected a tagged dynamic value"
-  (`examples/v07/typed_field_init.swpl`; matrix 31i). The declared
+  (`examples/typed_field_init.swpl`; matrix 31i). The declared
   snapshot is now refreshed after initializer inference. The
   diagnostic span heuristic likewise prefers the compound-write site
   for augmented-assignment errors instead of an earlier read.
@@ -386,6 +383,31 @@ additions.
   SECURITY, ROADMAP, LANGUAGE_SPEC, `install.sh`, Windows installer)
   agrees with the single version source of truth in `Cargo.toml`.
 
+## [0.2.0] - 2026-12-15
+
+### Added
+- **Canonical lowercase collection types**: `list<T>`, `dict<K,V>`, `set<T>`, `tuple<...>` now canonical; legacy `List`/`Map`/`Set`/`Tuple` still accepted as aliases. Bracket generics (`list[int]`, `dict[str, int]`, `list[dict[str, int]]`) fully supported in type positions. Exports from `collections` module updated.
+- **`datetime` stdlib module** with CPython-compliant `tzinfo`, `timezone`, `time`, `datetime` classes. Pinned by `stdlib_datetime_probe.swpl`.
+- **py2swpl.py converter enhancements**: async/await, decorators, property setters, nested functions, *args/**kwargs, f-strings, yield, chained comparisons, exception handling, generic classes, type hints (Callable, Awaitable, Union, Optional). 10/12 complex patterns verified.
+- **GitHub Actions CI/CD pipeline** (`.github/workflows/ci.yml`) with matrix tests.
+- **Dockerfile** for containerized builds.
+- **INTEROP.md** cross-language communication guide (Python, C, Rust, JS, Go, Java, C#, Swift).
+
+### Changed
+- **All 122 stdlib modules** migrated to canonical lowercase types (`list<int>`, `dict<str, int>`, etc.).
+- **All 96 foundation examples** updated to latest syntax (bracket generics, canonical types).
+- **Runtime**: Added `pthread.h` include for `-Werror` compliance.
+- **Chained comparisons** now use `ChainCompare` AST node with once-evaluation semantics.
+
+### Fixed
+- Stack overflow in `and`/`or` spine flattening and iterative else-if parsing.
+- py2swpl.py: await in comprehensions, async generators, async context managers, property setters, decorator arguments.
+- Import filtering for Python-only modules (typing, asyncio, tkinter, etc.).
+
+### Removed
+- Third-party library probes (requests, flask, selenium) - moved to separate repos.
+- Ambiguous/broken examples in the examples folder.
+
 ## [0.1.0] - 2026-12-12
 
 First public release of SWPL core.
@@ -433,3 +455,7 @@ First public release of SWPL core.
   [docs/ROADMAP.md](docs/ROADMAP.md).
 
 [0.1.0]: https://github.com/silentwolfproject/swpl-core/releases/tag/v0.1.0
+
+[Unreleased]: https://github.com/silentwolfproject/swpl-core/compare/v0.2.8...HEAD
+[0.2.8]: https://github.com/silentwolfproject/swpl-core/releases/tag/v0.2.8
+[0.2.0]: https://github.com/silentwolfproject/swpl-core/releases/tag/v0.2.0

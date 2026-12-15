@@ -62,7 +62,7 @@ cluster handling or the full Unicode behavior of Python's string library.
 The source `io` module provides `open(path, mode)` returning a `TextFile` wrapper with explicit
 read/write/seek/flush/close methods. It is currently text-only, explicit-close oriented, byte-counted
 for sized reads, and not a full Python file-object or context-manager implementation.
-The source `net` module wraps blocking TCP and UDP sockets, byte-list payloads (`List<int>` values
+The source `net` module wraps blocking TCP and UDP sockets, byte-list payloads (`list<int>` values
 0..255), per-socket I/O timeouts, connect timeouts, and explicit close. TCP sends may be partial;
 UDP receive records the last peer address for replies. The source `http` module implements a
 minimal HTTP/1.1 GET/POST primitive over TCP or verified OpenSSL-backed TLS and returns the raw

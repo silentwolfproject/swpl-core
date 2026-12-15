@@ -39,7 +39,7 @@
 #   (OverflowError for the f-overflow that CPython raises as such).
 #
 # Verified byte-identical against CPython 3.x `struct` over the probe
-# corpus in examples/v07/stdlib_struct_probe.swpl.
+# corpus in examples/stdlib_struct_probe.swpl.
 
 # --- shared helpers ---------------------------------------------------
 

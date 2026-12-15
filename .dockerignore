@@ -1,0 +1,14 @@
+.git
+target
+logs
+venv
+gmon.out
+PATCH_VALIDATION.log
+struct_list.py
+swpl_io_smoke.tmp
+TODO.local.md
+docs/development-history
+libraries/*
+!libraries/README.md
+examples/v07/build
+examples/build

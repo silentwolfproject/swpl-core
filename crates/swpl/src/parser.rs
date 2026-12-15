@@ -4489,17 +4489,15 @@ impl Parser {
                     }
                 }
                 '[' => depth_bracket += 1,
-                ']' => {
-                    if depth_bracket > 0 {
-                        depth_bracket -= 1;
-                    }
+                ']' if depth_bracket > 0 => {
+                    depth_bracket -= 1;
                 }
+                ']' => {}
                 '{' => depth_brace += 1,
-                '}' => {
-                    if depth_brace > 0 {
-                        depth_brace -= 1;
-                    }
+                '}' if depth_brace > 0 => {
+                    depth_brace -= 1;
                 }
+                '}' => {}
                 _ => {}
             }
             if depth_paren == 0 && depth_bracket == 0 && depth_brace == 0 {

@@ -16,10 +16,11 @@
 #   packaging/windows/swpl.iss   default AppVersion
 #
 # Historical files are intentionally out of scope: released CHANGELOG
-# sections and the pre-public notes (docs/RELEASE_NOTES_v0_*.md,
-# docs/FOUNDATION_AUDIT_v0_5_6.md, docs/development-history/,
-# scripts/check-dev*.sh) keep their original labels and carry (or, for
-# the scripts, gain) a note that they predate public SemVer numbering.
+# sections keep their original labels. Pre-public development notes are
+# not shipped at all -- they live only in the maintainer's local archive
+# (docs/development-history/, scripts/dev-history/, both gitignored) --
+# so no historical document in the public tree carries a retired
+# internal version label.
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT" || exit 2
@@ -56,7 +57,18 @@ require docs/ROADMAP.md "from \`v$VERSION\`"
 require docs/LANGUAGE_SPEC.md "implementation status: v$VERSION"
 require install.sh "SWPL_VERSION:-$VERSION"
 require packaging/windows/swpl.iss "#define AppVersion \"$VERSION\""
-forbid docs/LANGUAGE_SPEC.md 'v0\.[2-9]|0\.7\.0-dev'
+# LANGUAGE_SPEC must name the current version and no other vX.Y.Z label.
+# (The previous static pattern 'v0\.[2-9]' could never pass on the 0.2.x
+# line: it forbade the current version itself.)
+forbid docs/LANGUAGE_SPEC.md '0\.7\.0-dev'
+if [ -f docs/LANGUAGE_SPEC.md ]; then
+  for label in $(grep -Eo 'v[0-9]+\.[0-9]+\.[0-9]+' docs/LANGUAGE_SPEC.md | sort -u); do
+    if [ "$label" != "v$VERSION" ]; then
+      echo "VERSION DRIFT: docs/LANGUAGE_SPEC.md contains stale label '$label' (expected v$VERSION)"
+      FAILURES=$((FAILURES + 1))
+    fi
+  done
+fi
 
 if [ "$FAILURES" -ne 0 ]; then
   echo "check-version-consistency: $FAILURES drift(s) against version $VERSION (Cargo.toml)"

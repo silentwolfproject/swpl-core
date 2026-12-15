@@ -20,7 +20,7 @@
 #   does not clamp.
 #
 # Verified against CPython 3.x colorsys over the probe corpus in
-# examples/v07/stdlib_colorsys_probe.swpl within 1e-9.
+# examples/stdlib_colorsys_probe.swpl within 1e-9.
 
 var ONE_THIRD: float = 0.3333333333333333;
 var ONE_SIXTH: float = 0.16666666666666666;

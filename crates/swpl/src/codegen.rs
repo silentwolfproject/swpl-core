@@ -15133,7 +15133,7 @@ mod direct_scalar_lowering_tests {
 
     #[test]
     fn admits_typed_try_except_else_finally_without_ast_fallback() {
-        let source = include_str!("../../../examples/v07/typed_hir_try.swpl");
+        let source = include_str!("../../../examples/typed_hir_try.swpl");
         let tokens = crate::lexer::Lexer::new(source).tokenize().unwrap();
         let module = crate::parser::Parser::new(tokens).parse_module().unwrap();
         let typed = crate::typed_hir::lower(&module);
@@ -15159,8 +15159,8 @@ mod direct_scalar_lowering_tests {
     #[test]
     fn admits_typed_ternary_and_with_without_ast_fallback() {
         for source in [
-            include_str!("../../../examples/v07/ternary.swpl"),
-            include_str!("../../../examples/v07/with_context_manager.swpl"),
+            include_str!("../../../examples/ternary.swpl"),
+            include_str!("../../../examples/with_context_manager.swpl"),
         ] {
             let tokens = crate::lexer::Lexer::new(source).tokenize().unwrap();
             let module = crate::parser::Parser::new(tokens).parse_module().unwrap();
@@ -15342,12 +15342,13 @@ mod direct_scalar_lowering_tests {
                 .collect();
             functions.extend(typed.classes.iter().map(|class| class.name.clone()));
             functions.extend(typed.classes.iter().flat_map(|class| {
-                class.methods.iter().filter_map(|method| {
-                    method
-                        .generic_params
-                        .is_empty()
-                        .then(|| format!("__swpl_{}_{}", mangle(&class.name), mangle(&method.name)))
-                })
+                class
+                    .methods
+                    .iter()
+                    .filter(|method| method.generic_params.is_empty())
+                    .map(|method| {
+                        format!("__swpl_{}_{}", mangle(&class.name), mangle(&method.name))
+                    })
             }));
             let specializations =
                 crate::typed_hir::discover_native_specializations(&typed).unwrap_or_default();
@@ -15552,7 +15553,7 @@ mod direct_scalar_lowering_tests {
     #[test]
     fn admits_typed_dynamic_any_roots() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../examples/v07/gc_dynamic_any.swpl");
+            .join("../../examples/gc_dynamic_any.swpl");
         let source = std::fs::read_to_string(path).unwrap();
         let tokens = crate::lexer::Lexer::new(&source).tokenize().unwrap();
         let module = crate::parser::Parser::new(tokens).parse_module().unwrap();
@@ -15596,7 +15597,7 @@ mod direct_scalar_lowering_tests {
     #[test]
     fn admits_direct_hir_for_specialized_list_pop_calls() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../examples/v07/typed_hir_direct.swpl");
+            .join("../../examples/typed_hir_direct.swpl");
         let source = std::fs::read_to_string(path).unwrap();
         let tokens = crate::lexer::Lexer::new(&source).tokenize().unwrap();
         let module = crate::parser::Parser::new(tokens).parse_module().unwrap();
@@ -15636,7 +15637,7 @@ mod direct_scalar_lowering_tests {
     #[test]
     fn admits_typed_hir_for_inferred_class_field_initializers() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../examples/v07/typed_field_init.swpl");
+            .join("../../examples/typed_field_init.swpl");
         let source = std::fs::read_to_string(path).unwrap();
         let tokens = crate::lexer::Lexer::new(&source).tokenize().unwrap();
         let module = crate::parser::Parser::new(tokens).parse_module().unwrap();

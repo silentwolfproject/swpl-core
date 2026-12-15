@@ -14,13 +14,13 @@
 #   SWPL_PREFIX         install prefix (default: ~/.local; on Termux the
 #                       $PREFIX environment prefix, whose bin/ is already
 #                       on PATH like any other system toolchain)
-#   SWPL_VERSION        release version to fetch (default: 0.1.0)
+#   SWPL_VERSION        release version to fetch (default: 0.2.8)
 #   SWPL_RELEASE_BASE   base URL of the release assets
 #                       (default: https://github.com/silentwolfproject/swpl-core/releases)
 #   SWPL_NO_MODIFY_RC   set to skip adding PREFIX/bin to shell startup files
 set -eu
 
-VERSION="${SWPL_VERSION:-0.2.1}"
+VERSION="${SWPL_VERSION:-0.2.8}"
 BASE="${SWPL_RELEASE_BASE:-https://github.com/silentwolfproject/swpl-core/releases}"
 BASE="${BASE%/}"
 case "$VERSION" in
@@ -83,9 +83,11 @@ esac
 TARGET="${OS}-${ARCH}"
 ASSET="swpl-${VERSION}-${TARGET}.tar.gz"
 URL="${BASE}/download/v${VERSION}/${ASSET}"
-# Prebuilt archives are published only for these targets (release.yml matrix).
+# Prebuilt archives are published only for these targets (release.yml).
+# Together with install.ps1 (windows-x86_64, windows-aarch64) every
+# mainstream OS/arch pair has a finished binary: no local build needed.
 case "$TARGET" in
-  linux-x86_64|macos-aarch64|android-aarch64) PREBUILT=yes ;;
+  linux-x86_64|linux-aarch64|macos-x86_64|macos-aarch64|android-aarch64) PREBUILT=yes ;;
   *) PREBUILT=no ;;
 esac
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regression for the canonical user snippet (examples/v07/
+# Regression for the canonical user snippet (examples/
 # requests_bs4_snippet.swpl): comma import + Session `with` +
 # BeautifulSoup(text) against a LOCAL fixture server, with byte-exact
 # PNG/PDF downloads through Response.content / file_write_bytes.
@@ -41,7 +41,7 @@ for _ in $(seq 1 50); do
   sleep 0.1
 done
 
-EXAMPLE=examples/v07/requests_bs4_snippet.swpl
+EXAMPLE=examples/requests_bs4_snippet.swpl
 
 "$BIN" check "$EXAMPLE" >/dev/null
 echo "snippet: check OK"
@@ -57,7 +57,7 @@ mv snippet_out.pdf snippet_run.pdf
 echo "snippet: run OK (byte-identical PNG/PDF)"
 
 "$BIN" build "$EXAMPLE" >/dev/null
-BUILD_OUT="$(./examples/v07/build/requests_bs4_snippet 2>/dev/null)"
+BUILD_OUT="$(./examples/build/requests_bs4_snippet 2>/dev/null)"
 printf '%s\n' "$BUILD_OUT" | grep -q 'title=Snippet Title'
 printf '%s\n' "$BUILD_OUT" | grep -q 'SNIPPET_OK'
 cmp snippet_out.png "$WWW/img.png"

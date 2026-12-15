@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Keep-alive connection-reuse proof for examples/v07/http_keepalive_probe.swpl:
+# Keep-alive connection-reuse proof for examples/http_keepalive_probe.swpl:
 # a server (port 18993) that keeps one HTTP/1.1 connection open for
 # sequential requests and counts accepted connections. The client must
 # serve all 3 GETs over exactly 1 TCP connection (TOTAL_CONNECTIONS=1);

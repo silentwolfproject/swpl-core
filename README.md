@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <strong>Version 0.1.0</strong> (first public release) ·
+  <strong>Version 0.2.8</strong> ·
   <a href="LICENSE">MIT License</a> — free for anyone to use, including commercially ·
   <a href="https://github.com/silentwolfproject/swpl-core">github.com/silentwolfproject/swpl-core</a>
 </p>
@@ -31,7 +31,7 @@ aims to make Python-shaped code fast and deployable as a single executable.
 
 **Contents:** [Why SWPL](#why-swpl) · [Installation](#installation) ·
 [Language overview](#language-overview) · [Standard library](#standard-library) ·
-[Companion libraries](#companion-libraries-separate-repositories) ·
+[Third-party packages](#third-party-packages-separate-repositories) ·
 [Performance](#performance) · [Project layout](#project-layout) ·
 [Verification](#verification) · [Versioning and roadmap](#versioning-and-roadmap) ·
 [Contributing and security](#contributing-and-security) · [License](#license)
@@ -40,12 +40,12 @@ aims to make Python-shaped code fast and deployable as a single executable.
 from re import findall
 
 fn main() {
-    var numbers: List<str> = findall("\\d+", "a1 b22 c333");
+    var numbers: list<str> = findall("\\d+", "a1 b22 c333");
     print(numbers);          // ['1', '22', '333']
     print(sum_ints(numbers)); // helper below
 }
 
-fn sum_ints(values: List<str>) -> int {
+fn sum_ints(values: list<str>) -> int {
     var total: int = 0;
     for value in values {
         total += str_to_int(value);
@@ -97,8 +97,11 @@ Download the artifact for your platform from
 | Platform | Installer / archive |
 |---|---|
 | Windows (x86_64) | `swpl-<version>-windows-x86_64-setup.exe` (Inno Setup installer; adds `bin` to PATH), or the portable `.zip` |
+| Windows (ARM64) | portable `.zip` (or the one-line `install.ps1` below) |
 | Linux (x86_64) | `.deb` package, or the `.tar.gz` archive |
+| Linux (ARM64) | ARM64 `.deb` package, or the `.tar.gz` archive |
 | macOS (Apple Silicon) | `.dmg` disk image, or the `.tar.gz` archive |
+| macOS (Intel) | `.dmg` disk image, or the `.tar.gz` archive |
 | Android (aarch64, Termux) | `.tar.gz` archive — see [packaging/android/TERMUX_INSTALL.md](packaging/android/TERMUX_INSTALL.md) |
 
 Every archive contains `bin/swpl` and `share/swpl/stdlib/`.
@@ -108,14 +111,18 @@ than implied: Linux x86_64 and macOS (Apple Silicon) run native SWPL
 program smoke tests plus the strict C runtime ABI test in hosted CI;
 Windows builds and tests the compiler in CI (MinGW) with release
 installers; Android/Termux cross-builds in CI and was verified by
-running and building programs on a physical Termux device. The full
-per-target matrix is in
+running and building programs on a physical Termux device. The Linux
+ARM64, macOS Intel, and Windows ARM64 artifacts are built by release
+CI (cross-build / native ARM runner) and every installer verifies the
+SHA256 checksum and runs `swpl version` on the installed binary
+before reporting success, but they do not yet run the full native
+smoke suite. The full per-target matrix is in
 [docs/ROADMAP.md](docs/ROADMAP.md#platform-support-policy).
 
 One-line install (Linux, macOS, Termux/Android):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/silentwolfproject/swpl-core/v0.1.0/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/silentwolfproject/swpl-core/v0.2.8/install.sh | bash
 ```
 
 The installer puts `swpl` on your PATH permanently, like Python: on
@@ -125,7 +132,16 @@ to your shell startup files (`~/.bashrc`/`~/.profile`,
 `~/.zshrc`/`~/.zprofile`, or the fish config). Set `SWPL_NO_MODIFY_RC=1`
 to skip the startup-file edit, or `SWPL_PREFIX` to choose another prefix.
 
-Windows (PowerShell, from a checkout or after downloading `install.ps1`):
+Windows (PowerShell, x86_64 and ARM64): one line from any terminal —
+the installer downloads the verified prebuilt zip for your
+architecture and adds `bin` to your persistent user PATH, so `swpl`
+is a plain command in new terminals with nothing to export by hand:
+
+```powershell
+irm https://raw.githubusercontent.com/silentwolfproject/swpl-core/v0.2.8/install.ps1 | iex
+```
+
+Equivalent from a checkout:
 
 ```powershell
 .\install.ps1
@@ -137,9 +153,15 @@ Manual install from an archive:
 tar -xzf swpl-<version>-linux-x86_64.tar.gz
 mkdir -p ~/.local
 cp -r bin share ~/.local/
-export PATH="$HOME/.local/bin:$PATH"
-swpl version
+~/.local/bin/swpl version
 ```
+
+The one-line installer above is the recommended path because it also
+persists `~/.local/bin` on your PATH via your shell startup files, so
+`swpl` works as a plain command in every new terminal (like `python3`)
+with nothing left for you to export by hand. If you install from an
+archive manually, invoke `~/.local/bin/swpl` by that full path until
+`~/.local/bin` is on your PATH through your shell startup file.
 
 ### Build from source
 
@@ -226,7 +248,7 @@ the rejection cases.
   completion and yields `T`. Async functions can await other async functions,
   `sleep()` suspends instead of blocking, and exceptions raised inside a
   coroutine are re-raised at the await site. Example:
-  `examples/v07/async_coroutines.swpl`.
+  `examples/async_coroutines.swpl`.
 - Python-style imports, all verified end-to-end:
   `import pkg`, `import pkg.sub`, `import pkg.sub as s`,
   `from pkg import name`, `from pkg.sub import name as alias`,
@@ -244,13 +266,8 @@ Documented dialect differences from Python (deliberate):
 
 ## Standard library
 
-Modules shipped in `stdlib/`: `collections`, `fs`, `io`, `math`, `net`,
-`os`, `strings`, `sys`, `testing`, `time`, `datetime`, `random`, `base64`,
-`urllib`, `statistics`, `string`, `re`, `json`, `pathlib`, `http`,
-`websocket`, `subprocess`, `asyncio`, `quantum`, `hashlib`, `hmac`,
-`secrets`, `fernet`, `tkinter`, `itertools`, `functools`, `queue`, `logging`,
-`csv`, `textwrap`, `enum`, `copy`, `array`, `unittest`, `bisect`, `heapq`,
-`fractions`, `decimal`, `sqlite3`, `zipfile`.
+Shipped in `stdlib/` — **122 modules**, one `.swpl` file per
+module in the `stdlib/` directory: `abc`, `antigravity`, `argparse`, `array`, `asyncio`, `atexit`, `base64`, `binascii`, `bisect`, `calendar`, `cmath`, `cmd`, `codecs`, `codeop`, `collections`, `colorsys`, `configparser`, `contextlib`, `contextvars`, `copy`, `copyreg`, `csv`, `datetime`, `dbm`, `decimal`, `difflib`, `enum`, `errno`, `fcntl`, `fernet`, `filecmp`, `fileinput`, `fnmatch`, `fractions`, `fs`, `functools`, `gc`, `genericpath`, `getopt`, `getpass`, `gettext`, `glob`, `graphlib`, `grp`, `gzip`, `hashlib`, `heapq`, `hmac`, `html`, `http`, `io`, `ipaddress`, `itertools`, `json`, `keyword`, `linecache`, `locale`, `logging`, `math`, `mimetypes`, `mmap`, `net`, `netrc`, `ntpath`, `nturl2path`, `numbers`, `opcode`, `operator`, `optparse`, `os`, `pathlib`, `platform`, `posixpath`, `pprint`, `pwd`, `quantum`, `queue`, `quopri`, `random`, `re`, `reprlib`, `resource`, `sched`, `secrets`, `shlex`, `shutil`, `signal`, `socket`, `sqlite3`, `sre_constants`, `stat`, `statistics`, `string`, `strings`, `struct`, `subprocess`, `sys`, `syslog`, `tempfile`, `termios`, `testing`, `textwrap`, `this`, `time`, `timeit`, `tkinter`, `token`, `tomllib`, `traceback`, `tty`, `types`, `unicodedata`, `unittest`, `urllib`, `uuid`, `warnings`, `wave`, `webbrowser`, `websocket`, `zipfile`, `zlib`, `zoneinfo`.
 
 Highlights:
 
@@ -392,11 +409,12 @@ Feature status in the current release (see
 | Generics | Shipped via specialization; unsupported forms hard-error instead of falling back |
 | `async fn` / `await` coroutines | Shipped |
 | Standard library (`stdlib/`) | Shipped subset, growing |
-| Companion libraries | Separate GitHub repositories (see [Companion libraries](#companion-libraries-separate-repositories)) |
+| Companion libraries | Separate GitHub repositories (see [Third-party packages](#third-party-packages-separate-repositories)) |
 | Package manager | Shipped with the strict `swpl.toml` format; dependency resolution/lockfile planned |
+| Cross-language interop | Shipped: FFI (`extern fn ... link`), shell-free subprocesses (e.g. calling CPython and exchanging JSON), sockets/HTTP — see [docs/INTEROP.md](docs/INTEROP.md) |
 | Platforms | Validation level varies per target — see the matrix in [docs/ROADMAP.md](docs/ROADMAP.md#platform-support-policy) |
 
-Planned direction after 0.1.0:
+Planned direction:
 
 - stabilize the language/stdlib surface towards 1.0 (tracked in
   [docs/ROADMAP.md](docs/ROADMAP.md));

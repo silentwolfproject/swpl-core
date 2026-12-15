@@ -32,58 +32,71 @@ run "$SWPL" version
 run "$SWPL" run examples/hello.swpl
 run "$SWPL" run examples/native_smoke.swpl
 run "$SWPL" run examples/stdlib_smoke.swpl
-if [ -f examples/v07/stdlib_packages.swpl ]; then
-  run "$SWPL" run examples/v07/stdlib_packages.swpl
+if [ -f examples/stdlib_packages.swpl ]; then
+  run "$SWPL" run examples/stdlib_packages.swpl
 else
   step "stdlib_packages (skipped: companion library example not present)"
 fi
-run "$SWPL" run examples/v07/stdlib_exact_probe.swpl
-run "$SWPL" run examples/v07/stdlib_foundations_probe.swpl
-run "$SWPL" run examples/v07/stdlib_base64_probe.swpl
-run "$SWPL" run examples/v07/crypto_probe.swpl
-run "$SWPL" run examples/v07/cluster_simulation.swpl
-run "$SWPL" run examples/v07/tkinter_probe.swpl
+run "$SWPL" run examples/stdlib_exact_probe.swpl
+run "$SWPL" run examples/stdlib_foundations_probe.swpl
+run "$SWPL" run examples/stdlib_base64_probe.swpl
+run "$SWPL" run examples/crypto_probe.swpl
+run "$SWPL" run examples/cluster_simulation.swpl
+run "$SWPL" run examples/tkinter_probe.swpl
 # Examples depending on companion libraries (separate repositories, see
 # libraries/README.md) run only when those examples are present locally.
 for ex in customtkinter_probe customtkinter_gui selenium_probe rich_console bs4_soup; do
-  if [ -f "examples/v07/$ex.swpl" ]; then
-    run "$SWPL" run "examples/v07/$ex.swpl"
+  if [ -f "examples/$ex.swpl" ]; then
+    run "$SWPL" run "examples/$ex.swpl"
   else
     step "$ex (skipped: companion library example not present)"
   fi
 done
-run "$SWPL" run examples/v07/collections_python_surface.swpl
-for ex in foundation_zip foundation_swplxl foundation_swplpdf; do
-  run "$SWPL" run "examples/v07/$ex.swpl"
+run "$SWPL" run examples/collections_python_surface.swpl
+run "$SWPL" run examples/foundation_zip.swpl
+# foundation_swplxl / foundation_swplpdf import companion libraries that
+# live outside swpl-core (libraries/, gitignored local checkouts); run
+# them only when those checkouts are present, skip honestly otherwise.
+for pair in "foundation_swplxl swplxl" "foundation_swplpdf swplpdf"; do
+  ex="${pair%% *}"; lib="${pair##* }"
+  if [ -d "libraries/$lib" ]; then
+    run "$SWPL" run "examples/$ex.swpl"
+  else
+    step "$ex (skipped: companion library libraries/$lib not present)"
+  fi
 done
 # FFI examples link libsqlite3; skip cleanly where it is absent.
 if ldconfig -p 2>/dev/null | grep -q libsqlite3 || [ -e /usr/lib/libsqlite3.so ] || [ -e /usr/lib64/libsqlite3.so ]; then
   for ex in foundation_sqlite3 foundation_ffi_process; do
-    run "$SWPL" run "examples/v07/$ex.swpl"
+    run "$SWPL" run "examples/$ex.swpl"
   done
 else
   step "foundation_sqlite3/foundation_ffi_process (skipped: libsqlite3 not found)"
 fi
-run bash scripts/test-requests-bs4-snippet.sh "$SWPL"
-run "$SWPL" run examples/v07/python_batch2.swpl
+if [ -d libraries/requests ] && [ -d libraries/bs4 ]; then
+  run bash scripts/test-requests-bs4-snippet.sh "$SWPL"
+else
+  step "requests_bs4_snippet (skipped: companion libraries/requests or libraries/bs4 not present)"
+fi
+run "$SWPL" run examples/python_batch2.swpl
 run "$SWPL" run examples/pkg_demo/main.swpl
-if [ -f examples/v07/requests_live.swpl ]; then
-  run "$SWPL" build examples/v07/requests_live.swpl
-  run bash scripts/test-requests-smoke.sh examples/v07/build/requests_live
-  run "$SWPL" build examples/v07/requests_extended.swpl
-  run bash scripts/test-requests-extended-smoke.sh examples/v07/build/requests_extended
+if [ -f examples/requests_live.swpl ]; then
+  run "$SWPL" build examples/requests_live.swpl
+  run bash scripts/test-requests-smoke.sh examples/build/requests_live
+  run "$SWPL" build examples/requests_extended.swpl
+  run bash scripts/test-requests-extended-smoke.sh examples/build/requests_extended
 else
   step "requests library examples (skipped: companion library not present)"
 fi
-run "$SWPL" run examples/v07/subprocess_os.swpl
-run "$SWPL" run examples/v07/asyncio_tasks.swpl
-run "$SWPL" run examples/v07/async_coroutines.swpl
-run "$SWPL" run examples/v07/quantum_statevector.swpl
+run "$SWPL" run examples/subprocess_os.swpl
+run "$SWPL" run examples/asyncio_tasks.swpl
+run "$SWPL" run examples/async_coroutines.swpl
+run "$SWPL" run examples/quantum_statevector.swpl
 run bash scripts/test-package-manager.sh
-run "$SWPL" build examples/v07/websocket_probe.swpl
-run bash scripts/test-websocket-smoke.sh examples/v07/build/websocket_probe
-run "$SWPL" build examples/v07/input_prompt.swpl
-run bash -c 'printf "Ada\nsecond line\n" | "$1"' _ "$ROOT/examples/v07/build/input_prompt"
+run "$SWPL" build examples/websocket_probe.swpl
+run bash scripts/test-websocket-smoke.sh examples/build/websocket_probe
+run "$SWPL" build examples/input_prompt.swpl
+run bash -c 'printf "Ada\nsecond line\n" | "$1"' _ "$ROOT/examples/build/input_prompt"
 # Python-parity examples: facebook_comments against its local mock server
 # (2 pages over one keep-alive connection), and the group_facebook port's
 # offline smoke mode (no network, no live Facebook login).

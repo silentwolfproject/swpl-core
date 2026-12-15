@@ -934,9 +934,9 @@ pub fn install_path_opts(
         }
         if !missing.is_empty() {
             return Err(err(format!(
-                "swpl.toml declares packages [{}] but {} not found in '{}'",
+                "swpl.toml declares packages [{}] but missing: {} not found in '{}'",
                 manifest.packages.join(", "),
-                format!("missing: {}", missing.join(", ")),
+                missing.join(", "),
                 src_dir.display()
             )));
         }

@@ -1279,7 +1279,7 @@ done
 
 # (b) Permanent runtime probes for stdlib behaviour stay green.
 for probe in stdlib_exact_probe stdlib_foundations_probe stdlib_base64_probe; do
-  pout="$("$SWPL" run "examples/v07/$probe.swpl" 2>/dev/null)"
+  pout="$("$SWPL" run "examples/$probe.swpl" 2>/dev/null)"
   prc=$?
   if [ "$prc" -eq 0 ]; then
     ok "stdlib runtime probe: $probe ($(printf '%s' "$pout" | tail -1))"

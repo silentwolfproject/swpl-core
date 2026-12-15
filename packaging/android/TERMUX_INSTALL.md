@@ -16,7 +16,7 @@ Recommended: the one-line installer. On Termux it installs into
 ```sh
 # in Termux (https://f-droid.org/packages/com.termux/)
 pkg install -y clang pkg-config   # C compiler etc. for `swpl build`
-curl -fsSL https://raw.githubusercontent.com/silentwolfproject/swpl-core/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/silentwolfproject/swpl-core/v0.2.8/install.sh | bash
 swpl version
 ```
 

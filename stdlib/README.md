@@ -45,9 +45,9 @@ These modules are linked as source modules into a single native unit. The compil
 imported functions, classes, and global values; function/class/global aliases; namespace member
 references; and built-in `List`/`Map` type imports. `examples/stdlib_smoke.swpl` exercises native
 imports from `fs`, `os`, `testing`, `collections`, `math`, `strings`, `sys`, and `time`.
-`examples/v07/stdlib_io_smoke.swpl` exercises `io` text operations alongside `fs` file queries
+`examples/stdlib_io_smoke.swpl` exercises `io` text operations alongside `fs` file queries
 and removal, guarding against cross-module symbol collisions, and
-`examples/v07/global_imports.swpl` exercises global initialization and shared imported storage.
+`examples/global_imports.swpl` exercises global initialization and shared imported storage.
 
 ## Explicitly incomplete foundations
 
@@ -154,7 +154,7 @@ positional arguments instead of Python's overloaded forms:
   randomness that fails closed, AES-128-CBC + HMAC-SHA256 Fernet with
   TTL and `MultiFernet` rotation), byte-compatible with Python
   `hashlib`/`hmac`/`secrets`/`cryptography`; see
-  `examples/v07/crypto_probe.swpl`.
+  `examples/crypto_probe.swpl`.
 - `tkinter.swpl` — SWPL-native headless widget foundation (`Tk`,
   widgets, variables, `Command` callbacks, pack/grid/place, bindings,
   event queue, text `render()`); the `customtkinter` library layers
@@ -208,7 +208,7 @@ positional arguments instead of Python's overloaded forms:
   `strptime_iso`.
 - `collections.swpl` additions — `Counter` and `IntDeque`/`StrDeque`
   classes alongside the typed free-function helpers.
-- Full exact-pass coverage probe: `examples/v07/stdlib_exact_probe.swpl`.
+- Full exact-pass coverage probe: `examples/stdlib_exact_probe.swpl`.
 - `asyncio.swpl` — cooperative scheduler: `Task` (`step()`, `done`,
   `error`), `SleepTask(ms)`, `Future`, `run_all(tasks)`, `wait(task)`.
   Native `async fn`/`await` coroutines (language level) are the primary
@@ -245,7 +245,7 @@ native layer next to `input()`.
 
 These modules use the exact Python public names, callable both qualified
 (`import mod` + `mod.name(...)`) and flat (`from mod import name`), and are
-pinned by `examples/v07/stdlib_batch6_probe.swpl` plus the REQUIRED map in
+pinned by `examples/stdlib_batch6_probe.swpl` plus the REQUIRED map in
 `scripts/check_stdlib_parity.py` (122 stdlib modules, `--strict` gate in
 `scripts/check-all.sh`). Each header documents its divergences honestly:
 

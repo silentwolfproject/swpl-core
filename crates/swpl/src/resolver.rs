@@ -173,6 +173,7 @@ impl ModuleResolver {
     }
 
     #[allow(dead_code)]
+    #[allow(clippy::result_large_err)]
     pub fn resolve(&self, import: &ImportDecl) -> Result<PathBuf, Diagnostic> {
         if import.level > 0 {
             return Err(Diagnostic::error(format!(
@@ -183,6 +184,7 @@ impl ModuleResolver {
         self.resolve_parts(&import.module)
     }
 
+    #[allow(clippy::result_large_err)]
     pub fn resolve_parts(&self, parts: &[String]) -> Result<PathBuf, Diagnostic> {
         if parts.is_empty()
             || parts.iter().any(|part| {
@@ -343,6 +345,7 @@ impl ModuleResolver {
 
     /// Absolute dotted parts for an import made from `current_path`,
     /// resolving `level` (leading dots) against the current package.
+    #[allow(clippy::result_large_err)]
     pub fn resolved_parts(
         &self,
         import: &ImportDecl,
@@ -375,6 +378,7 @@ impl ModuleResolver {
     }
 
     #[allow(dead_code)]
+    #[allow(clippy::result_large_err)]
     pub fn resolve_for(
         &self,
         import: &ImportDecl,
@@ -384,6 +388,7 @@ impl ModuleResolver {
         self.resolve_parts(&parts)
     }
 
+    #[allow(clippy::result_large_err)]
     pub fn load(&self, path: &Path) -> Result<String, Diagnostic> {
         fs::read_to_string(path).map_err(|e| {
             Diagnostic::error(format!("cannot read module '{}': {}", path.display(), e))

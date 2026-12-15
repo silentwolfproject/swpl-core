@@ -5,7 +5,7 @@
 # normal interactive program shape). On a display-less host it falls
 # back to the headless model and mainloop() returns immediately.
 #
-#   ./target/release/swpl run examples/v07/tkinter_native_gui.swpl
+#   ./target/release/swpl run examples/tkinter_native_gui.swpl
 from tkinter import Tk, Frame, Label, Button, Entry, Checkbutton, BooleanVar, Command
 
 class QuitCommand(Command) {

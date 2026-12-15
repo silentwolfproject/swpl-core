@@ -60,18 +60,6 @@ pub fn check(m: &Module) -> Result<(), Vec<Diagnostic>> {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn exception_types_are_predefined_names() {
-        let source = "fn main() { raise ValueError(\"bad value\"); }";
-        let tokens = crate::lexer::Lexer::new(source).tokenize().unwrap();
-        let module = crate::parser::Parser::new(tokens).parse_module().unwrap();
-        assert!(check(&module).is_ok());
-    }
-}
 fn expr(e: &Expr, a: &mut HashSet<String>, errors: &mut Vec<Diagnostic>) {
     match e {
         Expr::Name(n) => {
@@ -237,5 +225,18 @@ fn walk(body: &[Stmt], a: &mut HashSet<String>, errors: &mut Vec<Diagnostic>) {
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exception_types_are_predefined_names() {
+        let source = "fn main() { raise ValueError(\"bad value\"); }";
+        let tokens = crate::lexer::Lexer::new(source).tokenize().unwrap();
+        let module = crate::parser::Parser::new(tokens).parse_module().unwrap();
+        assert!(check(&module).is_ok());
     }
 }

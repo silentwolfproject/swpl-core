@@ -34,5 +34,5 @@ for _ in range(2):
 listener.close()' &
 SERVER_PID=$!
 sleep 0.5
-SWPL_TLS_TEST_CA="$TMPDIR_TLS/ca.pem" "$ROOT/examples/v07/build/http_tls_smoke"
-SWPL_TLS_TEST_CA="$TMPDIR_TLS/ca.pem" "$ROOT/examples/v07/build/http_tls_reject"
+SWPL_TLS_TEST_CA="$TMPDIR_TLS/ca.pem" "$ROOT/examples/build/http_tls_smoke"
+SWPL_TLS_TEST_CA="$TMPDIR_TLS/ca.pem" "$ROOT/examples/build/http_tls_reject"

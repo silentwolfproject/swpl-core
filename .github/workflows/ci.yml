@@ -31,7 +31,9 @@ on:
           - nightly
 
 env:
-  SWPL_VERSION: 0.1.0
+  # No SWPL_VERSION here: the single version source of truth is
+  # [workspace.package] version in Cargo.toml (see
+  # scripts/check-version-consistency.sh). Hard-coding it here caused drift.
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
   RUSTFLAGS: "-D warnings"
@@ -54,8 +56,10 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Run clippy
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
-      - name: Run linter
-        run: cargo run --quiet -- lint --deny-warnings
+      - name: Run SWPL lint (warnings denied)
+        # There is no `lint` subcommand: linting runs inside check/build/run
+        # and is configured by SWPL_DENY_WARNINGS / SWPL_LINT_ALLOW / SWPL_LINT_DENY.
+        run: SWPL_DENY_WARNINGS=1 cargo run --quiet -- check examples/hello.swpl
 
   # ============================================================
   # Unit Tests
@@ -78,8 +82,9 @@ jobs:
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
       - name: Run tests
         run: cargo test --workspace --all-targets
-      - name: Run doc tests
-        run: cargo test --doc --workspace
+      # No `cargo test --doc` step: the `swpl` package is a binary-only
+      # crate (no library target), so rustdoc test discovery fails with
+      # "no library targets found in package `swpl`".
 
   # ============================================================
   # Build Matrix
@@ -110,13 +115,23 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.rust_target }}
-      - name: Setup cross-compilation (Android)
+      - name: Setup Android NDK linker (Android)
         if: matrix.cross
+        shell: bash
+        # Same NDK-clang linker setup as the proven release.yml Android
+        # build; this avoids the slow, unpinned `cargo install cross --git`.
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq libclang-dev libsqlite3-dev pkg-config
-          rustup target add ${{ matrix.rust_target }}
-          cargo install cross --git https://github.com/cross-rs/cross
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          CLANG=$(find "$SDK/ndk" -name 'aarch64-linux-android26-clang' 2>/dev/null | head -1)
+          if [ -z "$CLANG" ]; then
+            SDKMGR=$(find "$SDK/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort | tail -1)
+            if [ -z "$SDKMGR" ]; then echo "::error::sdkmanager not found under $SDK"; exit 1; fi
+            yes | "$SDKMGR" --licenses >/dev/null 2>&1 || true
+            "$SDKMGR" "ndk;26.1.10909125"
+            CLANG=$(find "$SDK/ndk" -name 'aarch64-linux-android26-clang' 2>/dev/null | head -1)
+          fi
+          if [ -z "$CLANG" ]; then echo "::error::NDK clang not found"; exit 1; fi
+          echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$CLANG" >> "$GITHUB_ENV"
       - name: Cache cargo
         uses: actions/cache@v4
         with:
@@ -127,22 +142,23 @@ jobs:
             target/
           key: ${{ runner.os }}-cargo-${{ matrix.target }}-${{ hashFiles('**/Cargo.lock') }}
       - name: Build release binary
-        run: |
-          if [ "${{ matrix.cross }}" = "true" ]; then
-            cross build --release --target ${{ matrix.rust_target }}
-          else
-            cargo build --release --target ${{ matrix.rust_target }}
-          fi
+        run: cargo build --release --target ${{ matrix.rust_target }}
       - name: Verify binary
         run: |
           BINARY="target/${{ matrix.rust_target }}/release/swpl"
           chmod +x "$BINARY"
-          "$BINARY" version
-          "$BINARY" check examples/hello.swpl
+          file "$BINARY" || true
+          # The Android binary cannot execute on the x86_64 Linux host.
+          if [ "${{ matrix.cross }}" != "true" ]; then
+            "$BINARY" version
+            "$BINARY" check examples/hello.swpl
+          fi
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: swpl-${{ matrix.target }}
+          # Name is exactly the target: downstream jobs download into
+          # artifacts/<target>/swpl (a `swpl-<target>` name broke them).
+          name: ${{ matrix.target }}
           path: target/${{ matrix.rust_target }}/release/swpl
           retention-days: 7
 
@@ -210,65 +226,10 @@ jobs:
         run: |
           export SWPL_BIN="artifacts/linux-x86_64/swpl"
           python3 scripts/bench/run_bench.py 5 --no-write --min-ratio=1.0 file_io map_ops loop_sum sieve
-
-  # ============================================================
-  # Release
-  # ============================================================
-  release:
-    name: Release
-    needs: [lint, test, build, matrix-test, parity]
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      packages: write
-    steps:
-      - uses: actions/checkout@v4
-      - name: Download all artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: artifacts
-          pattern: swpl-*
-          merge-multiple: true
-      - name: Prepare release artifacts
-        run: |
-          mkdir -p release
-          for dir in artifacts/*/; do
-            target=$(basename "$dir")
-            # Create tarball with binary and stdlib
-            mkdir -p "release/${target}"
-            cp "$dir/swpl" "release/${target}/swpl"
-            cp -r stdlib "release/${target}/stdlib"
-            (cd release && tar -czf "swpl-${target}.tar.gz" "${target}")
-            # Create SHA256 sums
-            sha256sum "release/swpl-${target}.tar.gz" >> release/SHA256SUMS-${target}.txt
-          done
-          # Create release notes
-          cat > release/RELEASE_NOTES.md << 'EOF'
-          # SWPL ${{ github.ref_name }}
-
-          See CHANGELOG.md for details.
-
-          ## Binaries
-          - linux-x86_64
-          - macos-aarch64
-          - android-aarch64
-
-          ## Installation
-          ```bash
-          curl -fsSL https://github.com/silentwolfproject/swpl-core/releases/download/${{ github.ref_name }}/install.sh | bash
-          ```
-          EOF
-      - name: Create release
-        uses: softprops/action-gh-release@v1
-        with:
-          files: |
-            release/swpl-*.tar.gz
-            release/SHA256SUMS-*.txt
-            release/RELEASE_NOTES.md
-          draft: false
-          prerelease: false
-          generate_release_notes: true
+  # NOTE: there is deliberately no release job in this workflow.
+  # Tagged releases are built and published only by release.yml, which
+  # stages the bin/ + share/swpl/stdlib layout install.sh expects. A
+  # second release job here previously packaged a wrong layout.
 
   # ============================================================
   # Installer Test
@@ -336,7 +297,16 @@ jobs:
       - name: Validate all examples
         run: |
           export SWPL_BIN="artifacts/linux-x86_64/swpl"
-          for f in examples/v07/*.swpl; do
+          for f in examples/*.swpl; do
+            # Tracked examples importing companion libraries (separate
+            # repos, absent from a clean swpl-core checkout) cannot be
+            # checked here; they are covered locally by
+            # scripts/smoke.sh / check-all.sh when libraries/ is present.
+            case "$f" in
+              examples/foundation_swplpdf.swpl|examples/foundation_swplxl.swpl|examples/requests_bs4_snippet.swpl)
+                echo "Skipping $f (companion library lives outside swpl-core; see libraries/README.md)"
+                continue ;;
+            esac
             echo "Checking $f..."
             "$SWPL_BIN" check "$f" || exit 1
           done
@@ -381,10 +351,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install audit tools
-        run: |
-          cargo install cargo-audit --locked
-          cargo install cargo-deny --locked
+      - name: Install audit tools (prebuilt)
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny,cargo-audit
       - name: Audit dependencies
         run: cargo audit
       - name: Check licenses
@@ -424,13 +394,17 @@ jobs:
   # ============================================================
   summary:
     name: CI Summary
-    needs: [lint, test, build, matrix-test, parity, bench, stdlib-check, examples, docs, security, installer-test, stdlib-check, installer-test]
+    needs: [lint, test, build, matrix-test, parity, bench, stdlib-check, examples, docs, security, installer-test, container]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Check all jobs
         run: |
-          echo "All jobs completed"
-          # This job will only run if all needed jobs succeeded
-          # If any job fails, this job won't run (due to if: always())
-          # We use this to enforce all checks pass
+          echo "lint=${{ needs.lint.result }} test=${{ needs.test.result }} build=${{ needs.build.result }} matrix=${{ needs.matrix-test.result }} parity=${{ needs.parity.result }} bench=${{ needs.bench.result }} stdlib=${{ needs.stdlib-check.result }} examples=${{ needs.examples.result }} docs=${{ needs.docs.result }} security=${{ needs.security.result }} installer=${{ needs.installer-test.result }} container=${{ needs.container.result }}"
+          # bench is schedule/manual-only, so a skipped bench is not a
+          # failure; any real failure/cancellation fails the summary.
+          if [ "${{ needs.lint.result }}" = "failure" ] || [ "${{ needs.test.result }}" = "failure" ] || [ "${{ needs.build.result }}" = "failure" ] || [ "${{ needs.matrix-test.result }}" = "failure" ] || [ "${{ needs.parity.result }}" = "failure" ] || [ "${{ needs.bench.result }}" = "failure" ] || [ "${{ needs.stdlib-check.result }}" = "failure" ] || [ "${{ needs.examples.result }}" = "failure" ] || [ "${{ needs.docs.result }}" = "failure" ] || [ "${{ needs.security.result }}" = "failure" ] || [ "${{ needs.installer-test.result }}" = "failure" ] || [ "${{ needs.container.result }}" = "failure" ] || [ "${{ needs.lint.result }}" = "cancelled" ] || [ "${{ needs.test.result }}" = "cancelled" ] || [ "${{ needs.build.result }}" = "cancelled" ] || [ "${{ needs.matrix-test.result }}" = "cancelled" ] || [ "${{ needs.parity.result }}" = "cancelled" ] || [ "${{ needs.bench.result }}" = "cancelled" ] || [ "${{ needs.stdlib-check.result }}" = "cancelled" ] || [ "${{ needs.examples.result }}" = "cancelled" ] || [ "${{ needs.docs.result }}" = "cancelled" ] || [ "${{ needs.security.result }}" = "cancelled" ] || [ "${{ needs.installer-test.result }}" = "cancelled" ] || [ "${{ needs.container.result }}" = "cancelled" ]; then
+            echo "::error::one or more required CI jobs failed (see job list above)"
+            exit 1
+          fi
+          echo "All required jobs passed (skipped bench on push/PR is expected)"

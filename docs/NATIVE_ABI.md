@@ -43,7 +43,7 @@ root coverage or ownership safety for every escape path.
 The runtime's explicit reference ownership and tracing collector are an integration substrate,
 not evidence that compiler-wide RAII/ownership analysis is complete.
 
-The native regression `examples/v07/gc_dynamic_any.swpl` retains an object through both an `any`
+The native regression `examples/gc_dynamic_any.swpl` retains an object through both an `any`
 class field and an `any` function parameter while repeated allocations trigger automatic
 collection, then calls the retained objects. It validates these dynamic edges on the current
 host, but not every inferred `any` value, foreign call, or future lowering path.
@@ -80,7 +80,7 @@ popping an empty list, missing map lookups, invalid map iteration indices, integ
 absolute-value overflow, invalid string IDs, and selected allocation failures raise SWPL runtime
 exceptions instead of deliberately aborting the process. Memory exhaustion in every possible C
 runtime path is not yet fully recoverable; internal root-frame stack corruption remains fatal.
-First-class integer ranges are materialized as native `List<int>` values: `start..end` excludes
+First-class integer ranges are materialized as native `list<int>` values: `start..end` excludes
 the stop value, `start..=end` includes it, and descending ranges are empty. This initial
 representation has no step parameter and allocates storage proportional to the range length.
 Printing an integer range uses its list representation (`[1, 2, 3]`), not Python's `range(...)`
@@ -117,12 +117,12 @@ Native `try`/`except` dispatches by exception type, runs `else` only after a nor
 and runs `finally` for normal, exceptional, return, break, and continue exits. An exception raised
 by `finally` supersedes the pending exception; bare `raise` inside an active handler re-raises its
 original type and message. These paths are exercised through direct Typed-HIR lowering in
-`examples/v07/typed_hir_try.swpl`.
+`examples/typed_hir_try.swpl`.
 String equality and inequality compare UTF-8 byte contents, not intern-table IDs; see
-`examples/v07/string_equality.swpl` for the native regression.
+`examples/string_equality.swpl` for the native regression.
 Native maps expose `swpl_map_set_str` and `swpl_map_get_str` for string keys. They hash and
 compare UTF-8 bytes, preserve the string ID as the iterated key, and reject mixing integer and
-string keys in the same map. `examples/v07/string_key_maps.swpl` covers native lowering and the
+string keys in the same map. `examples/string_key_maps.swpl` covers native lowering and the
 `collections.set_str` source wrapper.
 The source `strings` module exposes byte-sequence containment, prefix/suffix checks, and
 `find_bytes`; the latter returns a UTF-8 byte offset (or `-1`), not a Unicode code-point index.
@@ -142,13 +142,13 @@ exit.
 
 The `net` module provides blocking TCP `connect`, `listen`, `accept`, `send`, `recv`, `local_port`,
 `close`, binary `send_bytes`/`recv_bytes`, connect/read/write timeouts, plus UDP bind/send-to/
-receive-from and last-peer address accessors. Binary payloads are represented as `List<int>` with
+receive-from and last-peer address accessors. Binary payloads are represented as `list<int>` with
 values constrained to 0..255; sends can be partial. UDP remains datagram-oriented and blocking.
-`examples/v07/network_binary.swpl` exercises TCP and UDP with NUL and high-bit bytes.
+`examples/network_binary.swpl` exercises TCP and UDP with NUL and high-bit bytes.
 
 The `http` module implements a deliberately small HTTP/1.1 request primitive for `http` and
 `https`: GET/POST wrappers accept byte lists, a timeout and an optional CA file, and return the
-entire raw response as `List<int>` (status line, headers and body) with a 16 MiB response cap.
+entire raw response as `list<int>` (status line, headers and body) with a 16 MiB response cap.
 TLS is client-only, requires TLS 1.2+, verifies certificate chains and the DNS/IP hostname, and
 uses system trust roots when `ca_file` is empty. Native builds detect OpenSSL through pkg-config;
 `SWPL_OPENSSL_CFLAGS` and `SWPL_OPENSSL_LIBS` can specify explicit compile/link flags. If OpenSSL

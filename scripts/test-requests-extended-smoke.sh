@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Live smoke for examples/v07/requests_extended.swpl: serves a Python
+# Live smoke for examples/requests_extended.swpl: serves a Python
 # echo server on 127.0.0.1:18942 (GET -> "echo-ok", POST -> request
 # body echoed back) and runs the built binary against it. The POST leg
 # proves real multipart/form-data encoding (files= plus form fields).

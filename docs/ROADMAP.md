@@ -2,9 +2,9 @@
 
 This roadmap separates syntax presence, source integration, and verified execution.
 
-SWPL releases follow Semantic Versioning from `v0.1.0` (the first
-public release). Earlier milestone labels from internal development
-were retired at `v0.1.0`; the current release is `v0.2.x`. Items below describe the shipped compiler,
+SWPL releases follow Semantic Versioning. The first public release
+was `v0.1.0`; the current release is from `v0.2.8`. Earlier milestone
+labels from internal development were retired at `v0.1.0`. Items below describe the shipped compiler,
 not internal checkpoint numbers. The authoritative shipped-version
 record is `CHANGELOG.md`.
 
@@ -25,21 +25,21 @@ record is `CHANGELOG.md`.
   methods, multiple type parameters, generic methods on generic
   classes, and annotated generic-class receivers (`var b: Box<int>`)
   — verified identically by `check`/`run`/`build` (18-case probe +
-  unit tests + `examples/v07/generic_library_e2e.swpl`).
+  unit tests + `examples/generic_library_e2e.swpl`).
   Non-inferable calls fail closed in all modes. Remaining inference
   work above stays open.
 - [x] Canonical Python collection spellings: `list`/`dict` (with legacy
   `List`/`Map` aliases) and bracket generics (`list[int]`, `dict[str, int]`,
   `class Box[T]`, `fn identity[T]`) lower to the existing native collection
   types, including `from collections import list as L` / `dict as D` type
-  imports; pinned by `examples/v07/python_type_alias_probe.swpl` in
+  imports; pinned by `examples/python_type_alias_probe.swpl` in
   `scripts/check-all.sh`. Any remaining diagnostic-name and literal-checking
   tails are tracked in `TODO.local.md`.
 - [x] Finalization parity sweep: check/build/run agreement audited over
   67 snippets (including negative indexing, scalar `Optional` rejection,
   reserved builtin names, exception-in-collection-literal unwind, and
   generic `>=` parsing); `bash scripts/check-all.sh` green, with
-  `examples/v07/production_e2e.swpl` as the complex-program proof. The
+  `examples/production_e2e.swpl` as the complex-program proof. The
   open items above and in `TODO.local.md` (bound-method sub-gaps, remaining
   bind-first dynamic-`any` forms, stdlib parity tails, full Python closure
   cells — captured variables are creation-time snapshots, see
@@ -63,7 +63,7 @@ record is `CHANGELOG.md`.
 ## Stage C — production standard library and language facilities
 - [ ] `Result<T,E>`, `Option<T>`, error propagation, panic and source-aware stack traces.
 - [x] String foundations: Unicode-codepoint `len`, indexing, and iteration with strict UTF-8 validation; byte-sequence search, split/join/replace and source-level wrappers remain distinct APIs, and broader Python-compatible Unicode behavior is still open.
-- [x] Filesystem/path, process, environment, time, collections and strings foundations (`fs`, `pathlib`, `os`, `sys`, `time`, `datetime`, `collections`, `strings`, `string`, `random`, `base64`, `urllib`, `statistics`, and `math` modules exist and are smoke-tested, with explicit typed variants where generics are unavailable); the `datetime` `date`/`time`/`datetime`/`timedelta`/`timezone`/`tzinfo` class surface is pinned by `examples/v07/stdlib_datetime_probe.swpl`, while broader Python-module parity tails (e.g. `os.replace` naming, `random` choice over arbitrary lists, remaining `datetime`/`time` methods) remain open in `TODO.local.md`.
+- [x] Filesystem/path, process, environment, time, collections and strings foundations (`fs`, `pathlib`, `os`, `sys`, `time`, `datetime`, `collections`, `strings`, `string`, `random`, `base64`, `urllib`, `statistics`, and `math` modules exist and are smoke-tested, with explicit typed variants where generics are unavailable); the `datetime` `date`/`time`/`datetime`/`timedelta`/`timezone`/`tzinfo` class surface is pinned by `examples/stdlib_datetime_probe.swpl`, while broader Python-module parity tails (e.g. `os.replace` naming, `random` choice over arbitrary lists, remaining `datetime`/`time` methods) remain open in `TODO.local.md`.
 - [x] CPython 3.14 stdlib parity harness (`scripts/check_stdlib_parity.py --strict`, wired into `scripts/check-all.sh`): 122 SWPL stdlib modules classified exact/renamed/missing against CPython public names, with a REQUIRED map that fails the gate when a closable Python name is absent under its exact spelling. Batch-6 added `traceback`, `mmap`, `fileinput`, `optparse`, `cmd`, and `socket` (IPv4 subset over `net`) with documented divergences; the full CPython surface (297 top-level modules, most private/platform/tooling) remains honestly open per `TODO.local.md` sections O/Q/R — a missing REQUIRED name fails, a documented divergence does not pretend to be parity.
 - [x] JSON and regex foundations: native `json_*` parser/dumper and POSIX-ERE `re_*` engine with `stdlib/json.swpl` and `stdlib/re.swpl` wrappers; CSV, XML, TOML and broader serialization remain open. Regex is POSIX ERE, not PCRE (no lookaround/backreferences).
 - [x] HTTP client foundation beyond the raw primitive: stdlib `http` keeps the raw GET/POST primitive with OpenSSL certificate/hostname verification; Transfer-Encoding chunk decoding is implemented in the runtime HTTP reader (verified against chunked servers, including abrupt TLS close after a complete body). Higher-level HTTP clients are third-party packages with their own repositories and documentation (see `docs/LIBRARIES.md`) and are not tracked here. Server APIs, TLS server/client certificates, and broader cross-platform TLS validation remain open.
@@ -132,7 +132,7 @@ value, map keys other than `int`/`str`) is rejected during Typed-HIR
 lowering with a bind-first remedy — the same stage `check`, `build`, and
 `run` all execute — so the three modes never disagree. Supported dynamic
 forms (length/index/iteration/member/method/call on `any`, `if`/`while`
-over `any`, storing function values in `List<any>`, and assignment
+over `any`, storing function values in `list<any>`, and assignment
 traversing a call result to an index/member target such as
 `b.get()[0] = 9`) lower through runtime tag dispatch / widening at the
 conversion boundary instead.
@@ -143,7 +143,7 @@ Linux x86_64/AArch64, Windows x86_64/ARM64, macOS Intel/Apple Silicon, Android/T
 and potentially FreeBSD are target goals, not blanket support claims. Each target requires a
 verified target triple, object format, ABI, linker/SDK/sysroot, runtime build, and native smoke test.
 
-Validation levels as of `v0.2.0` (check the workflows before relying on
+Validation levels as of `v0.2.8` (check the workflows before relying on
 this table after adding CI jobs):
 
 | Target | Hosted CI | Release artifact | Runtime smoke |
@@ -152,7 +152,10 @@ this table after adding CI jobs):
 | macOS (Apple Silicon runners) | Rust fmt/check/test/build; native SWPL program build+run smoke tests; strict C runtime ABI test | `.dmg` + tarball | **CI-verified** (Apple Silicon) |
 | Windows x86_64 | Rust fmt/check/test/build with MinGW `cc` on PATH | zip + Inno Setup installer | Compiler builds/tests in CI; a hosted `swpl build && run` smoke of a SWPL program is **not yet** in CI |
 | Android/Termux AArch64 | Cross-build of the compiler for `aarch64-linux-android` | Termux tarball | Not in the hosted matrix; `run`/`build` verified on a physical Termux device for `v0.2.0` |
-| Linux AArch64, Windows ARM64, macOS Intel, FreeBSD | — | — | Target goals only; no claim |
+| Linux AArch64 | Cross-build in release workflow (`aarch64-unknown-linux-gnu`) | tarball + ARM64 `.deb` | Built by release CI since v0.2.8; no hosted runtime smoke yet |
+| macOS Intel | Cross-build in release workflow (`x86_64-apple-darwin` from ARM runners) | `.dmg` + tarball | Built by release CI since v0.2.8; no hosted runtime smoke yet |
+| Windows ARM64 | Native build on `windows-11-arm` runner in release workflow | zip | Built by release CI since v0.2.8; no hosted runtime smoke yet |
+| FreeBSD | — | — | Target goal only; no claim |
 
 - [ ] Add a hosted Windows `swpl build && run` native smoke test.
 - [ ] Add a hosted Android/Termux runtime smoke (emulator or device lab).

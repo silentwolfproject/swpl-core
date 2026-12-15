@@ -5,7 +5,7 @@
 # coroutines release their 8 MiB stacks (a spawn-per-iteration loop must
 # not accumulate one stack per coroutine), exceptions raised inside a
 # coroutine surface at the await site, and a repeated await of the same
-# handle returns the cached result. See also examples/v07/async_coroutines.swpl.
+# handle returns the cached result. See also examples/async_coroutines.swpl.
 from time import sleep
 
 class Node {

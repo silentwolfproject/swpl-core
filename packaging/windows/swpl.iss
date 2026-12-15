@@ -11,7 +11,7 @@
 ; `cargo build --release` with a manually staged tree in `stage\`.
 
 #ifndef AppVersion
-  #define AppVersion "0.1.0"
+  #define AppVersion "0.2.8"
 #endif
 #ifndef StageDir
   #define StageDir "stage"

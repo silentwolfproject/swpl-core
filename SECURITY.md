@@ -8,8 +8,8 @@ patched.
 
 | Version | Supported |
 |---------|-----------|
-| 0.1.x   | Yes       |
-| < 0.1.0 | No        |
+| 0.2.x   | Yes       |
+| < 0.2.8 | No        |
 
 Companion libraries (`requests`, `rich`, `bs4`, `numpy`, `selenium`,
 `customtkinter`, `swplxl`, `swplpdf`) are separate projects; report vulnerabilities in those

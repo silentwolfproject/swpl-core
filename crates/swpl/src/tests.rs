@@ -1,4 +1,8 @@
 #[cfg(test)]
+// This file is included as `mod tests` from main.rs; the inner module keeps
+// every test case in one flat list without an extra nesting level in paths
+// beyond this deliberate, documented inception.
+#[allow(clippy::module_inception)]
 mod tests {
     use crate::{ast::Item, lexer::Lexer, parser::Parser};
 
@@ -727,7 +731,7 @@ mod generic_native_collection_tests {
 }
 
 #[cfg(test)]
-mod v07_syntax_foundation_tests {
+mod syntax_foundation_tests {
     use crate::{
         ast::{Item, Stmt},
         lexer::Lexer,
@@ -928,20 +932,19 @@ mod v07_syntax_foundation_tests {
                     .collect::<Vec<_>>())
             );
         }
-        for (src, needle) in [(
+        let (src, needle) = (
             "fn main() { var a: any = [1, 2]; print(a[1.5]); }",
             "cannot index a value of type any with a float index",
-        )] {
-            let module = Parser::new(Lexer::new(src).tokenize().unwrap())
-                .parse_module()
-                .unwrap();
-            let err = semantic::validate(&module).unwrap_err();
-            assert!(
-                err.iter().any(|d| d.message.contains(needle)),
-                "{src}: {:?}",
-                err.iter().map(|d| &d.message).collect::<Vec<_>>()
-            );
-        }
+        );
+        let module = Parser::new(Lexer::new(src).tokenize().unwrap())
+            .parse_module()
+            .unwrap();
+        let err = semantic::validate(&module).unwrap_err();
+        assert!(
+            err.iter().any(|d| d.message.contains(needle)),
+            "{src}: {:?}",
+            err.iter().map(|d| &d.message).collect::<Vec<_>>()
+        );
     }
 
     #[test]
@@ -1695,7 +1698,7 @@ mod closure_call_regression_tests {
         // Regression: a generic called with an `any` argument must go
         // through the concrete specialization signature (not the
         // placeholder `T` signature), at both lowering and link time.
-        // The build+run half is covered by examples/v07/closures.swpl
+        // The build+run half is covered by examples/closures.swpl
         // in scripts/check-all.sh.
         let src = r#"
             fn id2<T>(x: T) -> T { return x; }
@@ -1714,14 +1717,97 @@ mod closure_call_regression_tests {
 
     #[test]
     fn closures_example_file_checks_and_documents_snapshot_semantics() {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../examples/v07/closures.swpl"
-        );
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/closures.swpl");
         let src = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("read {path}: {e}"));
         assert!(src.contains("CLOSURES_OK"));
         assert!(src.contains("DOCUMENTED DIVERGENCE"));
         assert!(check(&src).is_ok(), "{:?}", check(&src).err());
         assert!(lower_diagnostics(&src).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod comparison_evaluation_regression_tests {
+    use crate::typed_hir::{TypedExprKind, TypedStmt};
+    use crate::{lexer::Lexer, parser::Parser};
+
+    fn lowered_main_var_kind(src: &str) -> TypedExprKind {
+        let parsed = Parser::new(Lexer::new(src).tokenize().unwrap())
+            .parse_module()
+            .unwrap();
+        let lowered = crate::typed_hir::lower(&parsed);
+        assert!(lowered.diagnostics.is_empty(), "{:?}", lowered.diagnostics);
+        let main = lowered
+            .functions
+            .iter()
+            .find(|f| f.name == "main")
+            .expect("main function");
+        match &main.typed_body[0] {
+            TypedStmt::Var {
+                value: Some(expr), ..
+            } => expr.kind.clone(),
+            other => panic!("expected a var with a value, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn single_comparison_lowers_without_duplicated_operands() {
+        // Regression: every comparison is a ChainCompare in the AST, and
+        // the typed lowering wrapped even a lone comparison in
+        // `If { cond: cmp, then: cmp }`, evaluating side-effecting
+        // operands twice -- `assert(pop_at(xs, 0) == 0)` popped twice,
+        // an sqlite INSERT inside `==` ran twice, `sqlite3_close`
+        // failed on the second evaluation. A lone comparison must
+        // lower to the comparison Binary itself (evaluated once).
+        let kind = lowered_main_var_kind(
+            "fn next() -> int { return 1; } fn main() { var b: bool = next() == 1; }",
+        );
+        assert!(
+            matches!(kind, TypedExprKind::Binary { .. }),
+            "lone comparison must lower to a plain Binary, got {kind:?}"
+        );
+    }
+
+    #[test]
+    fn chained_comparison_innermost_then_is_true_literal() {
+        // The deepest If's then-branch must be the literal `True`
+        // (reaching it means the last comparison already held), not a
+        // clone of the comparison, which would evaluate its operands
+        // a second time.
+        let kind = lowered_main_var_kind("fn main() { var b: bool = 1 < 2 < 3; }");
+        match kind {
+            TypedExprKind::If { then_branch, .. } => match then_branch.kind {
+                TypedExprKind::If {
+                    then_branch: inner, ..
+                } => assert!(
+                    matches!(
+                        inner.kind,
+                        TypedExprKind::Literal(crate::ast::Literal::Bool(true))
+                    ),
+                    "innermost then-branch must be literal True, got {:?}",
+                    inner.kind
+                ),
+                other => panic!("expected nested If, got {other:?}"),
+            },
+            other => panic!("expected an If chain, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn single_comparison_dispatches_to_dunder_eq() {
+        // `x == y` on a class defining `__eq__` must lower to a call
+        // to `__eq__` (Python semantics), not an identity comparison:
+        // every comparison arrives as a ChainCompare, whose lowering
+        // used to skip dunder dispatch entirely, so e.g.
+        // `timedelta(0) == timedelta(0)` was false.
+        let kind = lowered_main_var_kind(
+            "class T { var v: int; fn __init__(self, v: int) { self.v = v; } \
+             fn __eq__(self, other: T) -> bool { return self.v == other.v; } } \
+             fn main() { var b: bool = T(1) == T(1); }",
+        );
+        assert!(
+            matches!(kind, TypedExprKind::Call { .. }),
+            "__eq__ comparison must lower to a call, got {kind:?}"
+        );
     }
 }

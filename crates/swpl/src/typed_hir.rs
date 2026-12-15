@@ -1161,32 +1161,31 @@ pub fn lower(module: &Module) -> TypedModule {
     // Lower decorators for module-level functions
     for f in &mut out.functions {
         let mut deco_u = Unifier::with_bases(&class_bases);
-        let mut deco_env = deco_env.clone();
+        let deco_env = deco_env.clone();
         f.typed_decorators =
-            lower_decorators(&f.decorators, &mut deco_env, &ctx, &mut deco_u).unwrap_or_default();
+            lower_decorators(&f.decorators, &deco_env, &ctx, &mut deco_u).unwrap_or_default();
     }
     // Lower decorators for class methods and static methods
     for class in &mut out.classes {
         for m in &mut class.methods {
             let mut deco_u = Unifier::with_bases(&class_bases);
-            let mut deco_env = deco_env.clone();
-            m.typed_decorators = lower_decorators(&m.decorators, &mut deco_env, &ctx, &mut deco_u)
-                .unwrap_or_default();
+            let deco_env = deco_env.clone();
+            m.typed_decorators =
+                lower_decorators(&m.decorators, &deco_env, &ctx, &mut deco_u).unwrap_or_default();
         }
         for m in &mut class.static_methods {
             let mut deco_u = Unifier::with_bases(&class_bases);
-            let mut deco_env = deco_env.clone();
-            m.typed_decorators = lower_decorators(&m.decorators, &mut deco_env, &ctx, &mut deco_u)
-                .unwrap_or_default();
+            let deco_env = deco_env.clone();
+            m.typed_decorators =
+                lower_decorators(&m.decorators, &deco_env, &ctx, &mut deco_u).unwrap_or_default();
         }
     }
     // Lower decorators for classes
     for class in &mut out.classes {
         let mut deco_u = Unifier::with_bases(&class_bases);
-        let mut deco_env = deco_env.clone();
+        let deco_env = deco_env.clone();
         class.typed_decorators =
-            lower_decorators(&class.decorators, &mut deco_env, &ctx, &mut deco_u)
-                .unwrap_or_default();
+            lower_decorators(&class.decorators, &deco_env, &ctx, &mut deco_u).unwrap_or_default();
     }
     // Keep the source AST as the input to type inference. TypedFunction deliberately
     // stores only typed_body; reading `body` from it was a stale AST-era access and
@@ -2614,8 +2613,6 @@ fn primitive_method_rewrite(
                         pos[1].clone()
                     } else if let Some(d) = kw_value(kw, "default") {
                         d.clone()
-                    } else if name == "setdefault" {
-                        zero_value(&vt)
                     } else {
                         zero_value(&vt)
                     };
@@ -3263,11 +3260,7 @@ fn infer_builtin_call(
             } else {
                 str_type()
             };
-            let result = if name == "sys_argv" {
-                str_type()
-            } else {
-                str_type()
-            };
+            let result = str_type();
             simple(vec![expected], result, unifier)
         }
         "write_text" | "append_text" | "env_set" | "os_rename" | "copy_file" => {
@@ -3942,8 +3935,7 @@ fn expand_call_args(
     // chunks and runtime-list segments (from `*xs` unpacks) in order.
     let mut var_segments: Vec<TypedExpr> = Vec::new();
     let mut var_elem_score_bad = false;
-    if var_rel.is_some() {
-        let v = var_rel.unwrap();
+    if let Some(v) = var_rel {
         let elem_ty = match &eff_params[v].1 {
             Type::List(e) => (**e).clone(),
             other => other.clone(),
@@ -4073,11 +4065,9 @@ fn expand_call_args(
                         Type::List(x) => *x.clone(),
                         _ => Type::Any,
                     };
-                    let remaining = pos_capacity
-                        .checked_sub(
-                            eff_pos.len() + pos.iter().filter(|x| !is_unpack_marker(x)).count(),
-                        )
-                        .unwrap_or(0);
+                    let remaining = pos_capacity.saturating_sub(
+                        eff_pos.len() + pos.iter().filter(|x| !is_unpack_marker(x)).count(),
+                    );
                     if let TypedExprKind::List(elems) = &inner.kind {
                         for el in elems {
                             eff_pos.push(el.clone());
@@ -4583,7 +4573,7 @@ pub(crate) fn augmented_dunder(op: &str) -> Option<(&'static str, &'static str)>
 fn class_defines_method(ctx: &LowerCtx, class: &str, name: &str) -> bool {
     ctx.class_methods
         .get(&(class.to_string(), name.to_string()))
-        .map_or(false, |cands| !cands.is_empty())
+        .is_some_and(|cands| !cands.is_empty())
 }
 
 /// Concrete class name of an already-resolved type for dunder
@@ -4618,6 +4608,42 @@ fn synthetic_method_call(object: &Expr, name: &str, args: Vec<Expr>) -> Expr {
 
 /// Build a TypedExpr for a binary comparison between two TypedExpr
 /// operands, handling dunder dispatch exactly like the Binary case.
+/// Whether a comparison needs the `Binary` arm's dunder dispatch:
+/// a class operand defines the comparison dunder (or `__eq__` for
+/// `!=`, which negates). Mirrors the dispatch pre-checks in the
+/// `Binary` arm of `infer_expr` so that comparisons routed through
+/// `ChainCompare` share its semantics -- `timedelta(0) == timedelta(0)`
+/// must call `__eq__`, not compare object identity.
+fn comparison_needs_dunder(
+    left: &TypedExpr,
+    right: &TypedExpr,
+    op: &str,
+    ctx: &LowerCtx,
+    u: &Unifier,
+) -> bool {
+    if let Some(cn) = concrete_class_name(ctx, &u.resolve(&left.ty)) {
+        if let Some(d) = dunder_for_binary(op) {
+            if class_defines_method(ctx, &cn, d) {
+                return true;
+            }
+        }
+        if op == "!=" && class_defines_method(ctx, &cn, "__eq__") {
+            return true;
+        }
+    }
+    if let Some(cn) = concrete_class_name(ctx, &u.resolve(&right.ty)) {
+        if let Some(d) = reflected_dunder_for_binary(op) {
+            if class_defines_method(ctx, &cn, d) {
+                return true;
+            }
+        }
+        if op == "!=" && class_defines_method(ctx, &cn, "__eq__") {
+            return true;
+        }
+    }
+    false
+}
+
 fn build_comparison_expr(
     left: &TypedExpr,
     right: &TypedExpr,
@@ -5151,8 +5177,11 @@ fn infer_expr(
             (Type::Bool, acc.kind)
         }
         Expr::ChainCompare { operands, ops } => {
-            // Python chained comparison: each operand evaluated once,
-            // left-to-right, with full short-circuit semantics.
+            // Python chained comparison with short-circuit semantics.
+            // A lone comparison evaluates each operand once (below);
+            // in a multi-operator chain the shared middle operands
+            // appear in two adjacent comparisons and evaluate twice
+            // each (no temp-binding node exists in TypedExprKind yet).
             // Lowering to nested If expressions:
             // a < b < c < d  becomes:
             //   let t1 = a;
@@ -5192,24 +5221,85 @@ fn infer_expr(
                 kind: TypedExprKind::Literal(AstLiteral::Bool(false)),
             };
 
+            // A single comparison needs no chaining machinery at all:
+            // emit it directly so each operand is evaluated exactly
+            // once. (Wrapping it in `If { cond: cmp, then: cmp, .. }`
+            // evaluated both operands twice and used the second
+            // result, which broke side-effecting operands such as
+            // `assert(pop_at(xs, 0) == 0)` or a second `INSERT`.)
+            if ops.len() == 1 {
+                // Class operands with a comparison dunder go through
+                // the ordinary Binary inference (which dispatches to
+                // `__eq__` & friends); everything else keeps the
+                // built-in comparison lowering.
+                let comparison = if comparison_needs_dunder(
+                    &operand_exprs[0],
+                    &operand_exprs[1],
+                    &ops[0],
+                    ctx,
+                    u,
+                ) {
+                    infer_expr(
+                        &Expr::Binary {
+                            left: Box::new(operands[0].clone()),
+                            op: ops[0].clone(),
+                            right: Box::new(operands[1].clone()),
+                        },
+                        env,
+                        ctx,
+                        u,
+                    )?
+                } else {
+                    build_comparison_expr(&operand_exprs[0], &operand_exprs[1], &ops[0], ctx, u)?
+                };
+                return Ok(comparison);
+            }
+
             // Process comparisons from last to first (right to left) to build nested Ifs
             // For a < b < c (ops = [<, <], operands = [a, b, c]):
             // i=1 (b < c): else = False
-            //   else_branch = If { cond: b < c, then: b < c, else: False }
+            //   else_branch = If { cond: b < c, then: True, else: False }
             // i=0 (a < b): else = False
             //   else_branch = If { cond: a < b, then: (previous else_branch), else: False }
+            // Note: middle operands of a multi-operator chain still
+            // appear in two adjacent comparisons (there is no temp
+            // binding in TypedExprKind yet), so they evaluate twice;
+            // the final comparison is not duplicated this way.
             for i in (0..ops.len()).rev() {
                 let op = &ops[i];
                 let left_operand = &operand_exprs[i];
                 let right_operand = &operand_exprs[i + 1];
 
-                // Build comparison: left_operand <op> right_operand
-                let comparison = build_comparison_expr(left_operand, right_operand, op, ctx, u)?;
+                // Build comparison: left_operand <op> right_operand.
+                // Dunder-defining class operands dispatch through the
+                // ordinary Binary inference, as in the lone-comparison
+                // path above.
+                let comparison = if comparison_needs_dunder(left_operand, right_operand, op, ctx, u)
+                {
+                    infer_expr(
+                        &Expr::Binary {
+                            left: Box::new(operands[i].clone()),
+                            op: op.clone(),
+                            right: Box::new(operands[i + 1].clone()),
+                        },
+                        env,
+                        ctx,
+                        u,
+                    )?
+                } else {
+                    build_comparison_expr(left_operand, right_operand, op, ctx, u)?
+                };
 
-                // The then branch for the last comparison is the comparison itself;
-                // for earlier comparisons, it's the nested If we just built.
+                // The then branch for the last comparison is `True`
+                // (reaching it means every comparison held); duplicating
+                // the comparison there would evaluate its operands a
+                // second time. For earlier comparisons it is the nested
+                // If we just built.
                 let then_branch = if i == ops.len() - 1 {
-                    comparison.clone()
+                    TypedExpr {
+                        ty: Type::Bool,
+                        kind: TypedExprKind::Literal(AstLiteral::Bool(true)),
+                    }
                 } else {
                     else_branch.clone()
                 };
@@ -7167,7 +7257,7 @@ pub fn specialize_typed_function(
             type_arguments.len()
         ));
     }
-    if type_arguments.iter().any(|t| contains_type_variable(t)) {
+    if type_arguments.iter().any(contains_type_variable) {
         return Err(format!(
             "{} specialization contains unresolved generic type variables",
             function.name
@@ -7631,7 +7721,7 @@ fn materialize_ast_impl(module: &TypedModule, native_specialize: bool) -> Result
                                 let receiver = (**object).clone();
                                 let mut all = Vec::with_capacity(args.len() + 1);
                                 all.push(receiver);
-                                all.extend(args.drain(..));
+                                all.append(args);
                                 *args = all;
                                 callee.kind = TypedExprKind::Name(symbol.clone());
                             }
@@ -8501,8 +8591,10 @@ pub fn discover_native_specializations(
             }
         }
     }
-    let mut work = SpecializationWorklist::default();
-    work.class_bases = class_bases_from_typed(module);
+    let mut work = SpecializationWorklist {
+        class_bases: class_bases_from_typed(module),
+        ..Default::default()
+    };
     for f in module
         .functions
         .iter()
@@ -8848,8 +8940,10 @@ mod specialization_tests {
             kwargs: None,
             kwonly_from: None,
         };
-        let mut w = SpecializationWorklist::default();
-        w.max_depth = 2;
+        let mut w = SpecializationWorklist {
+            max_depth: 2,
+            ..Default::default()
+        };
         assert!(w.enqueue(&f, vec![], 3).is_err());
     }
     #[test]

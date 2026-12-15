@@ -290,7 +290,7 @@ relative imports, `import *`, and packages as directories with
 | `input(prompt)` | `input_prompt(prompt)` returns the line; `input()` reads without a prompt; EOF raises `EOFError` |
 | `open(p).read()` | `read_text(p)` (whole file) or `io.open(p, "r")` returning a `TextFile` |
 | `open(p, "w").write(s)` | `write_text(p, s)` / `append_text(p, s)` |
-| `with open(p, "r") as f:` | `with io.open(p, "r") as f { ... }` after `import io` (or `from io import open` for the bare `open(...)` spelling); `__enter__`/`__exit__` run and the file always closes on exit — pinned by `examples/v07/with_open_json_probe.swpl` |
+| `with open(p, "r") as f:` | `with io.open(p, "r") as f { ... }` after `import io` (or `from io import open` for the bare `open(...)` spelling); `__enter__`/`__exit__` run and the file always closes on exit — pinned by `examples/with_open_json_probe.swpl` |
 | `sys.argv[1]` | `sys.argv(1)` — `argv` is a **function**, not a list; `sys.argv_list()` gives the list |
 | `os.environ["K"]` | `os.getenv("K")` (alias of `os.get_env`); test presence with `os.env_exists("K")` first |
 | `os.system(cmd)` | `os.system(cmd)` → exit code |
@@ -435,8 +435,8 @@ accordingly.
 
 Prefer native `async fn`/`await` for new code: it reads like Python,
 keeps the call stack intact, and needs no scheduler boilerplate.
-Verified examples: `examples/v07/async_coroutines.swpl` (native) and
-`examples/v07/asyncio_tasks.swpl` (cooperative).
+Verified examples: `examples/async_coroutines.swpl` (native) and
+`examples/asyncio_tasks.swpl` (cooperative).
 
 ## 16. Migration checklist
 

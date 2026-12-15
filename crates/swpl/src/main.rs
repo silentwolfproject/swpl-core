@@ -229,7 +229,7 @@ fn pm_dispatch(command: &str, args: &[String]) -> ! {
             let path = opts
                 .positional
                 .first()
-                .map(|s| std::path::PathBuf::from(s))
+                .map(std::path::PathBuf::from)
                 .unwrap_or_else(|| std::path::PathBuf::from("."));
             match pm::init_project(&path) {
                 Ok(()) => 0,

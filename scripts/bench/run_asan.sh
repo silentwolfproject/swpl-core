@@ -11,7 +11,7 @@
 # Leak detection is off for the sanitized run: the runtime keeps its
 # intern tables and GC registries alive for the process lifetime by
 # design, so LeakSanitizer would report the registries, not leaks
-# (same convention as scripts/check-dev13.sh).
+# .
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT" || exit 2

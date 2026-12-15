@@ -39,7 +39,7 @@
 #   ones round-trip through their packed bytes, not through int.
 #
 # Verified against CPython 3.x ipaddress over the probe corpus in
-# examples/v07/stdlib_ipaddress_probe.swpl.
+# examples/stdlib_ipaddress_probe.swpl.
 
 # --- shared helpers ---------------------------------------------------
 

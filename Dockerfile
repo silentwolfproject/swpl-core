@@ -62,7 +62,6 @@ CMD ["--help"]
 # ============================================================
 LABEL org.opencontainers.image.title="SWPL"
 LABEL org.opencontainers.image.description="SWPL - A statically typed, compiled language with Python-like syntax"
-LABEL org.opencontainers.image.version="0.1.0"
 LABEL org.opencontainers.image.authors="SWPL Team"
 LABEL org.opencontainers.image.url="https://github.com/silentwolfproject/swpl-core"
 LABEL org.opencontainers.image.source="https://github.com/silentwolfproject/swpl-core"

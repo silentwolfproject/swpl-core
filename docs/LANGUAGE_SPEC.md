@@ -1,7 +1,7 @@
-# SWPL language foundation — draft (implementation status: v0.2.0)
+# SWPL language specification (implementation status: v0.2.8)
 
 > This spec describes the shipped compiler at the version declared in
-> `Cargo.toml` (currently `v0.2.0`). Internal pre-public milestone labels
+> `Cargo.toml` (currently `v0.2.8`). Internal pre-public milestone labels
 > were retired at the first public release; see `docs/ROADMAP.md`.
 
 ## Lexical rules
@@ -178,7 +178,7 @@ Compound assignment is represented as assignment AST nodes.
     own copy (only a closure's own writes to its own copy persist).
   Portable code should therefore share mutable state through an object's
   fields, which do alias. Full Python cell semantics are not claimed; see
-  `examples/v07/closures.swpl`, which pins both the working semantics and
+  `examples/closures.swpl`, which pins both the working semantics and
   these snapshot behaviors.
 
 ## File I/O status

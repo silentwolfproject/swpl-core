@@ -216,7 +216,7 @@ fn accepts_with_bases(expected: &Ty, actual: &Ty, bases: &HashMap<String, String
         // A bare `Box` and an applied `Box<int>` are the same erased
         // runtime class; bare is the dynamic (argument-free) spelling.
         (Ty::Class(e), Ty::Applied(an, _)) => class_is_subtype(an, e, bases),
-        (Ty::Applied(en, _), Ty::Class(a)) => class_is_subtype(a, &en, bases),
+        (Ty::Applied(en, _), Ty::Class(a)) => class_is_subtype(a, en, bases),
         _ => false,
     }
 }
@@ -619,14 +619,17 @@ struct Binding {
     ty: Ty,
     mutable: bool,
 }
+/// All overloads per top-level function name: (params, result, generics,
+/// min positional args considering trailing defaults).
+type FunctionOverloads = HashMap<String, Vec<(Vec<Ty>, Ty, Vec<String>, usize)>>;
+
 struct Checker {
     errors: Vec<Diagnostic>,
     globals: HashMap<String, Binding>,
     functions: HashMap<String, (Vec<Ty>, Ty, Vec<String>)>,
-    /// All overloads per top-level function name: (params, result, generics,
-    /// min positional args considering trailing defaults). Canonical (first)
-    /// signature stays in `functions`/`globals`; extras live only here.
-    function_overloads: HashMap<String, Vec<(Vec<Ty>, Ty, Vec<String>, usize)>>,
+    /// Canonical (first) signature stays in `functions`/`globals`; extras
+    /// live only here.
+    function_overloads: FunctionOverloads,
     /// Minimum positional arity per declared method, keyed by (class, name),
     /// so omitted trailing-default arguments are not semantic errors.
     method_mins: HashMap<(String, String), usize>,
@@ -1401,7 +1404,7 @@ impl Checker {
                     .class_base_tys
                     .get(c)
                     .cloned()
-                    .unwrap_or_else(|| Ty::Class(base));
+                    .unwrap_or(Ty::Class(base));
                 if let Some(scope) = self.scopes.last_mut() {
                     scope.insert(
                         "super".into(),
@@ -2012,7 +2015,7 @@ impl Checker {
                 // callee signature is known: check only the inner
                 // collection here (never resolve the marker name), and
                 // relax the exact-arity diagnosis below for this call.
-                fn is_unpack_arg<'a>(a: &'a Expr) -> Option<&'a Expr> {
+                fn is_unpack_arg(a: &Expr) -> Option<&Expr> {
                     if let Expr::Call {
                         callee: inner_callee,
                         args: inner_args,
@@ -2040,16 +2043,7 @@ impl Checker {
                     .collect();
                 // HIR validates kwargs against parameter names/defaults; the
                 // AST checker only needs the value types inferred (once).
-                let kw_types: Vec<Ty> = kwargs
-                    .iter()
-                    .map(|(n, v)| {
-                        if n == "__swpl_kwargs_unpack__" {
-                            self.expr(v)
-                        } else {
-                            self.expr(v)
-                        }
-                    })
-                    .collect();
+                let kw_types: Vec<Ty> = kwargs.iter().map(|(_, v)| self.expr(v)).collect();
                 arg_types.extend(kw_types);
                 // A void argument produces no value to pass (e.g.
                 // `print(noret())`): reject it here so every callee shape
@@ -2712,9 +2706,9 @@ impl Checker {
                 // left class, with the reflected comparison on the
                 // right class) make the comparison well-typed.
                 let primary = crate::typed_hir::dunder_for_binary(op)
-                    .map_or(false, |d| self.dunder_result(a, d).is_some());
+                    .is_some_and(|d| self.dunder_result(a, d).is_some());
                 let reflected = crate::typed_hir::reflected_dunder_for_binary(op)
-                    .map_or(false, |d| self.dunder_result(b, d).is_some());
+                    .is_some_and(|d| self.dunder_result(b, d).is_some());
                 if primary || reflected {
                     return Ty::Bool;
                 }

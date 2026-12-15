@@ -9,13 +9,13 @@
 #
 # Overrides:
 #   SWPL_PREFIX        install prefix (default: $HOME\.local)
-#   SWPL_VERSION       release version to fetch (default: 0.1.0)
+#   SWPL_VERSION       release version to fetch (default: 0.2.8)
 #   SWPL_RELEASE_BASE  base URL of the release assets
 #                      (default: https://github.com/silentwolfproject/swpl-core/releases)
 $ErrorActionPreference = 'Stop'
 
 $Prefix  = if ($env:SWPL_PREFIX) { $env:SWPL_PREFIX } else { Join-Path $HOME '.local' }
-$Version = if ($env:SWPL_VERSION) { $env:SWPL_VERSION } else { '0.1.0' }
+$Version = if ($env:SWPL_VERSION) { $env:SWPL_VERSION } else { '0.2.8' }
 $Base    = if ($env:SWPL_RELEASE_BASE) { $env:SWPL_RELEASE_BASE.TrimEnd('/') } else { 'https://github.com/silentwolfproject/swpl-core/releases' }
 
 if ([string]::IsNullOrWhiteSpace($Version) -or $Version.Contains('/') -or $Version.Contains('..')) {
@@ -30,13 +30,14 @@ $Arch = switch ($env:PROCESSOR_ARCHITECTURE) {
   'ARM64' { 'aarch64' }
   default { throw "unsupported architecture '$env:PROCESSOR_ARCHITECTURE'" }
 }
-# Prebuilt zips are published only for windows-x86_64 (release.yml matrix).
-if ($Arch -ne 'x86_64') {
-  throw "no prebuilt SWPL $Version zip is published for windows-$Arch; build from source instead (git clone https://github.com/silentwolfproject/swpl-core; cargo build --release)"
-}
+# Prebuilt zips are published for windows-x86_64 and windows-aarch64
+# (release.yml), so both mainstream Windows architectures install a
+# finished binary with no local build.
 $Asset = "swpl-$Version-windows-$Arch.zip"
 $Url   = "$Base/download/v$Version/$Asset"
-$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+# Empty when piped in (`irm .../install.ps1 | iex`): then there is no
+# script directory and the download path below is used, never cwd.
+$ScriptDir = if ($MyInvocation.MyCommand.Path) { Split-Path -Parent $MyInvocation.MyCommand.Path } else { '' }
 
 function Install-Tree($StagedBin, $StagedStdlib) {
   if (-not (Test-Path $StagedBin)) { throw "staged binary missing: $StagedBin" }
@@ -52,7 +53,7 @@ function Install-Tree($StagedBin, $StagedStdlib) {
   Write-Host "Installed SWPL $Version into $Prefix"
 }
 
-if ((Test-Path (Join-Path $ScriptDir 'Cargo.toml')) -and (Test-Path (Join-Path $ScriptDir 'stdlib'))) {
+if ($ScriptDir -and (Test-Path (Join-Path $ScriptDir 'Cargo.toml')) -and (Test-Path (Join-Path $ScriptDir 'stdlib'))) {
   Write-Host "Source checkout detected; building SWPL $Version with Cargo..." -ForegroundColor DarkYellow
   Push-Location $ScriptDir
   try { cargo build --release --quiet; if ($LASTEXITCODE -ne 0) { throw 'cargo build failed' } }

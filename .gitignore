@@ -25,7 +25,6 @@ gmon.*
 
 # --- Generated example / test binaries --------------------------------------
 /examples/build/
-/examples/v07/build/
 /examples/pkg_demo/build/
 runtime_abi_test
 runtime_abi_sanitized
@@ -48,6 +47,12 @@ venv/
 *.tmp
 swpl_io_smoke.tmp
 snippet_run.*
+
+# --- Archived per-iteration dev check scripts (not shipped) -------------------
+# scripts/dev-history/ holds the old check-devN.sh / verify_devN.sh iteration
+# snapshots. They are kept locally for provenance only; scripts/check.sh and
+# scripts/check-all.sh are the supported gates.
+/scripts/dev-history/
 
 # --- Development tools (not pushed) -------------------------------------------
 /scripts/py2swpl.py
@@ -82,19 +87,19 @@ Thumbs.db
 /examples/facebook_comments.swpl
 /examples/facebook_tools.swpl
 /examples/group_facebook.swpl
-/examples/v07/customtkinter_gui.swpl
-/examples/v07/customtkinter_native_gui.swpl
-/examples/v07/customtkinter_probe.swpl
-/examples/v07/numpy_probe.swpl
-/examples/v07/requests_extended.swpl
-/examples/v07/requests_live.swpl
-/examples/v07/rich_console.swpl
-/examples/v07/selenium_probe.swpl
-/examples/v07/stdlib_packages.swpl
-/examples/v07/http_keepalive_probe.swpl
-/examples/v07/bs4_soup.swpl
-/examples/v07/numeric_probe.swpl
-/examples/v07/selenium_real_probe.swpl
+/examples/customtkinter_gui.swpl
+/examples/customtkinter_native_gui.swpl
+/examples/customtkinter_probe.swpl
+/examples/numpy_probe.swpl
+/examples/requests_extended.swpl
+/examples/requests_live.swpl
+/examples/rich_console.swpl
+/examples/selenium_probe.swpl
+/examples/stdlib_packages.swpl
+/examples/http_keepalive_probe.swpl
+/examples/bs4_soup.swpl
+/examples/numeric_probe.swpl
+/examples/selenium_real_probe.swpl
 
 # --- Generated benchmark work data & library-parity artifacts ------------------
 /scripts/bench/work/

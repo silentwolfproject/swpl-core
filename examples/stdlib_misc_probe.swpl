@@ -342,7 +342,7 @@ fn main() {
     assert(platform_system() == platform_platform());
     assert(platform_machine() == "");
     assert(platform_release() == "");
-    assert(python_version_text() == "SWPL 0.1.0");
+    assert(python_version_text() == "SWPL 0.2.8");
 
     # --- pprint ---
     assert(pformat_str_list(["a", "b"]) == "['a', 'b']");

@@ -18,7 +18,7 @@
 #   returns "" too when it cannot determine these.)
 # - `python_version_text()` is NOT a CPython version. It returns
 #   the SWPL runtime's own version string (`sys_version()`:
-#   "SWPL 0.1.0"), because this is the SWPL interpreter, not
+#   "SWPL 0.2.8"), because this is the SWPL interpreter, not
 #   CPython. Code ported from CPython must not parse it as a
 #   Python version tuple.
 # - `platform_platform()` returns only the system name (the
@@ -51,7 +51,7 @@ fn platform_release() -> str {
 fn python_version_text() -> str {
     var version: str = sys_version();
     if version == "" {
-        return "SWPL 0.1.0";
+        return "SWPL 0.2.8";
     }
     return version;
 }

@@ -14,6 +14,7 @@
 #   docs/LANGUAGE_SPEC.md        "implementation status: v<version>"
 #   install.sh                   default SWPL_VERSION
 #   packaging/windows/swpl.iss   default AppVersion
+#   stdlib/**/*.swpl, examples/**/*.swpl   every "SWPL <version>" literal
 #
 # Historical files are intentionally out of scope: released CHANGELOG
 # sections keep their original labels. Pre-public development notes are
@@ -69,6 +70,24 @@ if [ -f docs/LANGUAGE_SPEC.md ]; then
     fi
   done
 fi
+
+# stdlib and examples embed the version string literally (the fallback
+# in stdlib/platform.swpl and probe asserts that compare against it).
+# Any "SWPL X.Y.Z" literal there must be the current version, or a
+# probe assert silently goes stale and only fails at runtime (this is
+# how "SWPL 0.1.0" survived the 0.2.x bumps in stdlib_misc_probe).
+for f in $(grep -rlE 'SWPL [0-9]+\.[0-9]+\.[0-9]+' stdlib examples --include='*.swpl' 2>/dev/null); do
+  # Labels contain a space ("SWPL 0.2.8"), so read them line-wise via a
+  # herestring instead of word-splitting $(...) (which would compare
+  # "SWPL" and "0.2.8" separately and always report drift).
+  while IFS= read -r label; do
+    [ -n "$label" ] || continue
+    if [ "$label" != "SWPL $VERSION" ]; then
+      echo "VERSION DRIFT: $f contains stale label '$label' (expected SWPL $VERSION)"
+      FAILURES=$((FAILURES + 1))
+    fi
+  done <<< "$(grep -Eo 'SWPL [0-9]+\.[0-9]+\.[0-9]+' "$f" | sort -u)"
+done
 
 if [ "$FAILURES" -ne 0 ]; then
   echo "check-version-consistency: $FAILURES drift(s) against version $VERSION (Cargo.toml)"

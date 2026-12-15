@@ -250,10 +250,14 @@ jobs:
         run: |
           export SWPL_BIN="artifacts/linux-x86_64/swpl"
           bash scripts/test-installer.sh
-      - name: Test installer (dry run)
+      - name: Test installer (download verification e2e)
         run: |
           export SWPL_BIN="artifacts/linux-x86_64/swpl"
-          bash scripts/test-installer.py --dry-run
+          # scripts/test-installer.py is a Python end-to-end test (fake
+          # release archive server + real install.sh runs); it takes no
+          # arguments. Running it under bash (as before) fed Python source
+          # to the shell and always failed with "command not found".
+          python3 scripts/test-installer.py
 
   # ============================================================
   # Stdlib Check

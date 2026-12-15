@@ -4,7 +4,11 @@
 # ============================================================
 # Build stage
 # ============================================================
-FROM rust:1.78-slim-bookworm AS builder
+# Builder tracks current stable 1.x (same policy as the @stable
+# toolchains in CI). It must stay >= 1.85: Cargo.lock pins crates
+# whose manifests require edition2024 (e.g. indexmap 2.14+), which
+# Cargo 1.78 cannot parse ("feature `edition2024` is required").
+FROM rust:1-slim-bookworm AS builder
 
 # Install build dependencies
 RUN apt-get update && apt-get install -y \

@@ -382,8 +382,11 @@ jobs:
           docker build -t swpl-core:latest -f Dockerfile .
       - name: Test Docker image
         run: |
-          docker run --rm swpl-core:latest swpl version
-          docker run --rm -v $(pwd)/examples:/examples swpl-core:latest swpl check /examples/hello.swpl
+          # The image ENTRYPOINT is already ["swpl"], so pass only the
+          # subcommand. Repeating "swpl" made argv[1]="swpl", which the
+          # CLI treats as an unknown command (usage text, exit 2).
+          docker run --rm swpl-core:latest version
+          docker run --rm -v $(pwd)/examples:/examples swpl-core:latest check /examples/hello.swpl
       - name: Push to registry (on tag)
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         run: |

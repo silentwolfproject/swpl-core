@@ -40,8 +40,11 @@ RUN apt-get update && apt-get install -y \
     libsqlite3-0 \
     && rm -rf /var/lib/apt/lists/*
 
-# Create non-root user
-RUN useradd -r -s /bin/false -u 1000 swpl
+# Create non-root user (and its home: without this, WORKDIR below would
+# be created root-owned and `swpl build` in the container could not write
+# into the working directory)
+RUN useradd -r -s /bin/false -u 1000 swpl \
+    && mkdir -p /home/swpl && chown swpl:swpl /home/swpl
 
 # Copy binary and stdlib
 COPY --from=builder /build/target/release/swpl /usr/local/bin/swpl
